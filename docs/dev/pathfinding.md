@@ -932,6 +932,19 @@ keeps the cell (`shutCell`) for a minute: the bow's step-place (tasks/pve.ts `BO
 Before RF60 the bound was 32 nodes: on the Realm a closed 7 x 7 x 2 room (49 places) was no start shut in, so `!get
 glass 2` from it fell to `!mine sand` and `!chests scan` walked to all 19 containers.
 
+**Shut in by an iron door** (Track RF61; reach.ts `startDoorBar`, `doorPocket`'s `'walk'` mode; navigator.ts `finish`;
+SkillResult `shutDoor`): a room closed by an iron door that opens only from outside (its button or lever on the far
+side, DR2's "The iron door") is a start shut in with the door's words, whatever the walk. A walk with no digging ends
+on the door's cause (`cause: 'door'`, its note), which RF60 kept out of `shut` like any named cause; a digging walk
+(the scan's) treats an iron door as a cell to open and so had no door end, and was judged plain shut. On a shut start
+the navigator now floods the body's region with no digging (`startDoorBar`: a closed door crossing, no other way out,
+an opener on neither side the body reaches): when an iron door bars it, the result is `shut` with `shutDoor` (`the
+iron door at x y z opens only from the other side`), for the door cause too, and every caller says it in the shut
+form (`I am shut in at x y z: the iron door at x y z opens only from the other side`): the scan's probe from the
+body, its walk, `!get`'s take (which then stops before any mine or gather), the gather and the feller. A refused drop
+(`withFallNote`) drops `shutDoor` with `shut`. On a Realm (check 57) one such room got three verdicts: the scan's probe
+`no way out without digging`, the get's take `goto: unreachable` and a mine started, the gather the door's words.
+
 The miner is not looped by it: its walks dig (`allowBreak`), so a pocket is no pocket for them, and after a second
 no-path from the same cell it blacklists every candidate it has.
 

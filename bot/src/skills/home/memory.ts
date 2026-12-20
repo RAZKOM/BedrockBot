@@ -188,14 +188,19 @@ export function familyLines(records: readonly ChestRecord[], origin?: Vec3, max 
 /**
  * `!chests unreachable`: the containers the bot could not get to, with the reasons and the
  * age, nearest first, packed into at most `maxLines` chat lines of `maxLength` characters.
+ * Track RF61 (Realm check 57): every mark counts, as `!chests clear` counts them (the list said 19 for its 21: two marks
+ * at the demo base lay past the home's radius and were left out); `near` (blocks from `origin`): how many lie farther
+ * is said in the head, and they come last.
  */
-export function unreachableLines(records: readonly ChestRecord[], now: number, origin?: Vec3, maxLines = 3, maxLength = 256): string[] {
+export function unreachableLines(records: readonly ChestRecord[], now: number, origin?: Vec3, maxLines = 3, maxLength = 256, near?: number): string[] {
   const list = records.filter((r) => r.unreachable);
   if (list.length === 0) return ['chests: none unreachable'];
   const sorted = origin ? [...list].sort((a, b) => Math.hypot(a.x - origin.x, a.y - origin.y, a.z - origin.z) - Math.hypot(b.x - origin.x, b.y - origin.y, b.z - origin.z)) : list;
   const parts = sorted.map((r) => `${chestName(r)}: ${r.unreachable} (${Math.max(0, Math.round((now - (r.unreachableAt ?? now)) / 60_000))} min ago)`);
   const lines: string[] = [];
-  let cur = `chests: ${list.length} unreachable: `;
+  // (the home's radius as ChestMemory.near measures it, from the block's centre)
+  const far = origin && near !== undefined ? list.filter((r) => Math.hypot(r.x + 0.5 - origin.x, r.y + 0.5 - origin.y, r.z + 0.5 - origin.z) > near).length : 0;
+  let cur = `chests: ${list.length} unreachable${far > 0 ? ` (${far} farther than ${near} ${plural('block', near ?? 0)} from home, listed last)` : ''}: `;
   let first = true;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;

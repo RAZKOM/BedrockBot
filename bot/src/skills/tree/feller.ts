@@ -186,7 +186,7 @@ export interface FellResult {
    * Track RF58: the fell ended `shut_in`: its walks never left the start, shut in (SkillResult `shut`): where the body
    * stands and how many places it can walk to.
    */
-  shut?: { at: Vec3; places: number };
+  shut?: { at: Vec3; places: number; door?: string }; // (Track RF61: `door`, the iron door's words)
 }
 
 /** Track RF58: walks in a row that found the start shut in before a fell ends `shut_in` (no stand, no pillar tried). */
@@ -449,11 +449,13 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
   // Track RF58 (Realm check 54): the walks in a row that found the start shut in (any walk that got somewhere resets it)
   let shutRun = 0;
   let shutPlaces = 0;
+  let shutDoor: string | undefined; // (Track RF61)
   const go = async (goal: Goal, o: GotoOptions): Promise<SkillResult> => {
     const g = await deps.goto(goal, o);
     if (!g.ok && g.shut) {
       shutRun++;
       shutPlaces = g.shut;
+      shutDoor = g.shutDoor;
     } else if (g.ok || g.reason !== 'interrupted') shutRun = 0;
     return g;
   };
@@ -584,7 +586,7 @@ export async function fellTree(tree: Tree, deps: FellDeps, opts: FellOptions = {
     }
     // Track RF58: shut in (the walks never left the start): no other stand, no pillar, no other log is any better
     if (!moved && shutRun >= FELL_SHUT_WALKS) {
-      res.shut = { at: feetCell(), places: shutPlaces };
+      res.shut = { at: feetCell(), places: shutPlaces, ...(shutDoor ? { door: shutDoor } : {}) };
       log.info(`fell: ${key(target)}: the walks never left ${key(res.shut.at)} (shut in, ${plural(shutPlaces, 'place')} to stand)`);
       return finish(false, 'shut_in');
     }

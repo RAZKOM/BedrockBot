@@ -117,6 +117,13 @@ export interface CollectOptions {
    */
   levelSkip?: boolean | LevelWays;
   /**
+   * Track RF61 (Realm check 57): the drops left where they lay before (`missed`) and those passed over on a level no
+   * walk reached go into these sets (by runtime id) instead of the call's log line: the caller says them once a run. On
+   * the Realm a 13-minute farm run logged `N passed over on a level no walk reached` (up to 40) and `18 left where it
+   * lay before` with nearly every collect, the same drops each time.
+   */
+  tally?: { left: Set<bigint>; level: Set<bigint> };
+  /**
    * Track RF51: the plain walks take no fall that hurts (GotoOptions.hurtFalls false): the farmer's pickups. A walk that
    * found no way planned once more with such falls (`no way without a fall that hurts; planning with it`), 2 ticks.
    */
@@ -272,6 +279,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
   const noLevel = new LevelWays(Infinity);
   const shared = opts.levelSkip instanceof LevelWays ? opts.levelSkip : undefined;
   let levelSkipped = 0;
+  const levelIds = new Set<bigint>(); // (Track RF61: the tally's)
   const stillMissed = (e: EntityInfo): boolean => {
     const m = missed?.get(e.runtimeId);
     if (!m) return false;
@@ -293,7 +301,11 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const out: CollectResult = { ...r, gained, pickedUp, skipped: skip.size, ticks: elapsed(), corrections: deps.state().corrections - c0 };
     if (hardWalks) Object.assign(out, { hardWalks, scaffoldPlaced, scaffoldLeft });
     const hard = hardWalks ? `, ${hardWalks} hard walk(s) (${scaffoldPlaced} scaffold placed, ${scaffoldLeft} left)` : '';
-    const left = `${leftAsBefore.size ? `, ${leftAsBefore.size} left where it lay before` : ''}${levelSkipped ? `, ${levelSkipped} passed over on a level no walk reached` : ''}`;
+    if (opts.tally) {
+      for (const id of leftAsBefore) opts.tally.left.add(id);
+      for (const id of levelIds) opts.tally.level.add(id);
+    }
+    const left = opts.tally ? '' : `${leftAsBefore.size ? `, ${leftAsBefore.size} left where it lay before` : ''}${levelSkipped ? `, ${levelSkipped} passed over on a level no walk reached` : ''}`;
     log.info(`collect r=${radius}: ${r.ok ? 'ok' : r.reason}, gained ${JSON.stringify(gained)}, ${pickedUp} picked up, ${skip.size} skipped${left}, ${ticks} ticks${hard}`);
     return out;
   };
@@ -346,6 +358,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     if (opts.levelSkip && (noLevel.shut(pos, itemLevel(e.pos.y)) || shared?.shut(pos, itemLevel(e.pos.y)))) {
       giveUp(e);
       levelSkipped++;
+      levelIds.add(e.runtimeId);
       continue;
     }
     // The second approach goes onto the item's floor only: `getToBlock` can be met already where the bot stands, beside

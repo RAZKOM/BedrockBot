@@ -486,8 +486,29 @@ describe('closed loop: an iron door that opens only from the far side (Track DR2
     const gen = shutRoom();
     gen.put(BUTTON_OUT.x, BUTTON_OUT.y, BUTTON_OUT.z, 'stone_button', { facing_direction: 3, button_pressed_bit: 0 });
     const run = await drive(gen, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: OUTSIDE }, [{ opener: BUTTON_OUT, door: DOOR }], { goto: BANG_GOTO });
-    expect(run.result).toEqual({ ok: false, reason: 'unreachable', cause: 'door', note: 'the iron door at 0 -60 5 opens only from the other side' });
+    // (Track RF61: the body's own pocket: shut in, with the door's words for every job from there)
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', cause: 'door', note: 'the iron door at 0 -60 5 opens only from the other side', shut: 56, shutDoor: 'the iron door at 0 -60 5 opens only from the other side' });
     expect(run.ticks).toBeLessThan(20);
+  });
+
+  it("Track RF61 (Realm check 57): every goto from inside is shut in with the door's words: a job's plain goto (the get's take) and a digging walk (the scan's); from outside none", async () => {
+    // (on the Realm: `!goto` named the door, the scan's walk said `no way out without digging`, the get's take carried no
+    // `shut` and went on to `!mine sand`)
+    for (const goto of [undefined, { digWay: true } as GotoOptions, { allowBreak: true } as GotoOptions]) {
+      const gen = shutRoom();
+      gen.put(BUTTON_OUT.x, BUTTON_OUT.y, BUTTON_OUT.z, 'stone_button', { facing_direction: 3, button_pressed_bit: 0 });
+      const run = await drive(gen, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 0, y: -60, z: 12 } }, [{ opener: BUTTON_OUT, door: DOOR }], { ...(goto ? { goto } : {}), maxTicks: 6000 });
+      const all = [...run.red.log, ...run.lines].join('\n');
+      expect(run.result, `${JSON.stringify(goto)}\n${all}`).toMatchObject({ ok: false, reason: 'unreachable', shut: 56, shutDoor: 'the iron door at 0 -60 5 opens only from the other side' });
+      expect(run.red.log).toEqual([]);
+    }
+    // the goal's pocket, the body outside: no shut (as before)
+    const inner = shutRoom();
+    inner.put(BUTTON_IN.x, BUTTON_IN.y, BUTTON_IN.z, 'stone_button', { facing_direction: 2, button_pressed_bit: 0 });
+    const out = await drive(inner, { x: 0.5, y: -60, z: 9.5 }, { type: 'block', p: INSIDE }, [{ opener: BUTTON_IN, door: DOOR }]);
+    expect(out.result?.ok).toBe(false);
+    expect(out.result).not.toHaveProperty('shut');
+    expect(out.result).not.toHaveProperty('shutDoor');
   });
 
   it('no opener on either side: the door has none on this side', async () => {

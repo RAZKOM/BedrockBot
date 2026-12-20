@@ -29,7 +29,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number; blocks?: Record<string, BlockInfo> }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; gotKept?: HomeDeps['gotKept']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number; gotoShutDoor?: string; shutDoor?: HomeDeps['shutDoor']; blocks?: Record<string, BlockInfo> }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -89,7 +89,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
         return { ok: false, reason: 'interrupted' };
       }
       const p = (g as { p: Vec3 }).p;
-      if (o.gotoFail?.has(chestKey(p))) return { ok: false, reason: 'unreachable', ...(o.gotoShut ? { shut: o.gotoShut } : {}) }; // (Track RF58: a start shut in)
+      if (o.gotoFail?.has(chestKey(p))) return { ok: false, reason: 'unreachable', ...(o.gotoShut ? { shut: o.gotoShut } : {}), ...(o.gotoShut && o.gotoShutDoor ? { shutDoor: o.gotoShutDoor } : {}) }; // (Track RF58: a start shut in; Track RF61: by an iron door)
       if (!o.stay) pos = { x: p.x + 1, y: 0, z: p.z }; // `stay`: the bot stays where it is (out of reach of home)
       return { ok: true };
     },
@@ -243,6 +243,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     },
     now: o.now ?? (() => 1_000_000),
     ...(o.probe ? { probe: o.probe } : {}),
+    ...(o.shutDoor ? { shutDoor: o.shutDoor } : {}), // Track RF61
     ...(o.held ? { held: o.held } : {}),
     ...(o.keep ? { keep: o.keep } : {}),
     ...(o.dropJunk ? { dropJunk: o.dropJunk(inv) } : {}),
@@ -253,6 +254,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     ...(o.blockEntityAt ? { blockEntityAt: o.blockEntityAt } : {}),
     ...(o.gearKeep ? { gearKeep: o.gearKeep } : {}),
     ...(o.claimed ? { claimed: o.claimed } : {}),
+    ...(o.gotKept ? { gotKept: o.gotKept } : {}), // Track RF61
     ...(o.bite ? { bite: o.bite } : {}),
     ...(o.log ? { log: o.log } : {}),
   });

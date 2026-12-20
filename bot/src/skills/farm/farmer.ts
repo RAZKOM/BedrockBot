@@ -1224,6 +1224,8 @@ export class FarmTask {
     this.onlyRun = false;
     this.plantedSeeds.clear();
     this.collectMissed.clear();
+    this.pickTally.left.clear();
+    this.pickTally.level.clear();
     this.missedLevel = undefined;
     this.ways.clear();
     this.waysLevel = undefined;
@@ -1394,7 +1396,10 @@ export class FarmTask {
     // Track RF43: a run that stops or fails says the farmland it leaves empty (Realm check 40: 381 72 -37 left so, unsaid)
     this.leftNote = (state === 'stopped' || state === 'failed') && !this.opts?.only ? this.leftAtStop() : '';
     const again = this.stats.plantAgain > 0 ? ` (${this.stats.plantAgain} planted again at once)` : '';
-    this.log.info(`${this.summary()}; ${this.stats.plantRejected} plantings rejected${again}, ${this.stats.settleTicks} ticks waited for pickups, ${this.stats.biteTicks} for bites${this.lastError ? ` (${this.lastError})` : ''}`);
+    // (Track RF61: the drops the collects gave up, once a run: before, a line each collect)
+    const t = this.pickTally;
+    const gaveUp = t.left.size || t.level.size ? `; drops given up by the pickups: ${t.level.size} on a level no walk reached, ${t.left.size} left where they lay before` : '';
+    this.log.info(`${this.summary()}; ${this.stats.plantRejected} plantings rejected${again}, ${this.stats.settleTicks} ticks waited for pickups, ${this.stats.biteTicks} for bites${gaveUp}${this.lastError ? ` (${this.lastError})` : ''}`);
     for (const fn of [...this.doneFns]) fn(state);
     return state;
   }
@@ -3237,7 +3242,7 @@ export class FarmTask {
    * another level: from a terrace lower the drop is walked to again) and pass over the other items on a level no walk
    * reached (`levelSkip`). On the Realm one run made 114 walks `unreachable` to drops one terrace down in 88 s.
    */
-  private pickups(): Pick<CollectOptions, 'missed' | 'levelSkip' | 'digWay' | 'hurtFalls'> {
+  private pickups(): Pick<CollectOptions, 'missed' | 'levelSkip' | 'digWay' | 'hurtFalls' | 'tally'> {
     const level = this.bodyLevel();
     if (level !== this.missedLevel) {
       this.collectMissed.clear();
@@ -3246,10 +3251,12 @@ export class FarmTask {
     // Track RF51: the levels the sweeps learnt too; and a pickup walk neither digs nor takes a fall that hurts (on the
     // Realm each walk one terrace down was planned three times: plain, digging up to 12 natural blocks of the field's
     // terraces, with the falls that hurt; 6 ticks to end `unreachable`, now 2)
-    return { missed: this.collectMissed, levelSkip: this.levelWays(), digWay: false, hurtFalls: false };
+    return { missed: this.collectMissed, levelSkip: this.levelWays(), digWay: false, hurtFalls: false, tally: this.pickTally }; // (Track RF61: said once a run, `end`)
   }
 
   private readonly collectMissed = new Map<bigint, Vec3>();
+  /** Track RF61: the drops the run's collects left where they lay before and passed over on a level no walk reached. */
+  private readonly pickTally = { left: new Set<bigint>(), level: new Set<bigint>() };
   private missedLevel: number | undefined;
 
   /**

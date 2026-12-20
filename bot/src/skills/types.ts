@@ -30,6 +30,12 @@ export type SkillResult =
        * number of places the body can walk to from where it stands (1: no move from the start at all).
        */
       shut?: number;
+      /**
+       * Track RF61 (Realm check 57): the start is shut in by a closed iron door no walk from inside opens (nav/reach.ts
+       * startDoorBar): the door's words (`the iron door at x y z opens only from the other side`), said by every job
+       * from that start in place of `no way out without digging` (nav/shut.ts shutWords).
+       */
+      shutDoor?: string;
     };
 
 export interface GotoOptions {

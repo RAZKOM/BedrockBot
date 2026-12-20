@@ -465,7 +465,11 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   `levelSkip` (`CollectOptions`): once a walk to an item on another level (the item's floor) from the body's level
   ends unreachable, the other items of that level are passed over in the same collect (`, 12 passed over on a level no
   walk reached`), and the farm keeps the drops it gave up (`missed`) across its collects until the body's level
-  changes. With a hoe the last sweep steps down to them (above);
+  changes. Track RF61: the farm's collects say none of it in their own lines (a Realm run logged `N passed over on
+  a level no walk reached` and `18 left where it lay before` on every collect); they hand the drops to the run's
+  tally (`CollectOptions.tally`, farmer.ts `pickTally`) and the run's end log says each drop once (`; drops given up
+  by the pickups: 12 on a level no walk reached, 18 left where they lay before`). A collect of another job says them
+  as before. With a hoe the last sweep steps down to them (above);
 - **one memory for the levels** (Track RF51): a Realm run on a terraced field still logged 35 `goto unreachable
   without a segment`, 33 of them walks to drops one terrace down: the drop sweep walked to a level, then the collect
   right after it walked to the same level again (each with a memory of its own, keyed differently), and each walk was

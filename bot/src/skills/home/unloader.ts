@@ -217,6 +217,12 @@ export interface PlanOptions {
   /** Kinds held back this round (a fill put off until the other items are away): kept, not unloaded. */
   hold?: ReadonlySet<string>;
   /**
+   * Track RF61 (Realm check 57): counts held back by kind (bare names), from the last slots of each kind like the
+   * reserves and on top of them: what a `!get` just brought (chat/commands-home.ts `gotKeep`). The rest of the kind (the
+   * bot's own surplus) and every other stack is planned as before.
+   */
+  holdCount?: ReadonlyMap<string, number>;
+  /**
    * Track RF46: empty boxes kept past the stash step's one (taken at home for a tidy step the deposits leave due at a far
    * chest; logistics.ts spareFirst): kept, not put back into the chest of spares.
    */
@@ -638,6 +644,17 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     }
     if (r - hold > 0) keep(kind, r - hold, 'rocket_reserve');
   }
+  // Track RF61: what a `!get` just brought, held back the same way (on top of the reserves: the get's count is the owner's)
+  for (const [kind, r] of opts.holdCount ?? []) {
+    let hold = r;
+    for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
+      if (hold <= 0) break;
+      const h = Math.min(hold, movable.get(s.slot) ?? s.count);
+      movable.set(s.slot, (movable.get(s.slot) ?? s.count) - h);
+      hold -= h;
+    }
+    if (r - hold > 0) keep(kind, r - hold, 'kept');
+  }
   // decision 0137: junk is never stored: planned as drops (plan.junk), held out of every move, box and fill step;
   // the capped items (arrows, phantom membranes) count what the chests hold first
   const junkSlots = new Set<number>();
@@ -762,7 +779,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
  * empty unnamed boxes the unload sends back to the chest of spares (all but the stash step's one), and `free`, the free
  * inventory slots (the chore's slot trigger: tasks/process/unload.ts).
  */
-export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'bowGear' | 'protect' | 'build' | 'returnSpares'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
+export function unloadableStacks(slots: readonly UnloadSlot[], opts: Pick<PlanOptions, 'reserve' | 'throwaway' | 'foodReserve' | 'seedReserve' | 'milkKeep' | 'fireworksKeep' | 'junk' | 'worn' | 'keepMobGear' | 'bowGear' | 'protect' | 'build' | 'returnSpares' | 'holdCount'> & { dropsJunk?: boolean } = {}): { stacks: number; fullBoxes: number; spares: number; free: number } {
   const { dropsJunk, returnSpares, ...rest } = opts;
   // (Track RF49: boxes owed back to the chest of spares count as spares, the stash step's one included)
   const owed = returnSpares !== undefined && returnSpares > 0;

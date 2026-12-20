@@ -165,6 +165,12 @@ said `from the chests at home (1 there)` before.
 
 When the bot stands where it cannot take a step without digging (a pocket, a pit with no way out), a take from home
 ends with that: `get oak_log: I am shut in at x y z: no way out without digging; 4 short`, no gather or mine after.
+A room whose iron door opens only from outside is the same, said with the door: `get dirt: I am shut in at x y z: the
+iron door at x y z opens only from the other side; 192 short`. In the game chat's short form the shortfall stays (`;
+192 short`), the door's place or the room's dropped first when the line is too long.
+
+What a `!get` brought stays carried for 5 minutes (or until `!unload`), whatever else the automatic unload at home
+stores: the count it brought, not the bot's own surplus of the item ([home.md](home.md) "The automatic unload").
 
 What a stopped build keeps at home (its glass, its planks) is not taken by `!get`; the bot says so before it makes any:
 `get glass: the 112 at home are kept for the stopped build (!build resume uses them; !bring glass 2 takes 2 anyway); I

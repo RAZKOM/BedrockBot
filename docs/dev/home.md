@@ -398,6 +398,19 @@ autoUnload trigger) leaves it out.
 
 While a build exists, its carried boxes and loose-only items stay too ("What a build carries" below).
 
+**A `!get`'s count** (Track RF60, RF61; chat/commands-home.ts `keepGot`, `gotKept`, `GET_KEEP_MS` 5 min;
+`HomeDeps.gotKept`; unloader.ts `PlanOptions.holdCount`): what a `!get` brought is held by count, from the last slots
+of its kind like the reserves, for 5 minutes or until the owner's `!unload`. The count is set where the items arrive:
+the take from the home chests (`!get`'s stock job, inside its process, before the chore can look) adds what it took,
+and a mine, gather or farm job's end (`getEnded`) adds what it asked for, at most what is carried. Every plan
+(`plan`, `load`, `unloadableStacks`) holds it, so the count makes no unload due and the stacks beside it (the bot's
+own surplus of the same item past the reserve included) are stored as ever; the end line says each kind kept once,
+its reasons summed (`kept 208 dirt`). On a Realm (check 57) a `!get dirt 192` taken from home with 11 dirt carried
+set no keep (RF60's keep was only for a job, and a take from home is none): the 192 made the unload due and it stored
+all but the reserve's 16. On bds-home (bot/test/e2e/rf61-keep.test.ts) with 51 dirt and 7 other stacks carried the
+take keeps all 243 and no unload starts; with 2 more stacks the unload stores the 9 others and 35 of the dirt and
+keeps 208.
+
 **A running job's claimed items** (Track RF37, skills/inventory/claims.ts `claimItems`, `claimedItems`; `HomeDeps.claimed`):
 a user job that needs what it carries claims those kinds for as long as it runs (`!smelt`: its input, the fuel, the
 cookers and their materials). Every unload plan holds them like the job's `hold`, and a deposit already under way skips

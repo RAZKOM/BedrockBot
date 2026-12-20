@@ -37,6 +37,7 @@ import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
 import { probePath, type HomeAreaLook } from '../skills/home/reach.ts';
+import { doorWords, startDoorBar } from '../skills/nav/reach.ts';
 import { stashFor } from '../skills/container/stash.ts';
 import { boxesLine, carriedBoxes, keepNameOf, setKeepBoxName } from '../skills/home/boxing.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -219,7 +220,7 @@ export function scanLine(r: ScanReport): string {
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
   // Track RF58: a scan whose walks found the bot shut in says so once (no walk to each container, none marked)
   const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
-  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places));
+  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places, r.shutIn.door));
   if (open.length) parts.push(`could not open ${open.map((f) => `${fmtPos(f.p)} (${f.reason})`).join(', ')}`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
   const s = r.ms / 1000;
@@ -236,7 +237,7 @@ export function scanLine(r: ScanReport): string {
 export function scanShort(r: ScanReport): string {
   if (r.reason === 'no_home') return scanLine(r);
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
-  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places)); // (Track RF58)
+  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places, r.shutIn.door)); // (Track RF58)
   if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
   if (r.unreachable?.length) parts.push(`${r.unreachable.length} ${unreachableWord(r)}${unreachableFrom(r.unreachable, r.at, 1)}`); // (Track RF59: the nearest one named)
   const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
@@ -422,11 +423,25 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   };
   // Track RF60 (Realm check 56): what a `!get` brought at home is the owner's for a while: the chore's unload right after
   // the get (and the idle ones) leaves it carried for GET_KEEP_MS; the owner's `!unload` stores it (it lets it go first)
-  const gotKeep = new Map<string, number>();
-  const withGot = (claimed: ReadonlySet<string>): ReadonlySet<string> => {
+  // Track RF61 (Realm check 57): kept by count, not by kind, and set where the take from home ends too: on the Realm `!get
+  // dirt 192` (a take from home, no `job`) set no keep at all, and with 11 of the bot's own dirt and its coal due the
+  // chore's unload 0.7 s after stored all 203 dirt; a kind kept whole would also keep the bot's own surplus of it
+  const gotKeep = new Map<string, { n: number; until: number }>();
+  const gotKept = (): ReadonlyMap<string, number> => {
     const now = Date.now();
-    for (const [k, until] of gotKeep) if (until <= now) gotKeep.delete(k);
-    return gotKeep.size ? new Set([...claimed, ...gotKeep.keys()]) : claimed;
+    const out = new Map<string, number>();
+    for (const [k, v] of gotKeep) {
+      if (v.until <= now) gotKeep.delete(k);
+      else out.set(k, v.n);
+    }
+    return out;
+  };
+  /** Track RF61: `n` more of `item` (a bare name) kept for GET_KEEP_MS from now (a keep of the same kind still running adds up). */
+  const keepGot = (item: string, n: number): void => {
+    if (n <= 0) return;
+    const k = item.replace(/^minecraft:/, '');
+    const was = gotKept().get(k) ?? 0;
+    gotKeep.set(k, { n: was + n, until: Date.now() + GET_KEEP_MS });
   };
   const logistics = new HomeLogistics({
     skills: {
@@ -450,6 +465,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     ...(containers ? { containers } : {}),
     ...(d.pve ? { selectHotbar: (slot: number) => void d.pve!.hotbar.select(slot) } : {}),
     probe: (goal, from) => probePath(mob.skills.nav, goal, from), // walking distance
+    shutDoor: (cell) => { const b = startDoorBar(mob.skills.nav.grid, cell); return b ? doorWords(b) : undefined; }, // Track RF61: the iron door that shuts the body in
     notify: (line) => d.chat.say(line), // where a box was left
     held: () => heldBySave(d.task, 'the deposits into the chests at home'),
     keep: () => buildKeepsOf(d.task), // a running build's items are never unloaded for a take's room
@@ -462,7 +478,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     anvil: homeAnvilNow, // Track RF23: the home area reaches round the anvil by home too
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
-    claimed: () => withGot(claimedItems(d.task)), // Track RF37: a running user job's input (a `!smelt`'s) is never stored; Track RF60: nor what a `!get` just brought
+    claimed: () => claimedItems(d.task), // Track RF37: a running user job's input (a `!smelt`'s) is never stored
+    gotKept, // Track RF60, RF61: nor the count a `!get` just brought
     bite, // Track RF49
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
@@ -531,7 +548,10 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         const job = getControllerOf(d.task)?.job;
         if (!job || job === seenJob || !job.process?.done) return false;
         seenJob = job;
-        gotKeep.set(job.item.item, Date.now() + GET_KEEP_MS); // (Track RF60: kept from the unload that follows)
+        // (Track RF60: kept from the unload that follows; Track RF61: the count asked, at most what is carried, else all
+        // of it carried: a mine or gather brings what it finds)
+        const carried = world.inventory.count(job.item.item);
+        keepGot(job.item.item, job.item.count > 0 ? Math.min(job.item.count, carried) : carried);
         return true;
       },
       onGetUnload: (r: UnloadReport) => {
@@ -768,6 +788,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
               const gear = item !== 'bow' && item !== 'arrow' && getGear(item) ? { boxes: false, pick: gearPick(item, gearOk(), worn) } : undefined;
               const r = item === 'bow' ? await stockBows((o) => supply.ensure(item, loose + n, { cancelled, home: true, ...o }), supply.available(item).home, cancelled) : gear ? await supply.ensure(item, loose + n, { cancelled, home: true, ...gear }) : await supply.ensure(item, loose + n, { cancelled, home: item === 'arrow' || getNear(), extract: true, ...(item === 'arrow' ? { pick: arrowPick } : {}) }); // (far from home a carried box only: never a walk home; Track RF50: a box at home is taken out of at its chest and goes back)
               const got = Math.max(0, supply.loose(item) - loose);
+              // Track RF61: what the take brought stays out of the chore's unloads for GET_KEEP_MS (set before the process
+              // ends: the chore starts the moment no user process runs)
+              keepGot(item, got);
               // the bow taken: one in a slot that held no bow (or another) before; else the best carried
               const slots = world.inventory.slots;
               const fresh = slots.slice(0, 36).flatMap((x, i) => (x?.name === 'bow' && (before[i]?.name !== 'bow' || before[i]?.damage !== x.damage) ? [x] : []));
@@ -1140,7 +1163,8 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       if (a === 'unreachable') {
         // the containers the bot could not get to (at most 3 lines)
         const at = h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : mob.position();
-        for (const line of unreachableLines(at ? memory().near(at, d.settings.get('homeChestRadius') + 1) : memory().all(), Date.now(), at)) reply(line);
+        // (Track RF61: every mark, as `!chests clear` counts them; those past the home's radius said and listed last)
+        for (const line of unreachableLines(memory().all(), Date.now(), at, 3, 256, h ? d.settings.get('homeChestRadius') + 1 : undefined)) reply(line);
         return;
       }
       if (a === 'clear') {

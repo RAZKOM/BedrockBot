@@ -34,7 +34,7 @@ import type { ChatLine } from './text.ts';
 import { END_LINE, type TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
-import { cutWords, endLines, plural } from './style.ts';
+import { CHAT_END_BYTES, cutWords, endLines, plural, wireSize } from './style.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import type { ItemStack } from '../world/types.ts';
@@ -100,6 +100,21 @@ export function keptLine(item: string, kept: number, n: number): string {
  */
 export function shutGetLine(item: string, got: number, rest: number, why: string | undefined): string {
   return `get ${item}: ${why ?? 'I am shut in: no way out without digging'}${got > 0 ? `; took ${got}` : ''}; ${rest} short`;
+}
+
+/**
+ * Track RF61 (Realm check 57): the game chat's form of shutGetLine, the shortfall kept: the cut at the first `; ` (style.ts
+ * chatShort) left `get glass: I am shut in at x y z: no way out without digging` (the verbose copy had `(49 places to
+ * stand); 2 short`). The places to stand go first, then an iron door's own words (`shut in by the iron door at x y z`),
+ * then the cell; the first form that fits CHAT_END_BYTES.
+ */
+export function shutGetShort(item: string, got: number, rest: number, why: string | undefined): string {
+  const tail = `${got > 0 ? `; took ${got}` : ''}; ${rest} short`;
+  const w = (why ?? 'I am shut in: no way out without digging').replace(/ \(\d+ places to stand\)/, '');
+  const door = /the iron door at (-?\d+ -?\d+ -?\d+)/.exec(w)?.[1];
+  const at = /shut in at (-?\d+ -?\d+ -?\d+)/.exec(w)?.[1];
+  const forms = [`get ${item}: ${w}${tail}`, ...(door ? [`get ${item}: shut in by the iron door at ${door}${tail}`] : []), ...(at ? [`get ${item}: shut in at ${at}${tail}`] : []), `get ${item}: shut in${tail}`];
+  return forms.find((f) => wireSize(f) <= CHAT_END_BYTES) ?? forms[forms.length - 1]!;
 }
 
 /** Track RF58: a piece of gear the take left in its chest as worn (`gearPick`): its uses left and its maximum. */
@@ -350,7 +365,7 @@ export class GetController {
       const got = Math.max(0, r.got);
       const words = got > 0 ? `took ${got} ${item}${r.what ? ` (${r.what})` : ''}` : `took no ${item}${r.why ? ` (${r.why})` : ''}`;
       const rest = n - got;
-      if (r.shut) return sayEnd(reply, shutGetLine(item, got, rest, r.why), undefined, true); // (Track RF59)
+      if (r.shut) return sayEnd(reply, shutGetLine(item, got, rest, r.why), shutGetShort(item, got, rest, r.why), true); // (Track RF59; Track RF61: the short keeps the shortfall)
       if (rest > 0 && this.obtain) {
         reply(`get ${item}: ${words}; ${rest} more to make`, 'quiet');
         if (this.obtain.run(line, item, rest, reply)) return;
@@ -402,7 +417,7 @@ export class GetController {
       // Track RF59 (Realm check 55): the walk to the chests found the start shut in: the job ends with the words; before,
       // `!get glass 2` from a pocket said `took no glass (the chests at home gave none (no chest with glass reached))`
       // and went on to `!mine sand`, which failed for the same pocket
-      if (r.shut) return sayEnd(reply, shutGetLine(s.item, got, rest, r.why), undefined, true);
+      if (r.shut) return sayEnd(reply, shutGetLine(s.item, got, rest, r.why), shutGetShort(s.item, got, rest, r.why), true);
       reply(`get ${s.item}: ${words}; ${rest} more to get`, 'quiet');
       this.noStock = true;
       try {

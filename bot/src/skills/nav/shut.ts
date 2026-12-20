@@ -69,6 +69,8 @@ export function shutOver(places: number): string {
  * Track RF58: a start shut in, in words (a job's end line, `!chests scan`): `I am shut in at 20216 91 -488: no way out
  * without digging` (and the places to stand when more than one).
  */
-export function shutWords(at: { x: number; y: number; z: number }, places: number): string {
-  return `I am shut in at ${Math.floor(at.x)} ${Math.floor(at.y)} ${Math.floor(at.z)}: no way out without digging${places > 1 ? ` (${places} places to stand)` : ''}`;
+export function shutWords(at: { x: number; y: number; z: number }, places: number, door?: string): string {
+  // (Track RF61: a start an iron door shuts in says the door, SkillResult `shutDoor`: `I am shut in at x y z: the iron
+  // door at x y z opens only from the other side`)
+  return `I am shut in at ${Math.floor(at.x)} ${Math.floor(at.y)} ${Math.floor(at.z)}: ${door ?? 'no way out without digging'}${places > 1 ? ` (${places} places to stand)` : ''}`;
 }

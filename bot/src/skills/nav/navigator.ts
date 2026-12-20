@@ -46,7 +46,7 @@ import { noHurtFalls } from '../fall/policy.ts'; // Track M12: a goto that takes
 import { nearWay } from './nearway.ts';
 import { plural } from '../../chat/style.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
-import { REACH_RULES, causeTag, causeWords, doorWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, ironDoorPocket, relaxOptions, rulesOnPath, sealedPocket, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
+import { REACH_RULES, causeTag, causeWords, doorWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, ironDoorPocket, relaxOptions, rulesOnPath, sealedPocket, startDoorBar, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 
 /** goto options of the navigator. `blacklist`: consult and feed the failure blacklist (default: `any` and `getToBlock` goals). */
 export type NavGotoOptions = GotoOptions & { blacklist?: boolean };
@@ -962,7 +962,7 @@ export class Navigator {
    * was judged (Date.now() ms): the bow takes no walk to a place with a line from there (shut in a pocket it chose one 5 times in 25 s,
    * each walk failing at once). Callers compare it with the body's cell and its age.
    */
-  shutCell: { x: number; y: number; z: number; places: number; at: number } | undefined;
+  shutCell: { x: number; y: number; z: number; places: number; at: number; door?: string } | undefined;
   /** nav/held.ts: a goto the server holds in place ends, and so do gotos from a spot the last ones were held at (false: the behaviour before, for the tests). */
   heldEnds = true;
   /** the planner worker (attachPlanner), its thread count setting and budgets. */
@@ -1465,11 +1465,18 @@ export class Navigator {
           // (Track RF60: by its region, whatever its size; an exhaustive region past SHUT_NODES is said, not judged; a walk
           // refused for a named cause, a drop that would hurt or a door that opens only from the far side, keeps its own why)
           const named = !r0.ok && ('note' in r0 || 'cause' in r0) && ((r0 as { note?: string }).note !== undefined || (r0 as { cause?: string }).cause !== undefined);
-          const sv = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused && !named ? shutVerdict(report.plans, report.segments) : undefined;
+          // Track RF61 (Realm check 57): a door cause is shut in after all when the door shuts the body's own pocket (not
+          // the goal's): the start's no-dig flood (reach.ts startDoorBar) meets only walls and that door. Then, as for any
+          // start judged shut, the door's words go with it (`shutDoor`): every job from there says the door and stops
+          const doorCause = !r0.ok && (r0 as { cause?: string }).cause === 'door';
+          const sv0 = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused && (!named || doorCause) ? shutVerdict(report.plans, report.segments) : undefined;
+          const bar = sv0 && 'shut' in sv0 && a.start ? startDoorBar(this.grid, a.start) : undefined;
+          const sv = doorCause && !bar ? undefined : sv0;
           const shut = sv && 'shut' in sv ? sv.shut : undefined;
           if (sv && 'over' in sv) this.log.info(`goto: ${shutOver(sv.over)}`);
-          if (shut !== undefined && a.start) this.shutCell = { x: Math.floor(a.start.x), y: Math.floor(a.start.y), z: Math.floor(a.start.z), places: shut, at: Date.now() };
-          const r: SkillResult = shut !== undefined && !r0.ok ? { ...r0, shut } : r0;
+          const shutDoor = shut !== undefined && bar ? doorWords(bar) : undefined;
+          if (shut !== undefined && a.start) this.shutCell = { x: Math.floor(a.start.x), y: Math.floor(a.start.y), z: Math.floor(a.start.z), places: shut, at: Date.now(), ...(shutDoor ? { door: shutDoor } : {}) };
+          const r: SkillResult = shut !== undefined && !r0.ok ? { ...r0, shut, ...(shutDoor ? { shutDoor } : {}) } : r0;
           dropSearch(a);
           for (const f of a.levers) if (!f.back && !this.leverIdle(f.lever)) this.tellLever(a, f.lever, 'the walk ended before it was flipped back'); // Track DR1
           report.result = r;

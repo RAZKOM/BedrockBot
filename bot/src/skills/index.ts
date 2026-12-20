@@ -537,6 +537,7 @@ export class BotSkills implements Skills {
       // (Track RF60: a drop that would hurt is a way out, refused: no start shut in)
       const out: Extract<SkillResult, { ok: false }> = { ...r, note: r.note ? `${r.note}; ${note}` : note };
       delete out.shut;
+      delete out.shutDoor;
       return out; // after the cause's words
     } catch (e) {
       this.log.warn(`fall note: ${e instanceof Error ? e.message : String(e)}`);

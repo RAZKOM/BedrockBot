@@ -374,10 +374,35 @@ export function ironDoorPocket(grid: NavGrid, goal: NavGoal, start: { x: number;
   return out === false ? undefined : out;
 }
 
-/** a cell of the door pocket's flood: a wall, open, a closed iron door, or not known. */
-function doorCell(grid: NavGrid, x: number, y: number, z: number, rules: BreakRuleOptions, digs: boolean): 'wall' | 'open' | 'iron' | 'unknown' {
+/**
+ * Track RF61 (Realm check 57): the iron door that shuts the body in where it stands: a flood from `start` through every
+ * cell a body could be in without digging (no box, water, a door, a gate or a hatch, a block no higher than a slab; every
+ * other block and lava a wall) that touches nothing unloaded, stays within `maxCells` and met at least one closed iron door
+ * side-on, none of which has a button, lever or plate on the pocket's side (that one is the planner's matter). The door
+ * (one that opens from the other side first), else undefined. Asked when a walk's start is judged shut in (navigator.ts
+ * finish, the scan's probe from the body): on the Realm, in a room whose iron door opens only from outside, `!goto` said
+ * the door's words, `!chests scan` `no way out without digging` and `!get glass 2` named no door and went to `!mine sand`.
+ */
+export function startDoorBar(grid: NavGrid, start: { x: number; y: number; z: number }, maxCells = SEALED_MAX_CELLS): IronDoorBar | undefined {
+  const s = { x: Math.floor(start.x), y: Math.floor(start.y), z: Math.floor(start.z) };
+  const bar = doorPocket(grid, [s], [], {}, 'walk', maxCells, true);
+  return bar === false ? undefined : bar;
+}
+
+/**
+ * a cell of the door pocket's flood: a wall, open, a closed iron door, or not known. `walk` (Track RF61, startDoorBar):
+ * nothing is dug: every full block is a wall, every iron door a door.
+ */
+function doorCell(grid: NavGrid, x: number, y: number, z: number, rules: BreakRuleOptions, digs: boolean | 'walk'): 'wall' | 'open' | 'iron' | 'unknown' {
   const c = grid.cls(x, y, z);
   if (!c) return 'unknown';
+  if (digs === 'walk') {
+    if (c.openable === 'door' && (grid.redstoneCrossing(x, y, z, 0) || grid.redstoneCrossing(x, y, z, 2))) return 'iron';
+    if (c.liquid === 'lava') return 'wall';
+    // (a block a body walks over, a slab or a carpet, or opens; a chest, a fence or a stair in the wall is a wall: the
+    // walk was judged shut in by its own searches already, this only names what closes the pocket)
+    return c.boxes.length === 0 || c.liquid || c.openable || c.top <= 0.5 ? 'open' : 'wall';
+  }
   if (c.openable === 'door' && (grid.redstoneCrossing(x, y, z, 0) || grid.redstoneCrossing(x, y, z, 2))) {
     // (a goto that digs and may break the door: no proof)
     return digs && avoidBreaking(grid, x, y, z, rules) === undefined ? 'open' : 'iron';
@@ -392,7 +417,7 @@ function doorCell(grid: NavGrid, x: number, y: number, z: number, rules: BreakRu
  * or `maxCells`), false when it is one no iron door bars (or a door of it opens from the walk's side: outside the
  * goal's pocket, inside the body's, `outward`), else the door.
  */
-function doorPocket(grid: NavGrid, seeds: readonly { x: number; y: number; z: number }[], ends: readonly { x: number; y: number; z: number }[], rules: BreakRuleOptions, digs: boolean, maxCells: number, outward: boolean): IronDoorBar | false | undefined {
+function doorPocket(grid: NavGrid, seeds: readonly { x: number; y: number; z: number }[], ends: readonly { x: number; y: number; z: number }[], rules: BreakRuleOptions, digs: boolean | 'walk', maxCells: number, outward: boolean): IronDoorBar | false | undefined {
   const minY = grid.source.minY ?? -64;
   const maxY = grid.source.maxY ?? 320;
   const endKeys = new Set(ends.map((p) => cellKey(p.x, p.y, p.z)));

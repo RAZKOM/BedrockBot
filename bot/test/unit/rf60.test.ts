@@ -327,8 +327,9 @@ describe('Track RF60 (5): the lows', () => {
   it("what a `!get` brought at home is kept from the chore's unloads for GET_KEEP_MS; the owner's `!unload` stores it", () => {
     expect(GET_KEEP_MS).toBe(5 * 60_000);
     const s = src('chat/commands-home.ts');
-    expect(s).toMatch(/claimed: \(\) => withGot\(claimedItems\(d\.task\)\)/);
-    expect(s).toMatch(/gotKeep\.set\(job\.item\.item, Date\.now\(\) \+ GET_KEEP_MS\)/);
+    // (Track RF61: by count, set by the take from home too: bot/test/unit/rf61.test.ts)
+    expect(s).toMatch(/gotKept, \/\/ Track RF60, RF61/);
+    expect(s).toMatch(/keepGot\(job\.item\.item, /);
     expect(s).toMatch(/gotKeep\.clear\(\); \/\/ \(Track RF60: the owner's unload stores/);
   });
 

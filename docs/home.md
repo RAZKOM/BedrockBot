@@ -59,7 +59,7 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 | `!chests` | `chests: 6 remembered (5 reachable, 1 unreachable: !chests unreachable): 4 chests (ores, wood), 1 barrel, 1 double chest \| 3 families, 1 mixed, 1 empty`, then one line per family with its containers, nearest first, and how full they are: `ores and ingots: 2 containers, 12 of 54 slots used: chest 3 -60 2 (ores) 4/27, barrel 0 -60 -4 8/27 (mixed)`; then `empty: ...`, `shulker boxes: ...` (the chest of spares) and, when a container holds more than one family, `1 container holds more than one family: !chests sort moves the stacks to their family's chest` |
 | `!chests sort` | `chests sort: moving stored stacks so each chest holds one family`, then `chests sort: moved 128 oak_log -> chest 3 -60 2 (wood and logs), 10 bread -> chest 5 -60 2 (food)`; with no room: `...; 1 kind stay where they are (no chest of their family and no empty chest has room: add a chest; 10 bread in barrel 0 -60 -4)`; while a build runs: `chests sort: not while a build runs (it takes its blocks from these chests); after the build ends` |
 | `!chests scan` | `chests: reading the containers within 16 blocks of home (walks of up to 64 blocks)`, then `chests: 181 within 16 blocks, 140 reachable within 64 path blocks, read 64 (76 pending: the home chore reads them next), 41 unreachable, in 95 s`; in chat `chests: read 64 of 181 within 16 blocks, 76 read later, 41 unreachable, in 95 s` |
-| `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear unreachable forgets them, !chests scan tries again)`; none: `chests: none unreachable` |
+| `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear unreachable forgets them, !chests scan tries again)`; none: `chests: none unreachable`. It counts every mark the clear lines count, those farther than `homeChestRadius` from home too, said in the first line and listed last (`chests: 21 unreachable (2 farther than 17 blocks from home, listed last): ...`) |
 | `!chests clear` | `chests: that would forget all 181 containers I know (140 read, 41 marked unreachable): !chests clear all to forget them, !chests clear unreachable for the marks only` |
 | `!chests clear all` | `chests: forgot 181 containers (41 unreachable); I read them again the next time I stand near home (or !chests scan)` |
 | `!chests clear unreachable` | `chests: took the unreachable mark off 41 containers; what I read of them stays (the next scan or walk tries the way again)` |
@@ -336,9 +336,12 @@ The job ends instead, with the reason, when:
 
 With `autoUnload` on, the bot unloads by itself when it is idle within 8 blocks of home and carries more than 8 stacks
 to put away, a full shulker box, or has fewer than 4 free slots. It also unloads after a `!get` job that ends at home
-(its `unloaded: ...` line comes after the job's reply), but never the item that job got: that stays carried for 5
-minutes, or until `!unload` (Track RF60: on a Realm the chore put a `!get`'s items back a second after the job's
-reply), as a build keeps its materials. It puts spare empty boxes back into the chest of spares, and boxes
+(its `unloaded: ...` line comes after the job's reply), but never what that job got: the count a `!get` brought
+(taken from the home chests, mined, gathered or crafted) stays carried for 5 minutes, or until `!unload`, as a build
+keeps its materials. Only that count is kept: the other stacks are stored, and so is the bot's own surplus of the same
+item (past its throwaway reserve), so `!get dirt 192` with 51 dirt already carried keeps 192 and the 16 of the reserve,
+and the 192 alone never make an unload due (Track RF60, RF61: on a Realm the chore put a `!get`'s items back a second
+after the job's reply, then, after a take from home, kept only the reserve's 16 of 203 dirt). It puts spare empty boxes back into the chest of spares, and boxes
 a chest's 27 full stacks of one item. An unload that left items waits 5 minutes before the next; a box job that did
 nothing waits 10 minutes.
 

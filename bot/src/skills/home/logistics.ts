@@ -218,6 +218,18 @@ export interface HomeDeps {
    * cooker materials): every plan holds them back, and a deposit under way skips them.
    */
   claimed?(): ReadonlySet<string>;
+  /**
+   * Track RF61 (Realm check 57): counts held back by kind (bare names) on top of the reserves: what a `!get` brought at
+   * home (chat/commands-home.ts `gotKeep`). Every plan and the load count keep that many; the bot's own surplus of the
+   * kind and every other stack are unloaded as before.
+   */
+  gotKept?(): ReadonlyMap<string, number>;
+  /**
+   * Track RF61: the words of the iron door that shuts the body in at `cell` (nav/reach.ts startDoorBar, nav/reach.ts
+   * doorWords), if any: a scan's probe from the body that finds its start shut in says the door (a walk's goto carries
+   * them itself: SkillResult `shutDoor`).
+   */
+  shutDoor?(cell: Vec3): string | undefined;
   /** Track RF49: the survival kit's bite: the box steps wait for one under way and hold it off (supply/boxes.ts BoxBite). */
   bite?: BoxBite;
   log?: Logger;
@@ -252,7 +264,7 @@ export interface ScanReport {
    * Track RF58: the walks of this scan never left the bot's cell, shut in (SkillResult `shut`): where and how many places it
    * can stand on; the containers left were not walked to (pending) and none of them is marked.
    */
-  shutIn?: { at: Vec3; places: number };
+  shutIn?: { at: Vec3; places: number; door?: string }; // (Track RF61: `door`, the iron door's words)
   /** Track RF58: marks made from elsewhere this scan probed again (markedAway, and the cells one of whose marks is reached). */
   reprobed?: number;
   /** Track RF59: `probeOnly`: read containers whose mark a plan cleared (no walk, no read: their last read stands). */
@@ -372,7 +384,7 @@ export function probeShut(r: PathResult | undefined): number | undefined {
  * scan probed none again (every mark still judged from where it was made).
  */
 export function reprobeLine(r: Pick<ScanReport, 'reprobed' | 'read' | 'unreachable' | 'shutIn' | 'cleared'>): string | undefined {
-  if (r.shutIn) return shutWords(r.shutIn.at, r.shutIn.places);
+  if (r.shutIn) return shutWords(r.shutIn.at, r.shutIn.places, r.shutIn.door);
   if (!r.reprobed) return undefined;
   // (Track RF59: a probe-only scan's cleared marks: a plan proves the way, the last read stands)
   const cleared = r.cleared ? `${r.cleared} reachable by plan, ` : '';
@@ -540,7 +552,7 @@ export interface WithdrawReport {
   ok: boolean;
   reason?: string;
   /** Track RF59: the walk to a chest never left the bot's cell (shut in): where and how many places it can stand on; no other chest is tried. */
-  shutIn?: { at: Vec3; places: number };
+  shutIn?: { at: Vec3; places: number; door?: string }; // (Track RF61: `door`, the iron door's words)
   /** Items taken by name (loose stacks; boxes count under their own name). */
   taken: Record<string, number>;
   /** Containers that gave something, by name (`chest 3 -60 -2`). */
@@ -916,7 +928,7 @@ export class HomeLogistics {
     const r = this.reserve();
     const worn = (this.d.inventory.window?.(120)?.slots ?? []).flatMap((x) => (x ? [x.name] : []));
     const owed = this.owedSpares(); // Track RF49: a box owed back to the chest of spares is one the spares job returns
-    return { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk, ...(owed > 0 ? { returnSpares: owed } : {}) }; // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
+    return { ...(r !== undefined ? { reserve: r } : {}), ...this.crops(), ...this.junkOpts(), ...this.buildOpt(), worn, dropsJunk: !!this.d.dropJunk, ...(owed > 0 ? { returnSpares: owed } : {}), ...this.gotOpt() }; // Track B12: the junk counts when it can be dropped; Track B16: a build's boxes and loose-only items never count
   }
 
   load(): { stacks: number; fullBoxes: number; spares: number; free: number } {
@@ -951,6 +963,7 @@ export class HomeLogistics {
       ...(skip ? { noBox: skip } : {}),
       ...(skipFill ? { noFill: skipFill } : {}),
       ...(hold?.size ? { hold } : {}),
+      ...this.gotOpt(), // Track RF61: what a `!get` brought
       ...(this.tidySpares ? { keepSpares: this.tidySpares } : {}), // Track RF46: spares taken for a tidy step to come
       ...(box.spares && this.owedSpares() > 0 ? { returnSpares: this.owedSpares() } : {}), // Track RF49: owed back
       noTidy: this.unchanged(this.tidyFailed),
@@ -970,6 +983,12 @@ export class HomeLogistics {
   private buildOpt(b = this.d.build?.()): { build?: { items: ReadonlySet<string>; loose: ReadonlySet<string> } } {
     if (!b || (b.boxes.length === 0 && b.items.length === 0)) return {};
     return { build: { items: new Set(b.items), loose: new Set(b.loose ?? []) } };
+  }
+
+  /** Track RF61: the counts a `!get` brought, held back (none: no option). */
+  private gotOpt(): { holdCount?: ReadonlyMap<string, number> } {
+    const g = this.d.gotKept?.();
+    return g?.size ? { holdCount: g } : {};
   }
 
   /** Track B12: the junk rule's options (HomeDeps.junkOptions); Track RF36: what the vault's emergency box is short of is protected too. */
@@ -1045,7 +1064,7 @@ export class HomeLogistics {
   /** The stand cells the probes found, by container key: the walk goes there, not to whatever cell the goal picks (Realm 2026-10-30: a chest 5 blocks from home sent the bot 180 blocks around the house to a cell behind the wall). */
   private readonly stands = new Map<string, Vec3>();
 
-  private async visit(p: Vec3, kind: string, cancelled: () => boolean): Promise<{ ok: true; view: ContainerView; record: ChestRecord } | { ok: false; reason: string; shut?: number }> {
+  private async visit(p: Vec3, kind: string, cancelled: () => boolean): Promise<{ ok: true; view: ContainerView; record: ChestRecord } | { ok: false; reason: string; shut?: number; shutDoor?: string }> {
     // Track RF7: a cancelled job walks nowhere (the walk would be the new holder's); one moved far by a teleport ends
     if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
     let stand = this.stands.get(chestKey(p));
@@ -1056,7 +1075,7 @@ export class HomeLogistics {
     let g = stand ? await this.d.skills.goto({ type: 'block', p: stand }, { timeoutTicks: 800 }) : { ok: false as const, reason: 'no stand' };
     if (!g.ok && !cancelled() && !this.moved() && g.reason !== 'interrupted') g = await this.d.skills.goto(chestGoal(p), { timeoutTicks: 800 }); // 40 s: a stuck walk must not eat the scan // 40 s: the probe already said it is reachable; a stuck walk must not eat the scan // within reach from any height (stacked chests, shelves, Track AN: up to 3 blocks above the feet); `near` failed for chests above floor level on the Realm
     if (cancelled() || this.moved()) return { ok: false, reason: 'interrupted' };
-    if (!g.ok) return { ok: false, reason: `goto: ${g.reason ?? 'failed'}`, ...(g.shut ? { shut: g.shut } : {}) }; // (Track RF58: the start shut in)
+    if (!g.ok) return { ok: false, reason: `goto: ${g.reason ?? 'failed'}`, ...(g.shut ? { shut: g.shut } : {}), ...(g.shut && g.shutDoor ? { shutDoor: g.shutDoor } : {}) }; // (Track RF58: the start shut in; Track RF61: by an iron door)
     let o = await this.d.skills.open(p);
     // a container opened and closed a moment ago sometimes misses one click (seen with barrels): once more
     if (!o.ok && o.reason === 'timeout' && !cancelled() && !this.moved()) o = await this.d.skills.open(p);
@@ -1867,8 +1886,8 @@ export class HomeLogistics {
         if (v.shut) {
           const me = this.d.position();
           const at = me ? { x: Math.floor(me.x), y: Math.floor(me.y), z: Math.floor(me.z) } : { ...next.pos };
-          rep.shutIn = { at, places: v.shut };
-          return finish(shutWords(at, v.shut));
+          rep.shutIn = { at, places: v.shut, ...(v.shutDoor ? { door: v.shutDoor } : {}) };
+          return finish(shutWords(at, v.shut, v.shutDoor));
         }
         failed.add(tag);
         continue;
@@ -2189,11 +2208,12 @@ export class HomeLogistics {
       // the room's 49 places. A probe from the body that finds it shut in (nav/shut.ts) ends the scan before any walk.
       const shutExit = (sh: number): ScanReport => {
         const cell = { x: Math.floor(pos!.x), y: Math.floor(pos!.y), z: Math.floor(pos!.z) };
-        rep.shutIn = { at: cell, places: sh };
+        const door = this.d.shutDoor?.(cell); // (Track RF61: an iron door that opens only from outside said as the goto says it)
+        rep.shutIn = { at: cell, places: sh, ...(door ? { door } : {}) };
         for (const f of todo) rep.pending?.push({ ...f.p });
         rep.probes = probes;
         rep.probeMs = this.now() - p0;
-        this.log.info(`chests: ${shutWords(cell, sh)} (probed from where I stand): ${plural(todo.length, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
+        this.log.info(`chests: ${shutWords(cell, sh, door)} (probed from where I stand): ${plural(todo.length, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
         return finish();
       };
       // (only with the body away from home's block: at home the probes from home are the body's)
@@ -2367,11 +2387,11 @@ export class HomeLogistics {
         if (v.shut) {
           const cell = { x: Math.floor(before.x), y: Math.floor(before.y), z: Math.floor(before.z) };
           rep.failed.push({ p: f.p, reason: `${v.reason} from ${fmtPos(cell)} (shut in)` });
-          rep.shutIn = { at: cell, places: v.shut };
+          rep.shutIn = { at: cell, places: v.shut, ...(v.shutDoor ? { door: v.shutDoor } : {}) };
           for (const g of remaining) rep.pending?.push({ ...g.p });
           remaining.length = 0;
           // (Track RF60: `none marked` said of this scan; the marks kept from earlier are its unreachable count)
-          this.log.info(`chests: ${shutWords(cell, v.shut)}: ${plural(rep.pending?.length ?? 0, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
+          this.log.info(`chests: ${shutWords(cell, v.shut, v.shutDoor)}: ${plural(rep.pending?.length ?? 0, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
           break;
         }
         if (v.reason.startsWith('goto:')) this.markUnreachable(f.p, f.kind, v.reason, rep, before);
@@ -3723,7 +3743,10 @@ export function unloadLine(rep: UnloadReport): string {
   }
   for (const g of groups.values()) parts.push(g.n === 1 ? `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into a shulker (box from ${g.from})` : `boxed ${plural(g.stacks, 'stack')} of ${g.item} from ${g.chest} into ${plural(g.n, 'shulker')} (boxes from ${g.from})`);
   if (rep.emptiedNamed) parts.push(`emptied ${namedBoxesWord(rep.emptiedNamed, rep.keepName)}`);
-  const kept = rep.kept.filter((k) => k.count > 0).map((k) => `${k.count} ${k.name}`); // (Track RF39: no zero counts)
+  // (Track RF39: no zero counts; Track RF61: one kind once, its reasons summed: `kept 208 dirt`, not `16 dirt, 192 dirt`)
+  const keptBy = new Map<string, number>();
+  for (const k of rep.kept) if (k.count > 0) keptBy.set(k.name, (keptBy.get(k.name) ?? 0) + k.count);
+  const kept = [...keptBy].map(([name, n]) => `${n} ${name}`);
   if (rep.namedKept) kept.unshift(namedBoxesWord(rep.namedKept, rep.keepName));
   if (kept.length) parts.push(`kept ${kept.join(', ')}`);
   if (rep.unstored?.length) parts.push(`not stored ${rep.unstored.map((u) => `${u.count} ${u.name}`).join(', ')} (still carried)`); // Track RF46

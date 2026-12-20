@@ -267,7 +267,7 @@ export class GatherWoodTask {
   /** Track RF58: fells of a tree that ended `hostile_near` with no log off it (HOSTILE_TREE_TRIES). */
   private readonly hostileFails = new Map<string, number>();
   /** Track RF58: a forest walk found the start shut in: the run ends with it. */
-  private shutAt: { at: Vec3; places: number } | undefined;
+  private shutAt: { at: Vec3; places: number; door?: string } | undefined; // (Track RF61: `door`)
   /** Track RF7 (W7): the trunk columns (x z) of the trees this run took logs from: each counts once in treesFelled. */
   private readonly felled: { x: number; z: number }[] = [];
   /** Drops given up on this run (on the leaves, no way there), where each lay: not walked to again until it moves. */
@@ -528,7 +528,7 @@ export class GatherWoodTask {
         const walk = await this.walkToForest(gen, pos, o);
         if (!this.alive(gen)) break;
         if (this.shutAt) {
-          this.lastError = shutWords(this.shutAt.at, this.shutAt.places);
+          this.lastError = shutWords(this.shutAt.at, this.shutAt.places, this.shutAt.door);
           return this.end(gen, 'failed');
         }
         if (walk === 'walked' || walk === 'interrupted' || walk === 'failed') continue;
@@ -567,7 +567,7 @@ export class GatherWoodTask {
       // Track RF58 (Realm check 54): the walks never left the start, shut in: the job ends at once and says so (before:
       // the same oak tried 82 times in 226 s, then `no oak trees within 48 blocks`)
       if (f.reason === 'shut_in' && f.shut) {
-        this.lastError = shutWords(f.shut.at, f.shut.places);
+        this.lastError = shutWords(f.shut.at, f.shut.places, f.shut.door);
         return this.end(gen, 'failed');
       }
       // Track RF58: a tree whose fell ends `hostile_near` with no stand reached is tried a few times, not without end
@@ -666,7 +666,7 @@ export class GatherWoodTask {
     if (!g.ok && (g.reason === 'interrupted' || this.paused)) return 'interrupted';
     this.stats.forestWalks++;
     if (!g.ok && g.shut) {
-      this.shutAt = { at: this.d.position() ?? pos, places: g.shut }; // (Track RF58: run ends with the words)
+      this.shutAt = { at: this.d.position() ?? pos, places: g.shut, ...(g.shutDoor ? { door: g.shutDoor } : {}) }; // (Track RF58: run ends with the words; Track RF61: the door)
       return 'failed';
     }
     if (!g.ok) {
