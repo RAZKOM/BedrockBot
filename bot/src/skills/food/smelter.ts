@@ -417,7 +417,22 @@ export class Smelter {
    * out) and put in `into`: the job picks it up after the smelt. `no_furnace_item`: none carried and none made;
    * `no_spot`: no cell by those rules (the caller sets one down as before).
    */
-  async placeOne(into: SplitCooker[], cancelled: () => boolean): Promise<{ r: FurnaceResult; crafted: boolean }> {
+  async placeOne(into: SplitCooker[], cancelled: () => boolean, names?: readonly string[]): Promise<{ r: FurnaceResult; crafted: boolean }> {
+    // Track RF62: for food (`names` all taken by a smoker: the cook) a smoker carried or in the home chests first, never
+    // crafted for one cook (it smokes in half a furnace's time)
+    if (names?.length && names.every((n) => cookerTakes('smoker', n))) {
+      const carried = carriedOf(this.d.slots(), 'smoker');
+      const stocked = carried > 0 ? 0 : (this.d.homeCookers?.()?.get('smoker') ?? 0);
+      if (carried > 0 || stocked > 0) {
+        const n0 = into.length;
+        const me = this.d.me();
+        await this.setUp({ n: 1, kinds: ['smoker'], own: [], stock: [{ kind: 'smoker', n: 1, fetch: carried > 0 ? 0 : 1 }], shares: [1] }, into, cancelled);
+        if (cancelled()) return { r: { ok: false, reason: 'interrupted' }, crafted: false };
+        const c = into[n0];
+        if (c) return { r: { ok: true, pos: { ...c.p }, walked: Math.hypot(c.p.x + 0.5 - me.x, c.p.z + 0.5 - me.z) > 4, already: false }, crafted: false };
+        this.log.info('smelter: no smoker of mine set down: a furnace instead');
+      }
+    }
     const before = carriedOf(this.d.slots(), FURNACE_BLOCK);
     let crafted = false;
     let make: SmelterPlan['make'] = { kind: 'furnace', n: 1 };

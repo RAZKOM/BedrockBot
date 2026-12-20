@@ -411,6 +411,17 @@ all but the reserve's 16. On bds-home (bot/test/e2e/rf61-keep.test.ts) with 51 d
 take keeps all 243 and no unload starts; with 2 more stacks the unload stores the 9 others and 35 of the dirt and
 keeps 208.
 
+**The cook's fuel** (Track RF62; skills/food/finder.ts `cookFuelKeep`, `HomeDeps.cookFuelKept`, logistics.ts
+`gotOpt`): while raw food is carried, 1 coal (then charcoal) for every 8 raw items, at most 4, is added to the count
+held above, so the idle unload leaves a cook its fuel. On a Realm (check 58) the chore stored the coal a cook was about
+to burn and the cook said `no fuel` with 744 coal at home.
+
+**Junk thrown outdoors** (Track RF62; chat/commands-home.ts `throwJunk`; skills/inventory/thrown.ts `underBuiltRoof`,
+`outdoorSpot`, `OUTDOOR_STEPS` 32): a throw under a built block (`isBuiltBlock`) within 8 over the feet walks first to
+the nearest cell by `WalkFlood` with no built roof over it nor over the cells 2 off it (no breaking, placing or
+digging); with none, or the walk failing, the junk stays (`indoors: ...`). On a Realm the unload threw a spider eye
+onto the floor of the owner's house (the home point is inside it).
+
 **A running job's claimed items** (Track RF37, skills/inventory/claims.ts `claimItems`, `claimedItems`; `HomeDeps.claimed`):
 a user job that needs what it carries claims those kinds for as long as it runs (`!smelt`: its input, the fuel, the
 cookers and their materials). Every unload plan holds them like the job's `hold`, and a deposit already under way skips

@@ -130,9 +130,9 @@ it dug or digging a few steps, instead of digging a new tunnel.
 
 ```
 !quarry here 8 8 4 east
-quarry 8x4x8 going east: x y z to x y z, 4 layers, stairs from x y z
+quarry 8x4x8 going east: x y z to x y z, 4 layers, stairs from x y z, about 4 min
 quarry 8x4x8: layer 2/4, 120 dug, 3 skipped (run), eta 1 min 20 s
-quarry 8x4x8: layer 4/4, 253 dug, 0 skipped done in 412 s [253 stone]
+quarry 8x4x8: layer 4/4, 253 dug, 0 skipped done in 412 s [cells: 253 stone]
 ```
 
 What it leaves alone: built blocks (planks, torches, rails, carpets), chests and other containers, beds, spawners,
@@ -141,7 +141,16 @@ nothing under such a liquid cell is dug in the layers below, so water and lava s
 digs (you gave the box), but never those. At the end of a quarry the bot climbs back out on its staircase. A layer
 wider than 64 is dug in parts of at most 64 x 64; the status then says `layer 2/4, part 3/6`. A tunnel gets a torch
 every 8 blocks when the bot carries torches, and holes in its floor are filled. A quarry about 8 x 8 x 4 takes about
-4 minutes with a diamond pickaxe (about 63 blocks a minute).
+4 minutes with a diamond pickaxe (about 63 blocks a minute). The start line's estimate counts the box's cells at that
+rate, the dirt, sand and gravel cells at 1.35 s each by hand when no shovel is carried; the end line counts the cells dug
+by block (`[cells: 41 dirt, 9 stone]`), not the drops.
+
+**A shovel first.** A box with 16 or more dirt, sand, gravel or other shovel cells and no usable shovel carried (one
+worn down to `toolWearLimit` does not count) gets one before the first dig: at home the best plain shovel out of the
+home chests (netherite, diamond, iron, stone), else an iron shovel crafted from what is carried, else a stone one. The
+start line says `a shovel first for its 54 dirt and sand cells`, the step its line (`quarry: took an iron_shovel out of
+the chests at home for the 54 dirt and sand cells`); with none to be had the log says so and the quarry digs them by
+hand.
 
 The dug stone is the produce: it is kept. `!set quarryKeepStone off` drops stone, cobblestone, deepslate and dirt when
 the inventory is full instead.

@@ -31,6 +31,52 @@ import { restockFromBoxes } from '../skills/supply/supply.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { blockMining, toolOf } from '../data/mining.ts';
+import type { BlockInfo, ItemStack, Vec3 } from '../world/types.ts';
+import { makeToolOk } from '../skills/survival/tools.ts';
+import { homeControlOf } from './commands-home.ts';
+import { craftControlOf } from './commands-craft.ts';
+import { gearPick } from './commands-get.ts';
+import { supplyOf } from '../skills/supply/supply.ts';
+import { carried, planChain } from '../skills/craft/chain.ts';
+import { secondsWords } from '../tasks/xp-plan.ts';
+
+/** Track RF62: a box with at least this many dirt, sand and gravel cells gets a usable shovel first (quarry's shovel step). */
+export const QUARRY_SHOVEL_MIN = 16;
+/** Track RF62: the start line's estimate: seconds a cell (docs/mining.md: about 63 blocks a minute) and a shovel cell by hand. */
+export const QUARRY_CELL_S = 60 / 63;
+export const QUARRY_HAND_S = 1.35;
+/** Track RF62: the shovels the shovel step takes out of the home chests, best first, and crafts (iron, then stone). */
+const SHOVELS_HOME = ['netherite_shovel', 'diamond_shovel', 'iron_shovel', 'stone_shovel'] as const;
+const SHOVELS_CRAFT = ['iron_shovel', 'stone_shovel'] as const;
+
+/** Track RF62: the cells a box holds to dig (not air, not liquid) and of them the ones a shovel digs faster. */
+export function quarryCells(box: { min: Vec3; max: Vec3 }, blockAt: (p: Vec3) => BlockInfo | undefined): { cells: number; shovel: number } {
+  let cells = 0;
+  let shovel = 0;
+  for (let y = box.min.y; y <= box.max.y; y++)
+    for (let x = box.min.x; x <= box.max.x; x++)
+      for (let z = box.min.z; z <= box.max.z; z++) {
+        const b = blockAt({ x, y, z });
+        if (!b || b.name === 'air' || b.boxes.length === 0 || isLiquid(b)) continue;
+        cells++;
+        if (blockMining(b.name)?.effective.includes('shovel')) shovel++;
+      }
+  return { cells, shovel };
+}
+
+/** Track RF62: a usable shovel carried (the wear rule's `toolOk`). */
+/** `an iron_shovel`, `a stone_shovel`. */
+const anOf = (kind: string): string => `${/^[aeiou]/.test(kind) ? 'an' : 'a'} ${kind}`;
+
+export function hasShovel(slots: readonly (ItemStack | null | undefined)[], toolOk: (st: ItemStack) => boolean): boolean {
+  return slots.slice(0, 36).some((s) => !!s && s.count > 0 && toolOf(s.name)?.type === 'shovel' && toolOk(s));
+}
+
+/** Track RF62: the start line's estimate of a quarry or tunnel (`about 2 min`): its cells, the shovel cells by hand without a shovel. */
+export function quarryEta(c: { cells: number; shovel: number }, shovel: boolean): string {
+  return secondsWords(shovel ? c.cells * QUARRY_CELL_S : (c.cells - c.shovel) * QUARRY_CELL_S + c.shovel * QUARRY_HAND_S);
+}
 
 /** The running quarry / tunnel process by task (tests). */
 const current = new WeakMap<object, () => QuarryProcess | undefined>();
@@ -49,7 +95,8 @@ export function quarryEndLine(job: QuarryJob, state: string): string {
     .slice(0, 4)
     .map(([n, c]) => `${c} ${n}`)
     .join(', ');
-  return `${job.summary()}${state === 'done' ? ' done' : ''} in ${secs} s${items ? ` [${items}]` : ''}${job.stats.torches ? `, ${job.stats.torches} torches` : ''}${why}${climb}`;
+  // (Track RF62: the cells dug by block, not the drops: `[cells: 41 dirt, ...]`)
+  return `${job.summary()}${state === 'done' ? ' done' : ''} in ${secs} s${items ? ` [cells: ${items}]` : ''}${job.stats.torches ? `, ${job.stats.torches} torches` : ''}${why}${climb}`;
 }
 
 export function registerQuarryCommands(d: CommandDeps): void {
@@ -109,6 +156,12 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const job = new QuarryJob(spec, host);
     const p = new QuarryProcess(job, () => d.settings.get('quarryKeepStone'));
     p.note = (m, t) => reply(m, t); // the trip home's start line (normal)
+    // Track RF62 (Realm check 58): a box of many dirt, sand and gravel cells and no usable shovel carried: one out of the
+    // home chests (at home) or crafted first (on the Realm the quarry dug 71 dirt cells by hand, its only shovel worn)
+    const toolOk = makeToolOk(() => d.settings.get('toolWearLimit'), () => d.settings.get('mendAt'));
+    const cells = quarryCells(spec.box, (q) => world.blockAt(q));
+    const shovelled = hasShovel(world.inventory.slots, toolOk);
+    if (cells.shovel >= QUARRY_SHOVEL_MIN && !shovelled) p.prep = (cancelled) => shovelStep(cells.shovel, toolOk, cancelled);
     proc = processes.add(p);
     void p.result.then((s) => {
       if (s !== 'stopped') reply(quarryEndLine(job, s), END_LINE);
@@ -121,7 +174,43 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const dir = spec.dir ?? spec.tunnel?.dir;
     const hint = dir ? directionHint(dir[0], dir[1], { asker: askerFacts(mob, sender), from: mob.position(), waypoints: waypointStoreOf(d.task)?.list() ?? [] }) : undefined;
     const facing = spec.dir ? ` going ${dirName(spec.dir)}${hint ? ` (${hint})` : ''}` : dir && hint ? ` (${dirName(dir)} is ${hint.replace(/^to your /, 'on your ').replace(/ of you$/, '')})` : '';
-    reply(`${spec.label}${facing}: ${fmtCell(b.min)} to ${fmtCell(b.max)}, ${spec.slices.length} ${spec.kind === 'quarry' ? 'layers' : 'blocks'}${stairs}${processes.paused ? ' (held: !resume)' : ''}`);
+    // (Track RF62: the estimate, and the shovel step said)
+    const shovelWords = p.prep ? `; a shovel first for its ${cells.shovel} dirt and sand cells` : '';
+    reply(`${spec.label}${facing}: ${fmtCell(b.min)} to ${fmtCell(b.max)}, ${spec.slices.length} ${spec.kind === 'quarry' ? 'layers' : 'blocks'}${stairs}, ${quarryEta(cells, shovelled || !!p.prep)}${shovelWords}${processes.paused ? ' (held: !resume)' : ''}`);
+  };
+  /**
+   * Track RF62: the shovel step: a plain shovel with uses left out of the home chests (at home; the best kind first), else
+   * one crafted from what is carried (iron, then stone; the sticks by the chain); its line, or why there is none.
+   */
+  const shovelStep = async (n: number, toolOk: (st: ItemStack) => boolean, cancelled: () => boolean): Promise<string | undefined> => {
+    const hc = homeControlOf(d.task);
+    const sp = supplyOf(d.task);
+    if (hc && sp && d.task.home?.get() && hc.logistics.inReach().inReach) {
+      const recs = hc.logistics.records();
+      for (const kind of SHOVELS_HOME) {
+        const there = recs.reduce((a, r) => a + (r.unreachable ? 0 : Math.max(0, (r.contents[kind] ?? 0) - (r.enchanted?.[kind] ?? 0))), 0);
+        if (there <= 0) continue;
+        await sp.ensure(kind, sp.loose(kind) + 1, { cancelled, home: true, boxes: false, pick: gearPick(kind, toolOk, []) });
+        if (cancelled()) return undefined;
+        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: took ${anOf(kind)} out of the chests at home for the ${n} dirt and sand cells`;
+      }
+    }
+    const cc = craftControlOf(d.task);
+    if (cc) {
+      for (const kind of SHOVELS_CRAFT) {
+        const slots = world.inventory.slots;
+        const plan = planChain(cc.recipes, [{ item: kind, n: carried(slots, kind) + 1 }], slots, cc.chainOptions());
+        if (plan.missing.length > 0) continue;
+        for (const step of plan.steps) {
+          const r = await cc.crafter.craft(step.item, step.n, cancelled);
+          if (cancelled()) return undefined;
+          if (r.crafted < step.n) break;
+        }
+        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: crafted ${anOf(kind)} for the ${n} dirt and sand cells`;
+      }
+    }
+    log.info(`quarry: no usable shovel to be had (none at home in reach, no iron or cobblestone and sticks to craft one): ${n} dirt and sand cells dug by hand`);
+    return undefined;
   };
 
   const command = (kind: QuarryKind) => ({ reply, args, sender }: { reply: (m: string, tag?: TagLike) => void; args: string[]; sender: { kind: string; name?: string } }) => {

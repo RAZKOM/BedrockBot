@@ -26,7 +26,8 @@ import { registerGoal } from '../tasks/goals.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { EggsChore, eggAreas, EggsProcess, eggsReply, eggsStatusLast, type EggsDeps } from '../tasks/process/eggs.ts';
-import { ShearProcess, shearReply, shearStatusLast, type ShearDeps } from '../tasks/process/shear.ts';
+import { HOME_RETURN_NEAR } from '../tasks/process/food.ts';
+import { noShearsWords, ShearProcess, shearReply, shearStatusLast, type ShearDeps } from '../tasks/process/shear.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
@@ -185,6 +186,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
         return { got: Math.max(0, r.loose - before), why: r.reason };
       },
       iron: () => loose('iron_ingot'),
+      farHome: () => (atHome() ? 0 : (supplyOf(task)?.available(SHEARS).home ?? 0)), // Track RF62
       craft: async (cancelled) => {
         const cc = craftControlOf(task);
         if (!cc) return { ok: false, line: 'no crafter' };
@@ -229,8 +231,10 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     threat: threatOf,
     cancel,
     idle: () => !respawnClaimed(task) && !heldBySave(task, 'the eggs chore'),
-    afterJob: () => {
-      if (home()) void pve.returnHome('eggs', { ifIdle: true, timeoutTicks: 6000 });
+    afterJob: (from) => {
+      const h = home();
+      // Track RF62: an `!eggs` started far from home stays there (it was sent there), as `!food` and `!breed` do
+      if (h && (!from || Math.hypot(from.x - h.x, from.z - h.z) <= HOME_RETURN_NEAR)) void pve.returnHome('eggs', { ifIdle: true, timeoutTicks: 6000 });
     },
     ...(log ? { log } : {}),
   };
@@ -296,13 +300,16 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
       }
       const p = parseShearArgs(args);
       if ('error' in p) return reply(`usage: !shear [n 1..${SHEAR_MAX_N}] [colour] [r<radius 4..${SHEAR_RADIUS_MAX}>] | stop | status (${p.error})`);
+      // Track RF62 (Realm check 58): no shears to be had: refused before the start line (it said `shearing 12 sheep of 12
+      // near` and then the refusal, whose quiet form lost its reason)
+      if (!usableShears() && !stored() && loose('iron_ingot') < 2) return reply(`shear: ${noShearsWords(inv.slots.slice(0, 36).some((s) => s?.name === SHEARS), shearDeps.source.farHome?.() ?? 0)}`);
       if (running) processes.stop(running, 'replaced');
       const c = shearer.count({ areas: areas(p.radius), colour: p.colour });
       const n = p.max === undefined ? c.targets.length : Math.min(p.max, c.targets.length);
       const proc = processes.add(new ShearProcess(shearDeps, { radius: p.radius, ...(p.max !== undefined ? { max: p.max } : {}), ...(p.colour ? { colour: p.colour } : {}) }));
       void proc.result.then((r) => {
         lastShear = shearReply(r, shearsNow());
-        if (!told.has(proc)) reply(lastShear, END_LINE);
+        if (!told.has(proc)) reply(lastShear, r.sheared === 0 && r.short ? { ...END_LINE, end: `shear: ${r.short}` } : END_LINE); // (Track RF62: the quiet form keeps the why)
       });
       reply(c.targets.length ? `shearing ${plural(n, 'sheep', 'sheep')}${p.colour ? ` (${p.colour.replace(/_/g, ' ')})` : ''} of ${c.targets.length} near${processes.paused ? ' (held: !resume)' : ''}` : `shear: checking (${nearLine(p.radius)})`);
     },

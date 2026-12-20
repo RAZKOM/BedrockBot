@@ -23,6 +23,17 @@ export interface ShearsSource {
   iron(): number;
   /** One pair from 2 iron ingots (the crafter's reply line). */
   craft(cancelled: () => boolean): Promise<{ ok: boolean; line: string }>;
+  /** Track RF62: shears in the chests at home while the bot is not by them (none: 0). */
+  farHome?(): number;
+}
+
+/**
+ * Track RF62 (Realm check 58): why there are no shears, in words: with shears in the chests at home and the bot away from
+ * them, said so (it said `none at home` with a pair in a chest at home, out of reach from the demo base).
+ */
+export function noShearsWords(worn: boolean, farHome = 0): string {
+  const far = farHome > 0 ? ` (${farHome} in the chests at home, out of reach from here: !get shears there)` : '';
+  return worn ? `my shears are worn down to toolWearLimit${far}, and no 2 iron ingots to make new ones` : `no shears ${farHome > 0 ? 'carried or in my boxes' : '(carried, in my boxes or at home)'}${far} and no 2 iron ingots to make some`;
 }
 
 export interface ShearDeps {
@@ -115,7 +126,7 @@ export class ShearJob {
       }
       return `no shears: ${r.line}`;
     }
-    return worn ? 'my shears are worn down to toolWearLimit, and no 2 iron ingots to make new ones' : 'no shears (carried, in my boxes or at home) and no 2 iron ingots to make some';
+    return noShearsWords(worn, d.source.farHome?.() ?? 0);
   }
 
   async run(d: ShearDeps, cancelled: () => boolean): Promise<ShearReport> {

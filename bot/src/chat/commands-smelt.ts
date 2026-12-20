@@ -17,10 +17,10 @@ import { carried, planChain } from '../skills/craft/chain.ts';
 import { foodControllerOf } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { cookTicksOf, drainLine, type CookResult } from '../skills/food/cook.ts';
-import { COOKED, cookerMachine, fuelValue } from '../skills/food/finder.ts';
+import { COOKED, cookerMachine, fuelValue, rawFoodCounts } from '../skills/food/finder.ts';
 import { chestMachine } from '../skills/container/machine.ts'; // Track RF59: the one machine-chest rule (a double chest by either half)
 import { FURNACE, furnaceReasonText, furnacesCarried, placeFurnace, type FurnaceResult } from '../skills/food/furnace.ts';
-import { PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
+import { cookerTakes, PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } from '../skills/food/smelt.ts';
 import { planWords, Smelter, type SmelterPlan } from '../skills/food/smelter.ts';
 import { cookerWeight } from '../skills/food/split.ts';
 import { secondsWords } from '../tasks/xp-plan.ts';
@@ -40,7 +40,7 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import { homeControlOf } from './commands-home.ts';
 import { NightProcess } from '../tasks/process/night.ts';
-import { JOB_HOME_AT } from '../tasks/pve.ts';
+import { JOB_HOME_AT, JOB_HOME_MAX } from '../tasks/pve.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
@@ -141,20 +141,29 @@ export function furnaceLine(r: SmeltJobResult): string {
   return `furnace placed at ${fmt(f.pos)}${f.walked ? ' by home' : ''}${r.crafted ? ' (crafted from 8 cobblestone)' : ''}`;
 }
 
-/** The end line of `!smelt`. */
-export function smeltLine(r: SmeltJobResult): string {
+/**
+ * The end line of `!smelt`. Track RF62: `cook`, the cook's words (`!cook`, the food chore's cook at home): `cooked`,
+ * `cook:`, the cooker set down by its own block name, and why no cooker of the bot's own was used.
+ */
+export function smeltLine(r: SmeltJobResult, cook = false): string {
+  const did = cook ? 'cooked' : 'smelted';
+  const head = cook ? 'cook' : 'smelt';
+  const own = cook && r.ownWhy ? ` (${r.ownWhy})` : '';
   const f = r.furnace;
-  if (f && !f.ok) return `smelt: ${furnaceReasonText(f.reason, f.detail)}`;
+  if (f && !f.ok) return `${head}: ${furnaceReasonText(f.reason, f.detail)}`;
   // (Track RF37: a one-furnace smelt's own furnace is picked up after it, or said left standing)
   const pk = r.pickUp;
   const pickWords = pk ? `${pk.picked ? ' and picked up again' : ''}${pk.kept ? ', kept standing (smelterKeep)' : ''}${pk.left.length ? `; left standing: ${pk.left.join(', ')}` : ''}` : '';
-  const placed = f?.ok && !f.already ? `; furnace placed at ${fmt(f.pos)}${r.crafted ? ' (crafted)' : ''}${pickWords}` : '';
+  const placedName = cook ? (r.cook?.block ?? 'furnace').replace(/^lit_/, '').replace(/_/g, ' ') : 'furnace';
+  const placed = f?.ok && !f.already ? `; ${placedName} placed at ${fmt(f.pos)}${r.crafted ? ' (crafted)' : ''}${pickWords}` : '';
   // Track RF37: nothing went in because the input left the inventory first (an unload, a throw): said
-  const goneWords = r.gone?.length ? `nothing to smelt: I no longer carry the ${r.gone.map((g) => `${g.n} ${g.name}`).join(', ')} I had when asked` : undefined;
+  const goneWords = r.gone?.length ? `nothing to ${head}: I no longer carry the ${r.gone.map((g) => `${g.n} ${g.name}`).join(', ')} I had when asked` : undefined;
   const c: CookResult | undefined = r.cook;
   // Track RF57: the take out of the home chests brought none of the input
-  if (r.reason === 'not_fetched' && r.fetch) return `smelt: no ${r.fetch.names[0]} came out of the chests at home (!stock ${r.fetch.names[0]} says where some is)`;
-  if (!c) return `smelt: ${r.reason}${placed}`;
+  if (r.reason === 'not_fetched' && r.fetch) return `${head}: no ${r.fetch.names[0]} came out of the chests at home (!stock ${r.fetch.names[0]} says where some is)`;
+  // (Track RF62: a cook with no fuel carried or at home sets nothing down and says the fuel it lacks)
+  if (!c && r.reason === 'no_fuel' && r.noFuel) return `${head}: ${noFuelWords(r.noFuel)}`;
+  if (!c) return `${head}: ${cook ? r.reason.replace(/_/g, ' ') : r.reason}${own}${placed}`;
   const out = Object.entries(c.cooked).map(([k, v]) => `${v} ${k}`);
   const fuel = Object.entries(c.fuel).map(([k, v]) => `${v} ${k}`);
   // Track SM2: a split smelt: its cookers, its time, what was picked up or left
@@ -162,10 +171,10 @@ export function smeltLine(r: SmeltJobResult): string {
     const sp = r.split;
     const pu = sp.pickUp;
     const tail = `${pu?.picked ? `; picked up ${pu.picked}` : ''}${pu?.kept ? `; ${pu.kept} kept standing (smelterKeep)` : ''}${pu?.left.length ? `; left standing: ${pu.left.join(', ')}` : ''}${sp.out?.length ? `; out of the run: ${sp.out.join(', ')}` : ''}`;
-    const head = `${sp.label} (${sp.seconds} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})`;
-    if (c.ok) return `smelted ${out.join(', ') || 'nothing'} in ${head}${tail}`;
+    const label = `${sp.label} (${sp.seconds} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})`;
+    if (c.ok) return `${did} ${out.join(', ') || 'nothing'} in ${label}${tail}`;
     const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason.replace(/_/g, ' ');
-    return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''} in ${head}${tail}`;
+    return `${head}: ${why}${out.length ? ` (${did} ${out.join(', ')} first)` : ''} in ${label}${tail}`;
   }
   const where = c.furnace ? ` in the ${(c.block ?? 'furnace').replace(/^lit_/, '')} at ${fmt(c.furnace)}` : '';
   // Track RF8 (W8): a collect (a `!mend` take of output already there) is no smelt (it read `smelted 64 copper_ingot ... (0 s)`)
@@ -176,16 +185,17 @@ export function smeltLine(r: SmeltJobResult): string {
   if (c.reason === 'left') return `put ${c.put ?? 0}${where}${fuel.length ? ` with ${fuel.join(', ')}` : ''}: it smelts by itself, ready in ${Math.round((c.readyTicks ?? 0) / 20)} s${out.length ? ` (took ${out.join(', ')} out first)` : ''}${placed}`;
   // (Track RF18, F5: what the furnace still holds is said: the next !mend takes it)
   const l = c.leftIn;
-  const rest = l ? `; left in the furnace: ${[l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ')} (the next !mend takes it)` : '';
+  const rest = l ? `; left in the furnace: ${[l.input ? `${l.input.count} ${l.input.name}` : undefined, l.output ? `${l.output.count} ${l.output.name}` : undefined].filter(Boolean).join(', ')}${cook ? '' : ' (the next !mend takes it)'}` : '';
   // (Track SB2: a cooker the input left by itself is said, wherever the rest went)
   const drained = c.drained ? `; ${drainLine(c.drained)}` : '';
-  if (c.ok && !out.length && goneWords) return `smelt: ${goneWords}${where}${placed}`;
-  if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${drained}${placed}`;
-  if (c.reason === 'drained' && c.drained) return `smelt: ${drainLine(c.drained)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
+  if (c.ok && !out.length && goneWords) return `${head}: ${goneWords}${where}${placed}`;
+  // (Track RF62: a cook in a cooker not its own says why it had none of its own)
+  if (c.ok) return `${did} ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${drained}${placed}${own}`;
+  if (c.reason === 'drained' && c.drained) return `${head}: ${drainLine(c.drained)}${out.length ? ` (${did} ${out.join(', ')} first)` : ''}${rest}${placed}`;
   // Track RF60 (Realm check 56): no fuel names the fuel missing, not the furnace (`no fuel (...) in the furnace at x`)
-  if (c.reason === 'no_fuel' && r.noFuel) return `smelt: ${noFuelWords(r.noFuel)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
-  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? (goneWords ?? 'nothing to smelt') : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
-  return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${drained}${placed}`;
+  if (c.reason === 'no_fuel' && r.noFuel) return `${head}: ${noFuelWords(r.noFuel)}${out.length ? ` (${did} ${out.join(', ')} first)` : ''}${rest}${placed}`;
+  const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? (goneWords ?? `nothing to ${head}`) : c.reason === 'no_furnace' ? (cook ? 'no furnace or smoker free within 16 blocks of home' : 'no furnace within 16 blocks of home') : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
+  return `${head}: ${why}${own}${out.length ? ` (${did} ${out.join(', ')} first)` : ''}${where}${rest}${drained}${placed}`;
 }
 
 /**
@@ -275,7 +285,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
   const place =
     (recall: boolean) =>
     async (cancelled: () => boolean): Promise<FurnaceResult> => {
-      const r = await placeFurnace({ world, loop: mobility.loop, skills: { place: (p, o) => skills.place(p, o), dig: (p) => skills.dig(p), goto: (g, o) => mover.goto(g, o) }, home, furnaces: recall ? furnaces : near, log }, cancelled);
+      const r = await placeFurnace({ world, loop: mobility.loop, skills: { place: (p, o) => skills.place(p, o), dig: (p) => skills.dig(p), goto: (g, o) => mover.goto(g, o) }, home, furnaces: recall ? furnaces : near, walkMax: JOB_HOME_MAX, log }, cancelled); // (Track RF62: no walk to a far home)
       if (r.ok && !r.already) placed.record(FURNACE, r.pos);
       return r;
     };
@@ -431,8 +441,21 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     // Track RF37: a `!smelt` sets its own down (picked up after) only when none stands there; Track RF60: one seen holding
     // another's things is none
     furnaceThere: () => furnaces().find((p) => !cooker.foreignAt(p)),
+    ownCooker: (names) => ownCookerFor(names)?.p, // Track RF62: the cook's own cooker standing near home
     log,
   });
+  /** Track RF62: the bot's own cooker standing near home that takes every one of `names`, the fastest first, not another's now. */
+  const ownCookerFor = (names: readonly string[]): { p: Vec3; block: string } | undefined =>
+    smelter
+      .ownCookers(names)
+      .filter((c) => !cooker.foreignAt(c.p))
+      .sort((a, b) => cookerWeight(b.block) - cookerWeight(a.block))[0];
+  /** Track RF62: the bot within HOME_RETURN_NEAR of home (or no home): the cook by the smelter's rules. */
+  const cookNearHome = (): boolean => {
+    const h = home();
+    const me = mobility.loop.state.pos;
+    return !h || Math.hypot(h.x - me.x, h.z - me.z) <= HOME_RETURN_NEAR;
+  };
   // the smelt shell (smeltShell): the clock from the night process, the seal from PvE
   const shell = (): SmeltShell =>
     new SmeltShell({
@@ -524,9 +547,54 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     log.info(`food: ${furnaceLine(r)}`);
     return r.ok;
   };
+  // Track RF62 (Realm check 58): the cook near home by the smelter's cooker rules (FoodDeps.smeltCook): its own cooker
+  // (standing, else set down by the split's spot rules and picked up after; a smoker before a furnace), split over its own
+  // cookers past 8 items, the fuel out of the home chests, others' cookers only when no own one can be had
+  food.d.smeltCook = (o) => {
+    if (!cookNearHome()) return undefined;
+    const have = rawFoodCounts(world.inventory.slots);
+    if (have.size === 0) return undefined;
+    const job = new SmeltJob({ kind: 'smelt', inputs: rawFoodCounts, split: true, have, cook: { place: d.settings.get('cookFurnace') } });
+    const sd = deps(o.typed ? 0 : FURNACE_KEEP_COBBLE, false);
+    return {
+      run: async (cancelled) => {
+        // (the raw food, its fuel and the cookers are the cook's own while it runs: the unload never stores them)
+        const release = claimItems(d.task, [...have.keys(), ...SMELT_CLAIMS]);
+        try {
+          return await job.run(sd, cancelled);
+        } finally {
+          release();
+        }
+      },
+      result: () => {
+        const r = job.result();
+        const cook: CookResult = r.cook ?? { ok: false, reason: r.reason === 'no_fuel' ? 'no_fuel' : r.furnace && !r.furnace.ok ? 'no_furnace' : 'nothing_to_cook', cooked: {}, fuel: {}, ticks: 0 };
+        return { cook, line: smeltLine(r, true) };
+      },
+      line: () => job.line(sd).replace(/^smelt(?=\b)/, 'cook').replace(/my furnaces?/, 'my cookers'),
+    };
+  };
+  food.d.fuelHome = () => (homeLoose((x) => x === 'coal' || x === 'charcoal')?.size ?? 0) > 0;
+  food.d.cookPlan = () => {
+    if (!cookNearHome()) return undefined;
+    const have = rawFoodCounts(world.inventory.slots);
+    const n = [...have.values()].reduce((a, b) => a + b, 0);
+    if (n === 0) return undefined;
+    const names = [...have.keys()];
+    const sw = d.settings.get('cookFurnace') ? smelter.planWhy(have, n) : {};
+    if (sw.plan) return `in ${planWords(sw.plan)}, ${smeltEta(n, sw.plan.kinds, true)}`;
+    const own = ownCookerFor(names);
+    if (own) return `in my ${own.block.replace(/_/g, ' ')} at ${fmt(own.p)}, ${smeltEta(n, [own.block], false)}`;
+    if (!d.settings.get('cookFurnace')) return `in a free furnace or smoker near home, ${smeltEta(n, [FURNACE], false)}`;
+    const smoker = names.every((x) => cookerTakes('smoker', x)) && (carried(world.inventory.slots, 'smoker') > 0 || (homeCookers()?.get('smoker') ?? 0) > 0);
+    return `in a ${smoker ? 'smoker' : 'furnace'} of mine set down near home and picked up after, ${smeltEta(n, [smoker ? 'smoker' : FURNACE], false)}`;
+  };
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {
     food.d.ensureFurnace = undefined;
+    food.d.smeltCook = undefined;
+    food.d.fuelHome = undefined;
+    food.d.cookPlan = undefined;
     stop();
   };
 

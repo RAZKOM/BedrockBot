@@ -124,10 +124,33 @@ the chores and jobs near home walk home (the home-return process, when a home is
   took fuel: `!smelt raw_iron 12` with the iron carried and 746 coal at home fetched a furnace and ended `no fuel`).
   With none to be had the line names the fuel: `smelt: no fuel for 12 raw_iron: 2 coal or charcoal (or 8 planks or
   logs) wanted; none carried and none loose in the chests at home`.
-- **No furnace** (`cookFurnace`, on): with raw food and no furnace where the cook looks, the bot crafts one from 8
-  cobblestone and sets it down (skills/food/furnace.ts): `!cook` always, a hunt only within reach of home and keeping 16
-  cobblestone. It goes next to the bot once it stands within 3 of home (it walks there first), or next to the bot
-  without a home (docs/early-game.md "The iron age").
+- **The cook near home runs as a smelt** (Track RF62, tasks/process/smelt.ts `SmeltRequest.cook`, `cookCooker`;
+  chat/commands-smelt.ts `food.d.smeltCook`, `cookPlan`, `fuelHome`; tasks/process/food.ts `SmeltCookRun`): `!cook`,
+  the cook after a hunt or a fishing and the chore's later cook, within `HOME_RETURN_NEAR` (64) of home, hand the raw
+  food to a `SmeltJob` of kind `smelt` with `split` and `cook: { place: cookFurnace }`. Its steps: the fuel out of
+  the home chests (RF60's `fetchFuel`); more than 8 items split over the bot's own cookers ("A split smelt": smokers
+  first for food); else one cooker of its own: one it set down and still standing, one of its own near home
+  (`SmeltDeps.ownCooker`: `Smelter.ownCookers`, fastest first, none holding another's things), else, with fuel carried,
+  `Smelter.placeOne(into, cancelled, names)`: for food a smoker carried or in the home chests first, else a furnace
+  carried, stocked or crafted, set down by `smelterSpot`'s rules (2 from the owner's things, no built block beside, no
+  built roof within 4, outside every build box) and picked up at the end. With no fuel carried after the take it sets
+  nothing down and ends `no_fuel` with `noFuel` (`cook: no fuel for 8 beef: ...`); with no spot, no cooker item or
+  `cookFurnace` off it says why (`SmeltJobResult.ownWhy`, `ownWhyWords`) and cooks in a free cooker near home,
+  others' passed over (`skipForeign`), its walks near ones (`nearWalk`). Never `placeFurnace`'s old ring rule: on the
+  Realm `!cook` set a furnace down inside the owner's house by it, left it standing, used none of the 14 furnaces in
+  the home chests and none of the 744 coal there. Farther than `JOB_HOME_MAX` (256) from home `!cook` (`FoodJob`
+  `away`) cooks in a cooker within `COOK_NEAR` of the bot and sets nothing down.
+- **Others' cookers are no search** (Track RF62, cook.ts `CookOptions.skipForeign`, `nearWalk`, `COOK_FOREIGN_MAX`):
+  a cook passes over the cookers it saw holding another's things, opens at most 2 such in a run before it leaves the
+  rest alone (`cook: 2 cookers here hold things that are not mine: the other 5 left alone`), and walks to a cooker
+  with a near way (`nearWay`) and no digging. On the Realm the cook after a fishing opened 7 of the owner's kitchen
+  furnaces one by one (38 s of dig searches) and ended `furnace busy`.
+- **The cook's fuel kept** (Track RF62, finder.ts `cookFuelKeep`, logistics.ts `HomeDeps.cookFuelKept`): while raw food
+  is carried the idle unload holds 1 coal (then charcoal) for every 8 raw items, at most 4, through RF61's
+  `PlanOptions.holdCount` (added to a `!get`'s count). On the Realm the chore stored the coal a cook was about to use.
+- **No furnace away from home** (`cookFurnace`, on): a cook with no home crafts a furnace from 8 cobblestone and sets
+  it down next to the bot (skills/food/furnace.ts, docs/early-game.md "The iron age"); `placeFurnace` walks home first
+  only within `JOB_HOME_MAX` (`FurnaceDeps.walkMax`).
 - **The batch.** Walk to it (`getToBlock`, reach 4), open it, take out the bot's own output left there, then per raw
   kind (largest count first): fuel for the whole batch ("Fuel for the whole batch"), then the stacks into the input
   slot (up to 64), wait 10 ticks at a time until the input slot is empty, take the output into a matching stack or an
@@ -791,6 +814,8 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e food- --silent=false  
 | `bot/test/e2e/food-herds.test.ts`, `food-breed.test.ts` | herd marks, pens, breeding on bds-food; `BREED_REPEAT=N` (off by default; `BREED_KIND`, `BREED_PAIRS`, `BREED_SPAWN`, `BREED_OUT`): the benchmark's breed job N times, one row a run (the herd before and after, every feed, the love flags, the food used) |
 | `bot/test/e2e/gaunt-food.test.ts` | food through a long job (bds-gaunt) |
 | `bot/test/e2e/early-round2.test.ts` | the cook's fuel and the batch's time (`mix`, `short`) |
+| `bot/test/unit/rf62.test.ts` | the cook as a smelt (its own cooker set down and picked up, one standing used, no fuel no cooker, no spot no old ring rule, the food job's route near and away), the foreign bound, the fuel keep, the fish stands by walk |
+| `bot/test/e2e/rf62-home-cook-fish.test.ts` | on bds-home: no walk home from 400 out, the cook by a planks house, the fish stand walled in (`RF62_ONLY=far,cook,fish`) |
 
 Env: `FOOD_BDS_HOST` (127.0.0.1), `FOOD_BDS_PORT` (19190), `FOOD_BDS_CONTAINER` (`bds-food`), `FOOD_VERBOSE=1` (bot
 logs); version and transport from `bot/test/e2e/env.ts`. Every run works in its own random 256-block cell from x, z =

@@ -46,6 +46,7 @@ import type { Goal, GotoOptions, SkillResult } from '../skills/types.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { FlightProcess, FlyProcess, landingLine, plannedArrival, plannedCruise, targetFromPlan, walksOnAfter, type EntryOffer, type FlyOutcome, type FlyTarget, type LandingHint } from '../tasks/process/fly.ts';
 import { PRIORITY } from '../tasks/process/manager.ts';
+import { JOB_HOME_MAX } from '../tasks/pve.ts'; // Track RF62: the bound of a trip home the bot makes by itself
 import { waypointStoreOf, waypointGoal } from './commands-nav.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { elytraControlOf } from './commands-elytra.ts';
@@ -2787,15 +2788,20 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       // decision 0168: a trip home farther than `walkMax` (after a respawn) is flown or not made: nothing says it walks,
       // and the reason it cannot fly is the answer (the caller says it)
       const from = position();
-      if (opts.walkMax !== undefined && from && hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) > opts.walkMax) {
+      // Track RF62: every trip home the bot makes by itself walks at most JOB_HOME_MAX unless the caller bounds it itself
+      const walkMax = opts.walkMax ?? JOB_HOME_MAX;
+      const homeFar = from ? hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) : 0;
+      if (from && homeFar > walkMax) {
         declined = undefined;
         const far = await autoFly(goal, 'home', 1, { site: false, quiet: true, auto: true });
         // (Track FR5: a flight to a stop on the way that leaves more than walkMax to walk is no flight home)
-        const left = far?.kind === 'fly' && far.part !== undefined ? hdist(from, { x: goal.x + 0.5, z: goal.z + 0.5 }) - far.part : 0;
-        if (left > opts.walkMax) declined = `the elytra covers about ${far?.kind === 'fly' ? far.part : 0} blocks of the way, and the rest is ${plural(Math.round(left), 'block')} of walk`;
-        if (far?.kind !== 'fly' || controller.active || left > opts.walkMax) {
+        const left = far?.kind === 'fly' && far.part !== undefined ? homeFar - far.part : 0;
+        if (left > walkMax) declined = `the elytra covers about ${far?.kind === 'fly' ? far.part : 0} blocks of the way, and the rest is ${plural(Math.round(left), 'block')} of walk`;
+        if (far?.kind !== 'fly' || controller.active || left > walkMax) {
           const no = far?.kind === 'walk_out' ? far.roof.replace(/^fly: /, '').replace(/; walk outside first$/, '') : (declined ?? (d.settings.get('autoFly') ? 'no flight was found' : 'autoFly is off'));
           declined = undefined;
+          // (the respawn's caller says its own line; a job's trip home says once why the bot stays)
+          if (opts.walkMax === undefined) pve.homeTooFar(why, homeFar, walkMax, no);
           return { ok: false, reason: `cannot fly: ${no}` };
         }
         if (busy()) return { ok: false, reason: 'busy' };

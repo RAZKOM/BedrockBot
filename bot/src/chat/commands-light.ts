@@ -30,6 +30,7 @@ import { craftControlOf } from './commands-craft.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { operatorOf } from './commands-operator.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { secondsWords } from '../tasks/xp-plan.ts';
 
 /** Track RF26 (F2): a torch's walk is probed first with this budget (the preview walk's, RF15 probeLeg). */
 export const LIGHT_PROBE_NODES = 40_000;
@@ -55,6 +56,22 @@ export function lightProbe(nav: ProbeNav): NonNullable<LightJobDeps['probe']> {
 
 /** A survival preview waits this long for its `!light yes`. */
 export const LIGHT_PREVIEW_MS = 5 * 60_000;
+
+/** Track RF62: the start line's estimate: seconds a torch (its walk and the place; on the Realm 7 torches in 44 s). */
+export const LIGHT_TORCH_S = 6;
+
+/** Track RF62: `about 42 s` for `n` torches placed on foot. */
+export function lightEta(n: number): string {
+  return secondsWords(n * LIGHT_TORCH_S);
+}
+
+/**
+ * Track RF62 (Realm check 58): the game chat's short form of a `!light` end line: the area's label left out, every other
+ * word kept (`light: done: placed 7 torches in 44 s, no dark spawn spot left`; the whole line was cut before its end).
+ */
+export function lightShort(line: string, label: string): string {
+  return line.replace(`: ${label}: `, ': ');
+}
 
 /** The running `!light` by task (tests, status). */
 const current = new WeakMap<object, () => LightProcess | undefined>();
@@ -194,7 +211,9 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
     processes.add(p);
     // Track RF26 (F6): the end line is the job's own (`light: done: ...`), said where the asker sees it (an end line is
     // quiet: at the verbose level a late reply reached no one in the game); a stop says its own line
-    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`, r.by === undefined ? END_LINE : undefined));
+    // (Track RF62: the game chat's short form drops the area's label, never the end's words: on the Realm the quiet line
+    // was cut before `no dark spawn spot left`)
+    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`, r.by === undefined ? { ...END_LINE, end: lightShort(r.why ?? '', a.label) } : undefined));
   };
 
   const run = (a: LightArgs, sender: Sender, reply: (line: string, tag?: TagLike) => void): void => {
@@ -247,7 +266,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
         if (a0 === 'no') return reply(fresh ? 'light: dropped; nothing was placed' : 'light: nothing waits for a yes');
         if (!fresh) return reply('light: nothing waits for a yes (a preview is kept 5 minutes): type the whole command again');
         if (lightProcessOf(d.task)) return reply('light: one runs already: !light stop first');
-        reply(`light: placing the torches of ${fresh.a.label}`);
+        reply(`light: placing the torches of ${fresh.a.label}${fresh.torches ? `: ${fresh.torches === 1 ? '1 torch' : `${fresh.torches} torches`}, ${lightEta(fresh.torches)}` : ''}`); // (Track RF62: the estimate)
         return startSurvival(fresh.a, reply, fresh.torches);
       }
       if (!args.length) return reply(LIGHT_USAGE);

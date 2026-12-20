@@ -2138,6 +2138,17 @@ log says once `flee: not home: <why> for 2 min; staying here (the guard or a pla
 anyway)` (jobHome: `idle after <jobs>, N blocks from home: staying here: <why> for 2 min (...)`) and the rule is
 disarmed. A melee mob near the bot still holds the walk without a limit (it is a fight, not a wait).
 
+**No far walk home (Track RF62).** Every walk home the bot makes by itself has `jobHome`'s bound: `returnHome`
+(tasks/pve.ts) walks no farther than `JOB_HOME_MAX` (256, level) unless its caller gives its own `walkMax` (the trip
+home after a respawn: `RESPAWN_WALK_MAX`, decision 0168). Past it the result is `far: N blocks from home, more than 256
+to walk`, the log says it each time and the owner hears it once per home point until a walk home within the bound
+(`homeTooFar`, `homeTooFarLine`: `home is 400 blocks off, too far to walk (more than 256): staying here; !home go walks
+there`). The flight wrapper (chat/commands-fly.ts `homeTrip`) flies such a trip when a flight covers it, and a part
+flight only when the walk it leaves is within the bound; else the same line with why it does not fly. `!eggs` and
+`!breed` hand the job's start to their walk home and walk only from within `HOME_RETURN_NEAR` (64) of home, and
+`placeFurnace`'s walk home has the bound too. `!home go` is the owner's and walks any way. On a Realm `!breed` and
+`!eggs` at a base 20 000 blocks out set off home at once (`food: returning home`).
+
 `!stop` (`stopCommands`) disarms `jobHome` and `backHome` and holds the chores and the home return for
 `STOP_QUIET_MS` (5 minutes, the process manager's `quiet`, decision 0012 addendum 2026-12-09): a walk home these rules
 would start waits until a command starts work, `!resume`, or the 5 minutes end. Guard, flee and night are not held.

@@ -94,7 +94,7 @@ describe('tiers and !help on the afk registry', () => {
   it('!help <command>: syntax and description, the example, the auto line', () => {
     const cook = chat.helpReplies(['cook']);
     console.log(cook.join('\n'));
-    expect(cook[0]).toBe('!cook: cook the raw food carried in the furnace or smoker within 16 blocks of home [work, by itself]'); // a behaviour (help.ts BY_ITSELF)
+    expect(cook[0]).toBe('!cook: cook the raw food carried near home in a smoker or furnace of my own, set down and picked up after; coal out of the home chests [work, by itself]'); // (Track RF62: the cook's own cookers) // a behaviour (help.ts BY_ITSELF)
     expect(cook[1]).toBe('example: !cook');
     expect(cook[2]).toMatch(/^also on its own: after every hunt/);
     const get = chat.helpReplies(['!get']);
@@ -127,7 +127,7 @@ describe('tiers and !help on the afk registry', () => {
   it('the natural-language reference carries the auto lines in the same `!name help` form', () => {
     const t = chat.helpText();
     expect(t).toContain('!wp [list] | set <name> [x y z] | del <name> | <name> (waypoints) (also on its own: ');
-    expect(t).toContain('!cook (cook the raw food carried in the furnace or smoker within 16 blocks of home) (also on its own: after every hunt');
+    expect(t).toContain('!cook (cook the raw food carried near home in a smoker or furnace of my own, set down and picked up after; coal out of the home chests) (also on its own: after every hunt');
   });
 });
 

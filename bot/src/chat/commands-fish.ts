@@ -10,11 +10,14 @@
 import { foodControllerOf } from './commands-food.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { homeControlOf } from './commands-home.ts';
-import { findFishSpot, Fisher, FISH_ROD, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
-import { bestRod, FishJob, parseFishArgs, rodLeft, FISH_DEFAULT_N, FISH_MAX_MIN, FISH_MAX_N, type FishJobDeps } from '../skills/fish/job.ts';
+import { findFishSpot, findFishSpots, Fisher, FISH_ROD, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
+import { bestRod, FishJob, parseFishArgs, rankStands, rodLeft, FISH_DEFAULT_N, FISH_MAX_MIN, FISH_MAX_N, FISH_PROBE_STANDS, type FishJobDeps } from '../skills/fish/job.ts';
+import { pathBlocks, probePath } from '../skills/home/reach.ts';
+import { nearWay } from '../skills/nav/nearway.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { enchantLevel } from '../skills/survival/tools.ts';
+import type { CookResult } from '../skills/food/cook.ts';
 import { FishProcess } from '../tasks/process/fish.ts';
 import { COOK_NEAR, fishStatusLast, keptLine, rawFishCount, rawKeptWhy, type FoodFisher } from '../tasks/process/food.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
@@ -30,6 +33,9 @@ export const FISH_CHORE_NEAR = 24;
 export const FISH_CHORE_MS = 5 * 60_000;
 /** A stand whose casts did not reach the water (and the cells beside it) is not offered again for this long (ms). */
 const BAD_SPOT_MS = 3_600_000;
+/** Track RF62: a stand's walk is probed with this budget (a plan bounded by `nearWay`, no digging, no placing). */
+export const FISH_PROBE_NODES = 8000;
+export const FISH_PROBE_MS = 200;
 const LURE = 24;
 
 /** What `!fish` drives (tests, the panel). */
@@ -51,6 +57,18 @@ const controls = new WeakMap<object, FishControl>();
 /** The fish control of a task (tests, `!status`). */
 export function fishControlOf(task: object): FishControl | undefined {
   return controls.get(task);
+}
+
+/**
+ * Track RF62 (Realm check 58): where `!fish` fishes from, for its start line: `from the stand at 310 63 -48 (13 blocks of
+ * walk), casting to 306 62 -42`, or `from here, casting to ...` (it read `at the water 5 blocks off (302 62 -50)`: the
+ * stand's distance with the water's cell).
+ */
+export function fishFromWords(s: FishSpot, me: Vec3): string {
+  const off = Math.hypot(s.stand.x + 0.5 - me.x, s.stand.z + 0.5 - me.z);
+  const walk = s.walk !== undefined ? Math.round(s.walk) : Math.round(off);
+  const from = off <= 1.2 && Math.abs(me.y - s.stand.y) < 1 ? 'from here' : `from the stand at ${s.stand.x} ${s.stand.y} ${s.stand.z} (${plural(Math.max(1, walk), 'block')} of walk)`;
+  return `${from}, casting to ${s.water.x} ${s.water.y} ${s.water.z}`;
 }
 
 export function registerFishCommands(d: CommandDeps): FishControl | undefined {
@@ -83,11 +101,49 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
     return false;
   };
   const markDry = (p: Vec3): void => void bad.set(`${p.x},${p.y},${p.z}`, { at: { ...p }, until: Date.now() + BAD_SPOT_MS });
-  const spot = (at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string => {
-    const s = findFishSpot(cells, at, r, 8, (p) => isBad(p) || (skip?.(p) ?? false));
-    if (s) return s;
+  /**
+   * Track RF62: the stands no walk reached, for the session (that cell only). On the Realm the nearest stand was the bush
+   * on the owner's trapdoor planter: 33 s of searches, the job ended, and the next `!fish` chose it again.
+   */
+  const unreached = new Map<string, Vec3>();
+  const keyOf = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
+  const markUnreached = (p: Vec3): void => void unreached.set(keyOf(p), { ...p });
+  const skipOf = (skip?: (stand: Vec3) => boolean) => (p: Vec3): boolean => isBad(p) || unreached.has(keyOf(p)) || (skip?.(p) ?? false);
+  const noWater = (at: Vec3, r: number): string => {
     const left = [...bad.values()].filter((b) => Math.hypot(b.at.x - at.x, b.at.z - at.z) <= r + 1).length;
-    return `no open water within ${r} blocks a cast reaches (2 deep, a dry bank by it)${left ? `; ${plural(left, 'stand')} whose casts did not reach the water left for an hour` : ''}`;
+    const gone = [...unreached.values()].filter((b) => Math.hypot(b.x - at.x, b.z - at.z) <= r + 1).length;
+    return `no open water within ${r} blocks a cast reaches (2 deep, a dry bank by it)${left ? `; ${plural(left, 'stand')} whose casts did not reach the water left for an hour` : ''}${gone ? `; ${plural(gone, 'stand')} no walk reached left` : ''}`;
+  };
+  /** The nearest place to fish by the cast's rules (no walk looked at: the chore's quick look, `!fish`'s first). */
+  const spot = (at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string => findFishSpot(cells, at, r, 8, skipOf(skip)) ?? noWater(at, r);
+  /**
+   * Track RF62: the place to fish with the shortest walk from the body: up to FISH_PROBE_STANDS stands by the cast's rules,
+   * nearest first, each probed by a plan bounded by `nearWay` with no digging (rankStands). A probe cut short (unloaded
+   * world, its budget) is kept as a last choice; with none found: why.
+   */
+  const spotWalk = async (at: Vec3, r: number, skip?: (stand: Vec3) => boolean, cancelled: () => boolean = () => false): Promise<FishSpot | string> => {
+    const cands = findFishSpots(cells, at, r, 8, skipOf(skip), FISH_PROBE_STANDS);
+    if (cands.length === 0) return noWater(at, r);
+    const nav = d.skills?.nav;
+    if (!nav) return cands[0]!;
+    const me = { ...mobility.loop.state.pos };
+    const cut: FishSpot[] = [];
+    const { best, none } = await rankStands(
+      cands,
+      me,
+      async (stand) => {
+        const p = await probePath(nav, { type: 'block', p: stand }, me, { nodes: FISH_PROBE_NODES, ms: FISH_PROBE_MS, body: true, maxWay: nearWay(me, stand) });
+        if (p?.status === 'found') return pathBlocks(p.path);
+        if (p && p.status !== 'none' && (p.limited || p.unknown)) cut.push(cands.find((c) => c.stand === stand)!);
+        return undefined;
+      },
+      cancelled,
+    );
+    const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
+    if (none.length) log?.info(`fish: no short walk without digging to ${none.length === 1 ? 'the stand' : 'the stands'} at ${none.map(fmt).join(', ')}${best ? `; the stand at ${fmt(best.stand)} (${plural(Math.round(best.walk ?? 0), 'block')} of walk)` : ''}`);
+    if (best) return best;
+    if (cut[0]) return cut[0];
+    return `no stand by the water within ${r} blocks that I can walk to without digging (${plural(none.length, 'stand')} tried: ${none.slice(0, 3).map(fmt).join(', ')}${none.length > 3 ? ', ...' : ''})`;
   };
   /** The best rod into a hotbar slot; out of the chests at home when none is carried and home is in reach. */
   const rodInHand = async (cancelled: () => boolean): Promise<number | string> => {
@@ -121,7 +177,15 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
     const food = foodControllerOf(task);
     const f = food?.d;
     if (!f) return undefined;
-    const r = f.cooker.canCook() ? await f.cooker.cook({ near: COOK_NEAR }, cancelled) : undefined;
+    // Track RF62 (Realm check 58): near home the smelter's cooker rules (a cooker of its own, the fuel out of the home
+    // chests: FoodDeps.smeltCook); on the Realm this cook opened 7 of the owner's kitchen furnaces one by one, each holding
+    // its own coal blocks, and ended `furnace busy`. Away from home a cooker near, never one seen holding another's things
+    const run = f.cooker.canCook() || (f.fuelHome?.() ?? false) ? f.smeltCook?.({ typed: false }) : undefined;
+    let r: CookResult | undefined;
+    if (run) {
+      if (!(await run.run(cancelled))) return undefined;
+      r = run.result().cook;
+    } else if (f.cooker.canCook()) r = await f.cooker.cook({ near: COOK_NEAR, skipForeign: true, nearWalk: true }, cancelled);
     const n = Object.values(r?.cooked ?? {}).reduce((a, b) => a + b, 0);
     const done = n > 0 ? `cooked ${Object.entries(r!.cooked).map(([k, v]) => `${v} ${k}`).join(', ')}` : undefined;
     const why = cancelled() ? undefined : rawKeptWhy(f, r);
@@ -134,16 +198,26 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
     if (pve.mover.nav.busy) pve.mover.cancel();
     d.skills?.cancel();
   };
-  const deps = (o: { near: number }): FishJobDeps & { cancel(): void } => {
+  const deps = (o: { near: number; first?: FishSpot }): FishJobDeps & { cancel(): void } => {
     const at = { ...mobility.loop.state.pos };
+    let first = o.first;
     return {
       cast: (slot, aim, c) => fisher.cast(slot, aim, c),
       inventory: inv,
-      spot: (skip) => spot(at, o.near, skip),
+      // (Track RF62: the stand `!fish` chose and named first, then the next by walk)
+      spot: (skip) => {
+        const f = first;
+        first = undefined;
+        return f && !skip?.(f.stand) && !unreached.has(keyOf(f.stand)) ? f : spotWalk(at, o.near, skip);
+      },
       dry: markDry,
+      unreached: markUnreached,
+      // Track RF62: a walk bounded as the probe that chose the stand, with no digging (it searched 33 s with the dig
+      // search and 4x budgets for a stand 6 blocks off)
       walkTo: async (stand) => {
-        const w = await mobility.skills.goto({ type: 'block', p: stand }, { allowBreak: false, timeoutTicks: 1200 });
-        return w.ok ? undefined : `could not walk to the water at ${stand.x} ${stand.y} ${stand.z} (${w.reason ?? 'no way'})`;
+        const me = mobility.loop.state.pos;
+        const w = await mobility.skills.goto({ type: 'block', p: stand }, { allowBreak: false, digWay: false, maxWay: nearWay(me, stand), timeoutTicks: 1200 });
+        return w.ok ? undefined : (w.reason ?? 'no way');
       },
       rodInHand,
       wearLimit: limit,
@@ -216,19 +290,23 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
       if ('error' in p) return reply(`usage: !fish [n 1..${FISH_MAX_N} | <minutes 1..${FISH_MAX_MIN}>m] | stop | status (${p.error})`);
       if (running) processes.stop(running, 'stopped');
       foodControllerOf(task)?.chore.drop();
-      const near = spot(mobility.loop.state.pos, FISH_NEAR);
-      if (typeof near === 'string') return reply(`fish: ${near}`);
-      const job = new FishJob({ ...(p.n !== undefined ? { n: p.n } : {}), ...(p.minutes !== undefined ? { ms: p.minutes * 60_000 } : {}) });
-      current = job;
-      const proc = processes.add(new FishProcess(deps({ near: FISH_NEAR }), job));
-      void proc.result.then((j) => {
-        if (current === j) current = undefined;
-        lastJob = j;
-        lastLine = j.endLine();
-        if (!told.has(j)) reply(lastLine, END_LINE);
+      const from = { ...mobility.loop.state.pos };
+      const quick = spot(from, FISH_NEAR);
+      if (typeof quick === 'string') return reply(`fish: ${quick}`);
+      // Track RF62: the stand with the shortest walk (a bounded plan, no digging), named in the start line
+      void spotWalk(from, FISH_NEAR).then((near) => {
+        if (typeof near === 'string') return reply(`fish: ${near}`, END_LINE);
+        const job = new FishJob({ ...(p.n !== undefined ? { n: p.n } : {}), ...(p.minutes !== undefined ? { ms: p.minutes * 60_000 } : {}) });
+        current = job;
+        const proc = processes.add(new FishProcess(deps({ near: FISH_NEAR, first: near }), job));
+        void proc.result.then((j) => {
+          if (current === j) current = undefined;
+          lastJob = j;
+          lastLine = j.endLine();
+          if (!told.has(j)) reply(lastLine, END_LINE);
+        });
+        reply(`fishing ${p.n !== undefined ? plural(p.n, 'catch', 'catches') : `for ${p.minutes} min`} ${fishFromWords(near, mobility.loop.state.pos)}${processes.paused ? ' (held: !resume)' : ''}`);
       });
-      const walk = Math.round(Math.hypot(near.stand.x + 0.5 - mobility.loop.state.pos.x, near.stand.z + 0.5 - mobility.loop.state.pos.z));
-      reply(`fishing ${p.n !== undefined ? plural(p.n, 'catch', 'catches') : `for ${p.minutes} min`} at the water ${walk >= 1 ? `${plural(walk, 'block')} off` : 'here'} (${near.water.x} ${near.water.y} ${near.water.z})${processes.paused ? ' (held: !resume)' : ''}`);
     },
   });
   return control;

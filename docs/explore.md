@@ -24,7 +24,7 @@ place. `!pause` holds it, `!resume` lets it go on. A death ends it.
 
 | Command | Reply |
 |---|---|
-| `!explore [radius] [now]` | `exploring r=128 around home (10 64 3)` (around `here` without a home point), `, eating first` when it eats first; at the end `explore r=64: 44 cells visited, 300 new chunks cached; remembered there: 105120 ores, 28 forests, 0 herds, 30 containers; 4 min 46 s` (skipped places in brackets: `(5 over water, 2 unreachable)`); a failed run adds `; stopped: 10 walks in a row failed` |
+| `!explore [radius] [now]` | `exploring r=128 around home (10 64 3)` (around `here` without a home point), `, eating first` when it eats first; at the end `explore r=64: 44 cells visited, 300 new chunks cached; remembered there: 105120 ores, 28 forests, 0 herds, 30 containers; 4 min 46 s` (skipped places in brackets: `(5 over water, 2 unreachable)`; the cells seen already, cached before or seen from the cells visited, first: `explore r=256: 11 cells visited (794 of 805 seen already (cached before or seen from the cells visited)), ...`); a failed run adds `; stopped: 10 walks in a row failed` |
 | `!explore stop` | `stopped; explore r=128: ...` or `not exploring` |
 | `!explore status` | `explore r=128 12 cells visited, 140 new chunks (walk, 30 cells open); explore r=128: ...` |
 

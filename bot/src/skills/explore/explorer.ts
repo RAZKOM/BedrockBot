@@ -198,7 +198,9 @@ export class Explorer {
   summary(): string {
     const s = this.stats;
     const ms = (s.finishedAt ?? this.now()) - (s.startedAt ?? this.now());
-    const skipped = [s.water ? `${s.water} over water` : '', s.lava ? `${s.lava} over lava` : '', s.unreachable ? `${s.unreachable} unreachable` : ''].filter(Boolean).join(', ');
+    // (Track RF62, Realm check 58: `!explore 128` said `0 cells visited` and `!explore 256` `11 cells visited` of 805 with no word
+    // that the rest were seen already: from the cells visited or cached before)
+    const skipped = [s.covered ? `${s.covered} of ${s.cells} seen already (cached before or seen from the cells visited)` : '', s.water ? `${s.water} over water` : '', s.lava ? `${s.lava} over lava` : '', s.unreachable ? `${s.unreachable} unreachable` : ''].filter(Boolean).join(', ');
     return `explore r=${this.opts?.radius ?? '?'}: ${s.visited} cells visited${skipped ? ` (${skipped})` : ''}, ${s.newColumns} new chunks cached; remembered there: ${s.ores} ores, ${s.forests} forests, ${s.herds} herds, ${s.containers} containers; ${fmtTime(ms)}`;
   }
 

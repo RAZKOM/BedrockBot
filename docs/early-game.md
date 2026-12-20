@@ -199,7 +199,7 @@ off:
 | `smeltShell` | off | a smelt that runs past dusk with no shelter or home within 16 waits walled in by the furnace |
 | `smeltCookers` | 4 | a `!smelt` of more than 8 items goes into up to this many furnaces, blast furnaces or smokers of its own, set down near home and picked up at the end; 1: one furnace |
 | `smelterKeep` | off | those furnaces stay standing near home as its smelter instead of being picked up |
-| `cookFurnace` | on | with raw food and no furnace near, it crafts one from 8 cobblestone and sets it down (by home when home is set) |
+| `cookFurnace` | on | with raw food and no cooker of its own near, it sets one down: near home a smoker or furnace carried, from the home chests or crafted from 8 cobblestone, outside every build and picked up after the cook; with no home, a furnace by it |
 | `deathReturn` | off | after a death in a `!get` job, walk back by day for the drops and go on |
 | `workGuard` | on | with guard off, fight a lone archer and a witch near a job, then go on |
 | `workArchers` | off | with guard off, wall in from two archers or more at a job |

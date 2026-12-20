@@ -561,13 +561,14 @@ describe('food job: cooking and the way home', () => {
     r.deps.cooker = { canCook: () => true, cook: (o: unknown) => (asked.push(o), Promise.resolve({ ok: false, reason: 'no_furnace_near', cooked: {}, fuel: {}, ticks: 0 })), phase: 'idle' } as unknown as Cooker;
     const job = new FoodJob(4, { hunt: true, cook: true });
     expect(await job.run(r.deps, () => false)).toBe(true);
-    expect(asked).toEqual([{ near: COOK_NEAR }]);
+    // (Track RF62: a cooker seen holding another's things is passed over, the walk a near one with no digging)
+    expect(asked).toEqual([{ near: COOK_NEAR, skipForeign: true, nearWalk: true }]);
     expect(job.startedAt).toEqual({ x: 0, y: -60, z: 0 });
     // !cook (no hunt) asks for the home furnace as before
     const cook = new FoodJob(0, { hunt: false, cook: true });
     r.h.slots[3] = item('beef', 2);
     await cook.run(r.deps, () => false);
-    expect(asked.at(-1)).toEqual({});
+    expect(asked.at(-1)).toEqual({ skipForeign: true });
   });
 
   it('with the default foodLeave 0 the hunt takes every wild adult in reach', async () => {

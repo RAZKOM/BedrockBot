@@ -29,7 +29,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; gotKept?: HomeDeps['gotKept']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number; gotoShutDoor?: string; shutDoor?: HomeDeps['shutDoor']; blocks?: Record<string, BlockInfo> }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; gotKept?: HomeDeps['gotKept']; cookFuelKept?: HomeDeps['cookFuelKept']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean; gotoShut?: number; gotoShutDoor?: string; shutDoor?: HomeDeps['shutDoor']; blocks?: Record<string, BlockInfo> }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -255,6 +255,7 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
     ...(o.gearKeep ? { gearKeep: o.gearKeep } : {}),
     ...(o.claimed ? { claimed: o.claimed } : {}),
     ...(o.gotKept ? { gotKept: o.gotKept } : {}), // Track RF61
+    ...(o.cookFuelKept ? { cookFuelKept: o.cookFuelKept } : {}), // Track RF62
     ...(o.bite ? { bite: o.bite } : {}),
     ...(o.log ? { log: o.log } : {}),
   });

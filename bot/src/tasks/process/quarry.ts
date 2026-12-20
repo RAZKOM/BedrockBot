@@ -44,6 +44,13 @@ export class QuarryProcess extends BaseProcess {
   private readonly keepStone: () => boolean;
   /** The job's line to its owner (the trip home's start line); set by the command. */
   note: ((line: string, tag: TagLike) => void) | undefined;
+  /**
+   * Track RF62 (Realm check 58): a step before the first dig (the command's shovel step: a usable shovel out of the home
+   * chests or crafted for a box of many dirt, sand and gravel cells); its line, if any, goes to `note`. A pause in it runs
+   * it again on the resume.
+   */
+  prep: ((cancelled: () => boolean) => Promise<string | undefined>) | undefined;
+  private prepped = false;
 
   constructor(job: QuarryJob, keepStone: () => boolean = () => true) {
     super();
@@ -61,7 +68,24 @@ export class QuarryProcess extends BaseProcess {
     return PRIORITY.user;
   }
 
-  protected run(): void {
+  protected run(t: number): void {
+    if (!this.started && this.prep && !this.prepped) {
+      const cancelled = (): boolean => t !== this.token || this.done;
+      void this.prep(cancelled).then(
+        (line) => {
+          if (cancelled()) return; // (paused: the resume runs it again)
+          this.prepped = true;
+          if (line) this.note?.(line, 'normal');
+          this.run(t);
+        },
+        () => {
+          if (cancelled()) return;
+          this.prepped = true;
+          this.run(t);
+        },
+      );
+      return;
+    }
     if (!this.started) {
       this.started = true;
       void this.job.start().then((s) => {

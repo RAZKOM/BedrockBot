@@ -43,9 +43,42 @@
 //      from every stand cell, where the next chest reading walked across from row to row and carried it all again. When
 //      no free direction from where the bot stands lands clear of them, it first walks to the nearest place from which
 //      one does (`clearThrowSpots`, never digging or placing); only when none is near does it throw from where it stands.
-import type { EntityInfo, Vec3 } from '../../world/types.ts';
+import type { BlockInfo, EntityInfo, Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
+import { isBuiltBlock } from '../terrain/classify.ts';
+import { WalkFlood } from '../food/walk-flood.ts';
+
+/** Track RF62: a built block this many blocks over the feet at most is a roof (the feet stand inside a building). */
+export const ROOF_UP = 8;
+/** Track RF62: the walk out of a building to throw from is at most this many steps. */
+export const OUTDOOR_STEPS = 32;
+
+/** Track RF62: a built block (skills/terrain/classify.ts isBuiltBlock) over the cell `p` within ROOF_UP: inside a building. */
+export function underBuiltRoof(blockAt: (p: Vec3) => BlockInfo | undefined, p: Vec3): boolean {
+  const x = Math.floor(p.x);
+  const z = Math.floor(p.z);
+  const y0 = Math.floor(p.y + 1e-6);
+  for (let dy = 2; dy <= ROOF_UP; dy++) {
+    const n = blockAt({ x, y: y0 + dy, z })?.name;
+    if (n && isBuiltBlock(n)) return true;
+  }
+  return false;
+}
+
+/**
+ * Track RF62 (Realm check 58): the nearest cell by walk from `feet` (WalkFlood, OUTDOOR_STEPS) a throw lands outside from:
+ * no built roof over it nor over the cells 2 off it. On the Realm the home unload threw a spider eye onto the floor of the
+ * owner's house (the home point is inside it); a throw is never made under a built roof.
+ */
+export function outdoorSpot(blockAt: (p: Vec3) => BlockInfo | undefined, feet: Vec3): Vec3 | undefined {
+  const flood = new WalkFlood(blockAt);
+  const start = flood.startOf(feet);
+  if (!start) return undefined;
+  const open = (x: number, y: number, z: number): boolean => !underBuiltRoof(blockAt, { x, y, z });
+  const n = flood.find(start, OUTDOOR_STEPS, (c) => open(c.x, c.y, c.z) && open(c.x + 2, c.y, c.z) && open(c.x - 2, c.y, c.z) && open(c.x, c.y, c.z + 2) && open(c.x, c.y, c.z - 2));
+  return n ? { x: n.x, y: n.y, z: n.z } : undefined;
+}
 
 /** A thrown item actor is skipped by the collector this long (ms): an item on the ground despawns after 5 minutes. */
 export const THROWN_KEEP_MS = 5 * 60_000;

@@ -94,13 +94,46 @@ export function parseFishArgs(args: readonly string[]): { n?: number; minutes?: 
 /** One cast to the reel (fisher.ts Fisher.cast; `aim`: the spot's look, or a cell to look at). */
 export type CastFn = (slot: number, aim: Vec3 | CastAim, o: { cancelled: () => boolean; afterReel?: () => Promise<void> }) => Promise<CastResult>;
 
+/** Track RF62: candidate stands a job's choice probes by a walk plan at most (nearest first). */
+export const FISH_PROBE_STANDS = 8;
+
+/**
+ * Track RF62 (Realm check 58): of the places to fish `cands` (fisher.ts findFishSpots), the one with the shortest walk from
+ * `me` by `probe` (a bounded plan with no digging: its blocks, undefined when no such way is found). The candidates are
+ * probed nearest first and the look stops once none left can be nearer by walk than the best (a walk is never shorter
+ * than the straight line). `none`: the stands probed with no way to them. On the Realm the nearest stand was the bush on a
+ * planter inside the owner's open trapdoors, 14 from the water: 33 s of searches, then the job ended.
+ */
+export async function rankStands(cands: readonly FishSpot[], me: Vec3, probe: (stand: Vec3) => Promise<number | undefined>, cancelled: () => boolean = () => false): Promise<{ best: FishSpot | undefined; none: Vec3[] }> {
+  const line = (p: Vec3): number => Math.hypot(p.x + 0.5 - me.x, p.y - me.y, p.z + 0.5 - me.z);
+  const order = [...cands].sort((a, b) => line(a.stand) - line(b.stand));
+  let best: FishSpot | undefined;
+  const none: Vec3[] = [];
+  for (const c of order) {
+    if (cancelled()) break;
+    if (best && line(c.stand) >= (best.walk ?? 0)) break;
+    const w = await probe(c.stand);
+    if (w === undefined) {
+      none.push({ ...c.stand });
+      continue;
+    }
+    if (!best || w < (best.walk ?? Infinity)) best = { ...c, walk: w };
+  }
+  return { best, none };
+}
+
 export interface FishJobDeps {
   cast: CastFn;
   inventory: { readonly slots: readonly (ItemStack | null)[] };
-  /** A place to fish near where the job started (none: why); `skip`: stands not to offer (Track RF27: those whose casts missed). */
-  spot(skip?: (stand: Vec3) => boolean): FishSpot | string;
+  /**
+   * A place to fish near where the job started (none: why); `skip`: stands not to offer (Track RF27: those whose casts
+   * missed; Track RF62: those no walk reached). Track RF62: may be a promise (the stands ranked by a bounded walk plan).
+   */
+  spot(skip?: (stand: Vec3) => boolean): FishSpot | string | Promise<FishSpot | string>;
   /** Track RF27: a stand whose casts did not reach the water (kept out of the next jobs' choice for a while). */
   dry?(stand: Vec3): void;
+  /** Track RF62: a stand no walk reached (kept out of the choice for the session). */
+  unreached?(stand: Vec3): void;
   /** Walk to the bank cell: undefined when there, else why not. */
   walkTo(stand: Vec3): Promise<string | undefined>;
   /** The rod `bestRod` picks in a hotbar slot (moved there if needed, or out of the chests at home): its slot, or why not. */
@@ -130,9 +163,11 @@ export interface FishStats {
   badSpots: number;
   /** Track RF27: the stands given up, in order. */
   dryStands: Vec3[];
+  /** Track RF62: the stands no walk reached, in order, with the walk's why. */
+  unreached: { at: Vec3; why: string }[];
 }
 
-const newStats = (): FishStats => ({ casts: 0, bites: 0, caught: {}, kinds: { fish: 0, treasure: 0, junk: 0 }, biteMs: [], catchMs: [], mended: 0, badSpots: 0, dryStands: [] });
+const newStats = (): FishStats => ({ casts: 0, bites: 0, caught: {}, kinds: { fish: 0, treasure: 0, junk: 0 }, biteMs: [], catchMs: [], mended: 0, badSpots: 0, dryStands: [], unreached: [] });
 
 /** How many items are carried, by name (the rods not counted: a catch is never one of the job's own). */
 function counts(slots: readonly (ItemStack | null)[]): Map<string, { n: number; s: ItemStack }> {
@@ -160,6 +195,11 @@ export class FishJob {
   readonly ms: number | undefined;
   /** Time fished so far (ms; a pause stops the clock). */
   fishedMs = 0;
+  /**
+   * Track RF62: time spent walking to stands and looking for them (ms): the end line says the job's whole time (on the
+   * Realm a job that searched 33 s for a way to its stand ended `0 catches in 0 s`).
+   */
+  walkMs = 0;
   private readonly cookAfter: boolean;
   /** `n` counts the fish only (the food chore: junk and treasure do not feed). */
   private readonly fishOnly: boolean;
@@ -210,9 +250,20 @@ export class FishJob {
   /** The casts; undefined when cancelled (paused or stopped), else why they ended. */
   private async fishRun(d: FishJobDeps, cancelled: () => boolean, log: Logger, now: () => number): Promise<string | undefined> {
     const s = this.stats;
-    // Track RF27: the stands given up this job, and the cells beside them, are not offered again
-    const near = (p: Vec3): boolean => s.dryStands.some((q) => Math.abs(q.x - p.x) <= 1 && Math.abs(q.z - p.z) <= 1 && Math.abs(q.y - p.y) <= 1);
-    const found = d.spot(near);
+    // Track RF27: the stands given up this job, and the cells beside them, are not offered again; Track RF62: nor the
+    // stands no walk reached (that cell only: the lane beside a planter is a stand of its own)
+    const near = (p: Vec3): boolean =>
+      s.dryStands.some((q) => Math.abs(q.x - p.x) <= 1 && Math.abs(q.z - p.z) <= 1 && Math.abs(q.y - p.y) <= 1) || s.unreached.some((u) => u.at.x === p.x && u.at.y === p.y && u.at.z === p.z);
+    const look = async (): Promise<FishSpot | string> => {
+      const t0 = now();
+      try {
+        return await d.spot(near);
+      } finally {
+        this.walkMs += now() - t0;
+      }
+    };
+    const found = await look();
+    if (cancelled()) return undefined;
     if (typeof found === 'string') return s.dryStands.length ? `${this.dryWords()}; ${found}` : found;
     this.spot = found;
     let spot = found;
@@ -227,9 +278,26 @@ export class FishJob {
       if (done) return done;
       if (cancelled()) return undefined;
       if (!onStand()) {
+        const t0 = now();
         const w = await d.walkTo(spot.stand);
+        this.walkMs += now() - t0;
         if (cancelled()) return undefined;
-        if (w) return w;
+        if (w) {
+          // Track RF62 (Realm check 58): a stand no walk reached is left for the session and the next one tried (the first
+          // failed walk ended the job: `could not walk to the water at 316 65 -54 (unreachable): 0 catches in 0 s`, twice)
+          s.unreached.push({ at: { ...spot.stand }, why: w });
+          d.unreached?.(spot.stand);
+          if (s.unreached.length + s.dryStands.length >= FISH_STANDS) return this.unreachedWords();
+          const next = await look();
+          if (cancelled()) return undefined;
+          if (typeof next === 'string' || near(next.stand)) return `${this.unreachedWords()}${typeof next === 'string' ? `; ${next}` : ''}`;
+          log.info(`fish: no walk to the stand at ${at} (${w}): on to the stand at ${next.stand.x} ${next.stand.y} ${next.stand.z}`);
+          this.spot = next;
+          spot = next;
+          at = `${spot.stand.x} ${spot.stand.y} ${spot.stand.z}`;
+          misses = 0;
+          continue;
+        }
       }
       const hot = await d.rodInHand(cancelled);
       if (cancelled()) return undefined;
@@ -278,8 +346,9 @@ export class FishJob {
           s.badSpots++;
           s.dryStands.push({ ...spot.stand });
           d.dry?.(spot.stand);
-          if (s.dryStands.length >= FISH_STANDS) return this.dryWords();
-          const next = d.spot(near);
+          if (s.dryStands.length + s.unreached.length >= FISH_STANDS) return this.dryWords();
+          const next = await look();
+          if (cancelled()) return undefined;
           // (a stand by one given up is none: the place's finder may not know the skip)
           if (typeof next === 'string' || near(next.stand)) return this.dryWords();
           log.info(`fish: the casts from ${at} did not reach the water: on to the stand at ${next.stand.x} ${next.stand.y} ${next.stand.z}`);
@@ -302,6 +371,15 @@ export class FishJob {
   /** The process line: `fish 4/10 catches (3 cod, 1 bowl)`. */
   line(): string {
     return `fish ${this.progress()}`;
+  }
+
+  /**
+   * Track RF62: `no stand by the water I could walk to (316 65 -54: unreachable; 318 64 -48: timeout)` (the stands no walk
+   * reached, with the walk's why), and the dry ones after it when there were some.
+   */
+  private unreachedWords(): string {
+    const l = this.stats.unreached.map((u) => `${u.at.x} ${u.at.y} ${u.at.z}: ${u.why}`);
+    return `no stand by the water I could walk to (${l.join('; ')})${this.stats.dryStands.length ? `; ${this.dryWords()}` : ''}`;
   }
 
   /** Track RF27: `the casts from 1 64 2 and 4 64 2 do not reach the water` (the stands given up). */
@@ -328,11 +406,13 @@ export class FishJob {
    */
   endLine(): string {
     const s = this.stats;
-    const min = this.fishedMs / 60_000;
+    // Track RF62: the job's own time, the walks to its stands with the casts (`0 catches in 0 s` after 33 s of walking)
+    const ms = this.fishedMs + this.walkMs;
+    const min = ms / 60_000;
     const avg = s.catchMs.length ? s.catchMs.reduce((a, b) => a + b, 0) / s.catchMs.length / 1000 : undefined;
     const kinds = (['treasure', 'junk'] as const).filter((k) => s.kinds[k] > 0).map((k) => `${s.kinds[k]} ${k}`);
     // [text, the order it is dropped in when the line is too long (0: never)]
-    const parts: [string, number][] = [[`${plural(this.catches, 'catch', 'catches')} in ${min < 1 ? `${Math.round(this.fishedMs / 1000)} s` : `${min.toFixed(1)} min`}${this.caughtText() ? ` (${this.caughtText()})` : ''}`, 0]];
+    const parts: [string, number][] = [[`${plural(this.catches, 'catch', 'catches')} in ${min < 1 ? `${Math.round(ms / 1000)} s` : `${min.toFixed(1)} min`}${this.caughtText() ? ` (${this.caughtText()})` : ''}`, 0]];
     if (kinds.length) parts.push([`of them ${kinds.join(', ')}`, 3]);
     if (avg !== undefined) parts.push([`a catch every ${Math.round(avg)} s`, 1]);
     if (s.mended > 0) parts.push([`the rod got ${plural(s.mended, 'use')} back by Mending`, 2]);

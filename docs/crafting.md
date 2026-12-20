@@ -47,7 +47,13 @@ Track E1 (docs/early-game.md "Craft chains", ADR 0098): short of an ingredient a
 `!craft` crafts it first in the same process (`crafting 1 wooden_pickaxe (first 12 oak_planks, 1 crafting_table, 4
 stick, crafting table)`, the end line adds `; first crafted ...`); a refusal names the raw item, not a tag (`craft: no
 cobblestone for stone_pickaxe (need 3, have 0; !get stone_pickaxe gets it all)`); `white_bed` and the other colours
-name the `bed` item. The table goes on a free cell next to the feet or on one under leaf litter, a flower or a tuft
+name the `bed` item. Track RF62: the refusal names the recipe's own missing inputs first (`craft: no iron_ingot for
+bucket (3 iron_ingot, 1 oak_log missing; it would craft 4 oak_planks, 1 crafting_table first; 40 iron_ingot at home:
+!craft there takes them)`): a storage block or a nugget is never planned as the raw material of an item it unpacks
+into (`craftRaw`; before, `!craft bucket` with no iron named `1 iron_block` and planned 9 ingots out of it for 3),
+unless the item crafted is that unpacking itself (`!craft iron_ingot` from a block). At home with every missing input
+loose in the home chests, `!craft` takes them out first and crafts (`crafting 1 bucket: first 3 iron_ingot, 1 oak_log
+out of the chests at home, then 4 oak_planks, 1 crafting_table`). The table goes on a free cell next to the feet or on one under leaf litter, a flower or a tuft
 (dug first); no lid rule (`skills/craft/table-spot.ts`).
 
 Track E2 (docs/early-game.md "The iron age", ADR 0099): a 3 x 3 recipe whose materials are all carried, with no table

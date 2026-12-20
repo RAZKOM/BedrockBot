@@ -17,7 +17,7 @@
 // The herd memory observes the entity tracker once a second; the breeding chore (settings autoBreed,
 // chorePen) is wired here too.
 import type { Vec3 } from '../connection/types.ts';
-import { strip } from './style.ts';
+import { plural, strip } from './style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, PullUndo, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
@@ -40,6 +40,7 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BREED_PERIOD_MS, BREED_RADIUS, BREED_TARGET, COOK_NEAR, DEFAULT_FOOD_ITEMS, FOOD_RADIUS, FoodController, HOME_RETURN_NEAR, noPenLine, parseChorePen, type FoodJobResult } from '../tasks/process/food.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { isNight } from '../tasks/night.ts';
+import { JOB_HOME_MAX } from '../tasks/pve.ts'; // Track RF62: `!cook` with home farther than a walk home goes
 import { NightProcess } from '../tasks/process/night.ts';
 import { buildNeedOf } from '../tasks/process/build.ts';
 import { sheepForBed } from '../skills/survival/bed-place.ts';
@@ -448,7 +449,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
 
   d.chat.register({
     name: 'cook',
-    help: '(cook the raw food carried in the furnace or smoker within 16 blocks of home)',
+    help: '(cook the raw food carried near home in a smoker or furnace of my own, set down and picked up after; coal out of the home chests)',
     group: 'work', example: '!cook', auto: 'after every hunt (!food, !get beef, the food chore) when it carries raw food and fuel and a furnace or smoker is within 16 blocks of home',
     run: ({ reply }) => {
       const raw = rawFoodCounts(world.inventory.slots);
@@ -457,9 +458,16 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
         return;
       }
       const list = [...raw.entries()].map(([k, v]) => `${v} ${k}`).join(', ');
-      reply(`cooking ${list}`);
-      void food.cook().result.then((r) => {
-        reply(r.reason === 'interrupted' && !r.cook ? 'cook: stopped' : cookReply(r.cook, inventoryFoodPoints(world.inventory.slots)), END_LINE);
+      // Track RF62: near home the cookers and the estimate (`cooking 12 cod in the smoker at x y z, about 1 min`); home
+      // farther than a walk home goes: a cooker near me only, no walk home for a furnace
+      const h = home();
+      const me = mobility.loop.state.pos;
+      const far = h ? Math.hypot(h.x - me.x, h.z - me.z) : 0;
+      const away = far > JOB_HOME_MAX;
+      const plan = away ? `in a furnace or smoker within ${COOK_NEAR} blocks of me (home is ${plural(Math.round(far), 'block')} off, too far to walk)` : food.d.cookPlan?.();
+      reply(`cooking ${list}${plan ? ` ${plan}` : ''}`);
+      void food.cook(away).result.then((r) => {
+        reply(r.reason === 'interrupted' && !r.cook ? 'cook: stopped' : cookEndLine(r, inventoryFoodPoints(world.inventory.slots)), END_LINE);
       });
     },
   });
@@ -626,9 +634,15 @@ export function foodReply(r: FoodJobResult, want: number, leave: number): string
   if (r.cook) {
     const c = Object.entries(r.cook.cooked).map(([k, v]) => `${v} ${k}`);
     if (c.length) s += `; cooked ${c.join(', ')}`;
-    else if (r.cook.reason !== 'done') s += `; cook: ${cookReason(r.cook.reason)}`;
+    else if (r.cook.reason !== 'done') s += r.cookLine ? `; ${r.cookLine}` : `; cook: ${cookReason(r.cook.reason)}`; // (Track RF62: the cook near home's why)
   }
   return s;
+}
+
+/** Track RF62: the `!cook` end line: the cook near home's own words (its cookers, set down and picked up) when it ran. */
+export function cookEndLine(r: Pick<FoodJobResult, 'cook' | 'cookLine'>, points: number): string {
+  if (!r.cookLine) return cookReply(r.cook, points);
+  return r.cook?.ok ? `${r.cookLine}; food carried ${points} points` : r.cookLine;
 }
 
 export function cookReply(c: CookResult | undefined, points: number): string {

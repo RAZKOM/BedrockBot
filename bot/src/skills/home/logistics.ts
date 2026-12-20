@@ -225,6 +225,11 @@ export interface HomeDeps {
    */
   gotKept?(): ReadonlyMap<string, number>;
   /**
+   * Track RF62 (Realm check 58): the fuel kept for a cook to come (skills/food/finder.ts cookFuelKeep: a few coal for the
+   * raw food carried), held back like `gotKept` and added to it.
+   */
+  cookFuelKept?(): ReadonlyMap<string, number>;
+  /**
    * Track RF61: the words of the iron door that shuts the body in at `cell` (nav/reach.ts startDoorBar, nav/reach.ts
    * doorWords), if any: a scan's probe from the body that finds its start shut in says the door (a walk's goto carries
    * them itself: SkillResult `shutDoor`).
@@ -985,10 +990,14 @@ export class HomeLogistics {
     return { build: { items: new Set(b.items), loose: new Set(b.loose ?? []) } };
   }
 
-  /** Track RF61: the counts a `!get` brought, held back (none: no option). */
+  /** Track RF61: the counts a `!get` brought, held back (none: no option); Track RF62: the cook's fuel added. */
   private gotOpt(): { holdCount?: ReadonlyMap<string, number> } {
     const g = this.d.gotKept?.();
-    return g?.size ? { holdCount: g } : {};
+    const c = this.d.cookFuelKept?.();
+    if (!c?.size) return g?.size ? { holdCount: g } : {};
+    const m = new Map(g ?? []);
+    for (const [k, v] of c) m.set(k, (m.get(k) ?? 0) + v);
+    return { holdCount: m };
   }
 
   /** Track B12: the junk rule's options (HomeDeps.junkOptions); Track RF36: what the vault's emergency box is short of is protected too. */

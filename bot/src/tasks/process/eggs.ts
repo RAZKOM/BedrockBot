@@ -36,7 +36,8 @@ export interface EggsDeps {
   isDay(): boolean;
   threat(): ChoreThreatLine;
   cancel(): void;
-  afterJob?(): void;
+  /** After a job: the home return. `from` (Track RF62): where a user's `!eggs` started (none for the chore). */
+  afterJob?(from?: Vec3): void;
   idle?(): boolean;
   log?: Logger;
   now?: () => number;
@@ -110,8 +111,12 @@ export class EggsProcess extends BaseProcess {
     return PRIORITY.user;
   }
 
+  /** Track RF62: where the job first ran (no walk home after an `!eggs` started far from home). */
+  private from: Vec3 | undefined;
+
   protected run(t: number): void {
     this.phase = 'picking up eggs';
+    this.from ??= { ...this.d.position() };
     const areas = eggAreas(this.d.position(), this.radius, this.d.home());
     void this.d.picker.pick(areas, () => t !== this.token).then(
       (r) => {
@@ -120,7 +125,7 @@ export class EggsProcess extends BaseProcess {
         this.phase = 'done';
         this.finish();
         this.resolve(r);
-        this.d.afterJob?.();
+        this.d.afterJob?.(this.from);
       },
       (err: unknown) => {
         this.d.log?.warn(`eggs: ${err instanceof Error ? err.message : String(err)}`);

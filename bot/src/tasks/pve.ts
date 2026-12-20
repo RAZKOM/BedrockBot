@@ -144,6 +144,8 @@ export interface PveDeps {
   processes?: ProcessManager;
   /** Live settings. Default: in memory, with `options` applied as start-up values. */
   settings?: RuntimeSettings;
+  /** Track RF62: a line for the owner (the game chat, quiet): a walk home past JOB_HOME_MAX not made, said once. */
+  say?: (line: string) => void;
 }
 
 export interface KillResult {
@@ -603,8 +605,21 @@ export const BOW_SHUT_MS = 60_000;
 
 /** `jobHome`: farther than this from home (blocks, level) the idle bot walks home (the chores at home run within 8). */
 export const JOB_HOME_AT = 8;
-/** `jobHome`: farther than this (blocks, level) it stays where the job ended (no long walk: a far site is left to the owner). */
+/**
+ * `jobHome`: farther than this (blocks, level) it stays where the job ended (no long walk: a far site is left to the owner).
+ * Track RF62: every walk home the bot makes by itself (`returnHome`: after a job, at dawn, after a guard fight, a brake)
+ * keeps the same bound unless its caller gives its own (`walkMax`: the trip home after a respawn).
+ */
 export const JOB_HOME_MAX = 256;
+
+/**
+ * Track RF62 (Realm check 58): the line said once when a walk home is not made because home is farther than `max`:
+ * `home is 20230 blocks off, too far to walk (more than 256): staying here; !home go walks there`. `flight`: why it did
+ * not fly instead (the trip home's flight wrapper), if it looked.
+ */
+export function homeTooFarLine(far: number, max: number, flight?: string): string {
+  return `home is ${plural(Math.round(far), 'block')} off, too far to walk (more than ${max})${flight ? `; no flight (${flight})` : ''}: staying here; !home go walks there`;
+}
 /** `jobHome`: looked at every this many ticks. */
 const JOB_HOME_EVERY = 20;
 /** `followHome`: home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
@@ -1753,7 +1768,8 @@ export class PveController {
    * Walk home as the low-priority home-return process (after a guard fight, at dawn, after a
    * respawn). `ifIdle`: only when no command is queued. Resolves `no_home` without a home point.
    * `walkMax` (decision 0168, the trip home after a respawn): no walk from farther than this (blocks, level): resolves
-   * `far: ...` instead (the caller says why; a flight home is the wrapper's, chat/commands-fly.ts).
+   * `far: ...` instead (the caller says why; a flight home is the wrapper's, chat/commands-fly.ts). Track RF62: without
+   * `walkMax` the bound is JOB_HOME_MAX, and the bot says once why it stays (`homeTooFar`).
    */
   returnHome(why: string, opts: { timeoutTicks?: number; ifIdle?: boolean; walkMax?: number } = {}): Promise<SkillResult> {
     const home = this.d.home();
@@ -1761,7 +1777,14 @@ export class PveController {
     if (opts.ifIdle && this.processes.userProcesses().length > 0) return Promise.resolve({ ok: false, reason: 'busy' });
     const me = this.position();
     const far = me ? Math.hypot(home.x + 0.5 - me.x, home.z + 0.5 - me.z) : 0;
-    if (opts.walkMax !== undefined && far > opts.walkMax) return Promise.resolve({ ok: false, reason: `far: ${plural(Math.round(far), 'block')} from home, more than ${opts.walkMax} to walk` });
+    // Track RF62 (Realm check 58): no walk home farther than JOB_HOME_MAX unless the caller gives its own bound (the
+    // trip home after a respawn): at the demo base 20 000 blocks out `!breed` and `!eggs` set off home at once
+    const max = opts.walkMax ?? JOB_HOME_MAX;
+    if (far > max) {
+      if (opts.walkMax === undefined) this.homeTooFar(why, far, max);
+      return Promise.resolve({ ok: false, reason: `far: ${plural(Math.round(far), 'block')} from home, more than ${max} to walk` });
+    }
+    this.farSaid = undefined;
     for (const p of this.processes.find('home')) this.processes.stop(p, 'replaced');
     this.log.info(`${why}: returning home to ${home.x} ${home.y} ${home.z}`);
     const p = new GotoProcess({
@@ -1779,6 +1802,25 @@ export class PveController {
       ...(this.penCross ? { cross: this.penCross } : {}),
     });
     return this.processes.add(p).result;
+  }
+
+  /** Track RF62: the home point the `homeTooFar` line was said for (said once until the bot is within the bound again). */
+  private farSaid: string | undefined;
+  /** Track RF62: lines `homeTooFar` said (tests, the status). */
+  homeTooFarSaid = 0;
+
+  /**
+   * Track RF62 (Realm check 58): a walk home past `max` not made: logged each time, said to the owner once (until a walk
+   * home within the bound, or another home point). `flight`: why the trip home did not fly instead (the wrapper's).
+   */
+  homeTooFar(why: string, far: number, max: number, flight?: string): void {
+    const home = this.d.home();
+    const key = home ? `${home.x},${home.y},${home.z}` : '';
+    this.log.info(`${why}: not walking home (${plural(Math.round(far), 'block')} off, more than ${max})${flight ? `; no flight: ${flight}` : ''}; staying here`);
+    if (this.farSaid === key) return;
+    this.farSaid = key;
+    this.homeTooFarSaid++;
+    this.d.say?.(homeTooFarLine(far, max, flight));
   }
 
   /**

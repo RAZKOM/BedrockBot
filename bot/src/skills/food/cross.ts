@@ -328,7 +328,11 @@ export async function stepOver(d: StepDeps, s: StepSpot, dir: 'out' | 'in', canc
     return { ok: false, reason: cancelled() ? 'interrupted' : 'hop', left: !(await digBack(d, start, item, log)), ticks };
   }
   const dug = await digBack(d, start, item, log);
-  if (dug) noteLitter(d.world, item, start);
+  // Track RF62 (Realm check 58): the drop lies across the fence, at the pickup's edge from a body pressed to the post: pressed
+  // there a few ticks it is often picked up at once (on the Realm the step out's cobblestone stayed in the owner's pen)
+  const picked = dug && !cancelled() ? await pressForDrop(d, start, item, cancelled) : false;
+  if (picked) log.info(`pen: the ${item} of the step at ${cellText(start)} picked up across the fence`);
+  if (dug && !picked) noteLitter(d.world, item, start);
   if (!dug) d.tell?.(`pen: the ${item} I stood on to step over the fence at ${cellText(s.fence)} is still there: dig it at ${cellText(start)}`);
   log.info(`pen: stepped over the fence at ${cellText(s.fence)} (${dir === 'out' ? 'out of' : 'into'} the pen) in ${ticks} ticks of the jump; the ${item} ${dug ? 'dug again' : 'left standing'}`);
   return { ok: true, ticks, ...(dug ? {} : { left: true }) };
@@ -403,6 +407,28 @@ export function stepOwn(name: string, item: string, me: Vec3, p: Vec3): boolean 
 }
 /** Track RF33: the body farther than this from the step's cell (blocks) has left it (a teleport): the step stays. */
 export const STEP_NEAR = 8;
+
+/** Track RF62: ticks the body presses against the fence for the step's drop across it. */
+export const PRESS_TICKS = 12;
+
+/**
+ * Track RF62: the body pressed against the fence towards the step's cell `cell` (sneaking: no fall off an edge) for at most
+ * PRESS_TICKS, until one more `item` is carried; true when it was picked up.
+ */
+async function pressForDrop(d: StepDeps, cell: Vec3, item: string, cancelled: () => boolean): Promise<boolean> {
+  const count = (): number => d.inventory.slots.slice(0, 36).reduce((a, st) => a + (st && bare(st.name) === bare(item) ? st.count : 0), 0);
+  const before = count();
+  const target = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+  for (let t = 0; t < PRESS_TICKS && !cancelled(); t++) {
+    if (count() > before) break;
+    const p = d.loop.state.pos;
+    const look = lookAngles({ x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, target);
+    d.loop.setCommand({ yaw: look.yaw, pitch: 0, forward: 1, strafe: 0, jump: false, sprint: false, sneak: true });
+    await d.loop.waitTicks(1);
+  }
+  d.loop.release();
+  return count() > before;
+}
 
 /** The step's block at `p` dug again (twice at most); true when it is gone. */
 async function digBack(d: StepDeps, p: Vec3, item: string, log: Logger): Promise<boolean> {

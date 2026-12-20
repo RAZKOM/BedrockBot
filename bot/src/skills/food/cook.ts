@@ -27,6 +27,7 @@ import type { BlockInfo, ContainerView, ItemStack, PacketSource, Vec3 } from '..
 import { clickBlockTransaction, maxStackOf } from '../container/chest.ts';
 import { blockCenter, EYE_HEIGHT, faceToward, lookAngles } from '../dig/look.ts';
 import type { NavGoal } from '../nav/goals.ts';
+import { nearWay } from '../nav/nearway.ts';
 import { wireItemOf } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { cookedOf, cookerMachine, findCookers, fuelRank, fuelValue, isCooker, rawFoodCounts, type CookerFinder } from './finder.ts';
@@ -298,7 +299,21 @@ export interface CookOptions {
    * picked up next, or stands empty as the bot's own).
    */
   emptyFuel?: boolean;
+  /**
+   * Track RF62 (Realm check 58): the cook's rules for others' cookers: one seen holding something not the bot's
+   * (`foreignAt`) is not walked to again, and after COOK_FOREIGN_MAX such cookers in one run the rest are left alone (the
+   * after-fish cook opened 7 of the owner's kitchen furnaces one by one, each holding its own coal blocks).
+   */
+  skipForeign?: boolean;
+  /**
+   * Track RF62: each walk to a cooker is a near walk (GotoOptions.maxWay `nearWay`, no digging): the same cook searched 38 s
+   * with the dig search and 4x budgets for a furnace 2.4 off.
+   */
+  nearWalk?: boolean;
 }
+
+/** Track RF62: a run with `skipForeign` leaves the other cookers alone after this many held another's things. */
+export const COOK_FOREIGN_MAX = 2;
 
 export type CookReason = 'done' | 'left' | 'nothing_to_cook' | 'no_furnace' | 'no_furnace_near' | 'no_fuel' | 'unreachable' | 'open_failed' | 'furnace_busy' | 'drained' | 'request_failed' | 'timeout' | 'interrupted' | 'not_ready';
 
@@ -516,7 +531,9 @@ export class Cooker {
    */
   private cookersFor(o: CookOptions, first: string | undefined, back: Vec3 | undefined): Vec3[] {
     const { world } = this.d;
-    const found = o.near !== undefined ? this.furnaces(o.near, true, first) : this.furnaces(o.radius ?? 16, false, first);
+    const all = o.near !== undefined ? this.furnaces(o.near, true, first) : this.furnaces(o.radius ?? 16, false, first);
+    // (Track RF62: a cooker seen holding another's things is not walked to again by the cook)
+    const found = o.skipForeign ? all.filter((p) => !this.foreign.has(keyOf(p))) : all;
     if (back) return [back, ...found.filter((p) => !samePos(p, back))];
     const prefBlock = o.prefer ? world.blockAt(o.prefer) : undefined;
     if (!o.prefer || !prefBlock || !isCooker(prefBlock) || (first !== undefined && !cookerTakes(prefBlock.name, first))) return found;
@@ -555,6 +572,7 @@ export class Cooker {
     let reached = false;
     let busy = false;
     let machine = false;
+    let foreignSeen = 0;
     const kind = (p: Vec3): string => (world.blockAt(p)?.name ?? 'furnace').replace(/^lit_/, '');
     for (let i = 0; i < list.length; i++) {
       const p = list[i]!;
@@ -569,7 +587,8 @@ export class Cooker {
         continue;
       }
       this.phase = `walking to the ${world.blockAt(p)?.name ?? 'furnace'} at ${p.x} ${p.y} ${p.z}`;
-      const walk = await this.d.mover.goto({ type: 'getToBlock', p, reach: 4 }, { timeoutTicks: 1200 });
+      const me = this.d.loop.state.pos;
+      const walk = await this.d.mover.goto({ type: 'getToBlock', p, reach: 4 }, { timeoutTicks: 1200, ...(o.nearWalk ? { maxWay: nearWay(me, p), digWay: false } : {}) });
       if (cancelled()) return done('interrupted');
       if (!walk.ok) {
         this.log.info(`cook: furnace ${p.x} ${p.y} ${p.z} unreachable (${walk.reason ?? '?'})`);
@@ -595,6 +614,11 @@ export class Cooker {
         await this.close(opened);
         this.log.info(`cook: the ${opened.block.replace(/^lit_/, '')} at ${p.x} ${p.y} ${p.z} holds ${foreign} that is not mine: left alone`);
         busy = true;
+        // (Track RF62: after COOK_FOREIGN_MAX of them the rest near are left alone too: a row of the owner's furnaces)
+        if (o.skipForeign && ++foreignSeen >= COOK_FOREIGN_MAX && i < list.length - 1) {
+          this.log.info(`cook: ${foreignSeen} cookers here hold things that are not mine: the other ${list.length - 1 - i} left alone`);
+          break;
+        }
         continue;
       }
       this.foreign.delete(keyOf(opened.pos));

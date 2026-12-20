@@ -20,6 +20,7 @@ import { cookersWords, SplitSmelt, assignInputs, chooseShares, cookerWeight, typ
 import type { Smelter, SmelterPickUp, SmelterPlan } from '../../skills/food/smelter.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import type { SmeltShell } from '../smelt-shell.ts';
+import { fuelValue } from '../../skills/food/finder.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
@@ -65,7 +66,33 @@ export interface SmeltDeps {
    * chests and set it down but no coal (746 at home): RF57's take brought fuel only with an input it fetched.
    */
   fetchFuel?(items: number, cancelled: () => boolean): Promise<number | undefined>;
+  /** Track RF62: a cooker of the bot's own standing near home that takes every one of `names` (the fastest), if any. */
+  ownCooker?(names: readonly string[]): Vec3 | undefined;
   log?: Logger;
+}
+
+/** Track RF62: the items the carried fuel smelts (coal 8, a plank 1.5, ...). */
+export function fuelCarried(slots: readonly (ItemStack | null)[]): number {
+  return slots.slice(0, 36).reduce((a, s) => a + (s && s.count > 0 ? s.count * fuelValue(s.name) : 0), 0);
+}
+
+/**
+ * Track RF62: why a cook has no cooker of its own, in words (`none carried, none in the chests at home and too little
+ * cobblestone to craft one`), from the set-down's result.
+ */
+export function ownWhyWords(r: FurnaceResult): string {
+  if (r.ok) return '';
+  if (r.detail === 'cookFurnace is off') return 'no furnace or smoker of mine standing near home, and cookFurnace is off';
+  switch (r.reason) {
+    case 'no_furnace_item':
+      return 'no furnace or smoker of mine: none carried or in the chests at home, and too little cobblestone to craft one';
+    case 'no_spot':
+      return 'no free spot for one of mine by home (2 off the owner\'s things, outside every build, a way out kept)';
+    case 'walk_failed':
+      return `the walk to a spot for one of mine failed${r.detail ? ` (${r.detail})` : ''}`;
+    default:
+      return `none of mine set down (${r.detail ?? r.reason.replace(/_/g, ' ')})`;
+  }
 }
 
 export interface SmeltRequest {
@@ -96,6 +123,15 @@ export interface SmeltRequest {
    * with the fuel for them (SmeltDeps.fetchInputs); then the smelt as any.
    */
   fetch?: { names: readonly string[]; want: number };
+  /**
+   * Track RF62 (Realm check 58): the cook (`!cook`, the food chore's cook at home: chat/commands-smelt.ts `smeltCook`). Its
+   * cooker is one of the bot's own: one standing near home (SmeltDeps.ownCooker), else one set down by the split's rules
+   * (a smoker carried or at home before a furnace, a furnace out of the home chests before a crafted one) and picked up
+   * after; never one set down by the old ring rule (`placeFurnace`: on the Realm it stood between the owner's enchanting
+   * table and its bookshelves). Others' cookers near home only when no own one can be had, never one seen holding another's
+   * things, walks bounded. `place` false (the chore with `cookFurnace` off): no cooker set down.
+   */
+  cook?: { place: boolean };
 }
 
 /** Track SM2: how a split smelt went: its cookers in words, its time, what was picked up. */
@@ -133,6 +169,8 @@ export interface SmeltJobResult {
    * value; undefined: away from home): the line names the fuel missing, not the furnace.
    */
   noFuel?: { items: number; name: string; home: number | undefined };
+  /** Track RF62: the cook had no cooker of its own and went to others' (or found none): why, in words. */
+  ownWhy?: string;
 }
 
 /** Track RF60: the fuel `items` take, in words: `1 coal or charcoal (or 6 planks or logs)`. */
@@ -222,6 +260,31 @@ export class SmeltJob {
   /** Track RF60: that furnace, the only one the cook then uses. */
   private ownOnly: Vec3 | undefined;
   private noFuel: SmeltJobResult['noFuel'];
+  /** Track RF62: why the cook had no cooker of its own (it went to others' near home). */
+  private ownWhy: string | undefined;
+
+  /**
+   * Track RF62: the cook's cooker of its own: one this job set down still standing, one standing near home
+   * (SmeltDeps.ownCooker), else one set down by the split's rules (`placeOne`: a smoker for food when one is carried or
+   * at home) when the request allows it, never with no fuel to burn in it (`no_fuel`: nothing set down).
+   */
+  private async cookCooker(d: SmeltDeps, cancelled: () => boolean): Promise<FurnaceResult | 'no_fuel'> {
+    const names = [...this.req.inputs!(d.slots()).keys()];
+    const mine = this.splitPlaced.find((c) => d.smelter!.standing(c));
+    if (mine) return { ok: true, pos: { ...mine.p }, walked: false, already: true };
+    const own = d.ownCooker?.(names);
+    if (own) return { ok: true, pos: { ...own }, walked: false, already: true };
+    if (!this.req.cook?.place) return { ok: false, reason: 'no_spot', detail: 'cookFurnace is off' };
+    if (fuelCarried(d.slots()) <= 0) {
+      const items = Math.min([...this.req.inputs!(d.slots()).values()].reduce((a, b) => a + b, 0), this.req.limit ?? Infinity);
+      this.noFuel = { items, name: names[0] ?? 'items', home: this.fuelHome };
+      d.log?.info(`cook: no fuel carried for ${items} ${names[0] ?? 'items'}${this.fuelHome !== undefined ? ` and ${this.fuelHome > 0 ? 'the coal at home did not come out' : 'none loose at home'}` : ' (the chests at home are not in reach)'}: no cooker set down`);
+      return 'no_fuel';
+    }
+    const o = await d.smelter!.placeOne(this.splitPlaced, cancelled, names);
+    if (o.crafted) this.crafted = true;
+    return o.r;
+  }
 
   private async step(d: SmeltDeps, cancelled: () => boolean): Promise<boolean> {
     // Track RF57: the input (and its fuel) out of the home chests first
@@ -250,7 +313,8 @@ export class SmeltJob {
       }
     }
     // Track SM2: more than 8 items into the bot's own cookers, side by side (no furnace placed first)
-    if (this.phase === 'furnace' && this.req.kind === 'smelt' && this.req.split && d.smelter && !this.splitLooked && !this.req.at && !this.req.leave) {
+    // (Track RF62: a cook that may set nothing down splits into nothing new: one cooker of its own or another's)
+    if (this.phase === 'furnace' && this.req.kind === 'smelt' && this.req.split && d.smelter && !this.splitLooked && !this.req.at && !this.req.leave && (this.req.cook?.place ?? true)) {
       this.splitLooked = true;
       const have = this.req.inputs!(d.slots());
       const total = [...have.values()].reduce((a, b) => a + b, 0);
@@ -261,6 +325,25 @@ export class SmeltJob {
       }
     }
     if (this.phase === 'split' || this.phase === 'splitRun' || this.phase === 'pickUp') return this.runSplit(d, cancelled);
+    if (this.phase === 'furnace' && this.req.cook && d.smelter && !this.req.at) {
+      // Track RF62: the cook's own cooker (standing, else set down by the split's rules), else others' near home
+      const r = await this.cookCooker(d, cancelled);
+      if (cancelled()) return false;
+      if (r === 'no_fuel') {
+        this.reason = 'no_fuel';
+        this.phase = 'done';
+        return true;
+      }
+      this.ownTried = true; // (RF60's own furnace after a busy one: the cook looked for its own already)
+      if (r.ok) {
+        this.furnace = r;
+        this.ownOnly = { ...r.pos };
+      } else {
+        this.ownWhy = ownWhyWords(r);
+        d.log?.info(`cook: ${this.ownWhy}: a free cooker near home instead`);
+      }
+      this.phase = 'smelt';
+    }
     if (this.phase === 'furnace') {
       // Track RF37: a `!smelt`'s own furnace by the split's rules (picked up after), else one set down as before
       const own = this.req.kind === 'smelt' && this.req.split === true && d.smelter !== undefined && !this.req.at && !this.req.leave;
@@ -303,6 +386,11 @@ export class SmeltJob {
       // the furnace this job set down or found (one the bot placed may stand beyond the cooker's 16) first
       else if (this.furnace?.ok) o.prefer = this.furnace.pos;
       if (this.ownOnly && !this.inFurnace) o.only = this.ownOnly; // (Track RF60: the smelt's own furnace, the others held another's)
+      // (Track RF62: a cook with no cooker of its own: others' near home, never one seen holding another's things, near walks)
+      if (this.req.cook && !o.only) {
+        o.skipForeign = true;
+        o.nearWalk = true;
+      }
       // a smelt that outlasts the day, or one by night, waits in a shell next to the furnace
       const at = this.inFurnace ?? (this.furnace?.ok ? this.furnace.pos : undefined);
       if (d.makeShell && at && !this.req.leave) {
@@ -425,7 +513,7 @@ export class SmeltJob {
     const out = run?.dropped() ?? [];
     const split: SplitOutcome | undefined = run ? { label: smelters.length ? cookersWords(smelters.map((c) => c.block)) : this.splitLabel, cookers: smelters.length || run.cookers.length, seconds: Math.round(run.ms / 1000), ...(this.splitPick ? { pickUp: this.splitPick } : {}), ...(out.length ? { out } : {}) } : undefined;
     const one = !run && this.splitPick ? { pickUp: this.splitPick } : {};
-    return { ok: this.reason === 'done' || this.reason === 'left', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}), ...(split ? { split } : {}), ...one, ...this.goneOf(), ...(this.req.fetch && this.fetchedHave !== undefined ? { fetch: { ...this.req.fetch, got: this.fetchedHave } } : {}), ...(this.noFuel && this.reason === 'no_fuel' ? { noFuel: this.noFuel } : {}) };
+    return { ok: this.reason === 'done' || this.reason === 'left', reason: this.reason, ...(this.furnace ? { furnace: this.furnace } : {}), crafted: this.crafted, ...(this.cook ? { cook: this.cook } : {}), ...(this.req.at && this.req.limit === 0 ? { take: true as const } : {}), ...(split ? { split } : {}), ...one, ...this.goneOf(), ...(this.req.fetch && this.fetchedHave !== undefined ? { fetch: { ...this.req.fetch, got: this.fetchedHave } } : {}), ...(this.noFuel && this.reason === 'no_fuel' ? { noFuel: this.noFuel } : {}), ...(this.ownWhy ? { ownWhy: this.ownWhy } : {}) };
   }
 
   /** Track RF37: a smelt that put nothing in: the inputs it started with that are not carried any more. */

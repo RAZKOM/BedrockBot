@@ -28,6 +28,11 @@ export interface FurnaceDeps {
   home(): Vec3 | undefined;
   /** The furnaces where the cooker looks (Cooker.furnaces(16)). */
   furnaces(): Vec3[];
+  /**
+   * Track RF62 (Realm check 58): home farther than this (blocks) is not walked to for a furnace (tasks/pve.ts JOB_HOME_MAX:
+   * a far home is walked to only by the owner's `!home go`). Default: no bound.
+   */
+  walkMax?: number;
   log?: Logger;
 }
 
@@ -77,6 +82,7 @@ export async function placeFurnace(d: FurnaceDeps, cancelled: () => boolean): Pr
   if (h) {
     const me = d.loop.state.pos;
     const far = Math.hypot(h.x - me.x, h.y - me.y, h.z - me.z);
+    if (d.walkMax !== undefined && Math.hypot(h.x - me.x, h.z - me.z) > d.walkMax) return { ok: false, reason: 'walk_failed', detail: `home is ${Math.round(Math.hypot(h.x - me.x, h.z - me.z))} blocks off, too far to walk (more than ${d.walkMax}; !home go walks there)` };
     if (far > FURNACE_HOME_REACH + 0.5) {
       // a refused walk says why (the navigator's "why" searches: a rule, the search's budget or the world)
       const w = await d.skills.goto({ type: 'near', p: h, r: FURNACE_HOME_REACH }, { timeoutTicks: Math.max(600, Math.ceil(far * 20)), explain: true });

@@ -94,6 +94,8 @@ export interface FishSpot {
   water: Vec3;
   /** The cast's look from the stand's centre (Track RF27): the hook flown with it floats in `water`; none: the look at `water`'s top. */
   aim?: CastAim;
+  /** Track RF62: the walk to the stand found by a bounded plan with no digging (blocks), when it was probed. */
+  walk?: number;
 }
 
 const isWater = (c: ReturnType<FishCells>): boolean => c?.liquid === 'water';
@@ -339,6 +341,16 @@ const STAND_NEAR_WATER = 9;
  * the area), then the cells near it are tried as places to stand, nearest first; the cells read are kept for the search.
  */
 export function findFishSpot(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean): FishSpot | undefined {
+  return findFishSpots(cells0, around, r, dy, skip, 1)[0];
+}
+
+/**
+ * Track RF62: up to `max` places to fish near `around` (findFishSpot's rules), nearest first, one search: the caller ranks
+ * them by the walk to each (chat/commands-fish.ts: a stand on a planter inside the owner's trapdoors was the nearest and no
+ * walk reached it).
+ */
+export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean, max = 1): FishSpot[] {
+  const found: FishSpot[] = [];
   const memo = new Map<string, ReturnType<FishCells>>();
   const cells: FishCells = (x, y, z) => {
     const k = `${x},${y},${z}`;
@@ -372,7 +384,7 @@ export function findFishSpot(cells0: FishCells, around: Vec3, r: number, dy = 8,
       }
     }
   }
-  if (deep.length === 0) return undefined;
+  if (deep.length === 0) return found;
   // (how far each column is from deep water, in blocks across: two passes)
   for (let i = 0; i < W; i++)
     for (let j = 0; j < W; j++) {
@@ -408,9 +420,12 @@ export function findFishSpot(cells0: FishCells, around: Vec3, r: number, dy = 8,
     const surface = deep.filter((w) => w.y < s.p.y && w.y >= s.p.y - FISH_DROP_MAX && Math.hypot(w.x - s.p.x, w.z - s.p.z) <= CAST_REACH);
     if (surface.length === 0) continue;
     const plan = planCast(cells, s.p, surface, budget);
-    if (plan) return { stand: s.p, water: plan.water, aim: plan.aim };
+    if (plan) {
+      found.push({ stand: s.p, water: plan.water, aim: plan.aim });
+      if (found.length >= max) break;
+    }
   }
-  return undefined;
+  return found;
 }
 
 /** The rod to fish with: a carried rod with uses over `keep`, the most Lure then the most uses first (its slot), else undefined. */

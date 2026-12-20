@@ -225,7 +225,9 @@ when the job's items need the room: `re-packed 1 box: dropped 1280 junk, boxed 2
 
 The bot never stores junk: rotten flesh, string, spider eyes, poisonous potatoes, the bows, swords and armour mobs drop
 that are no better than its own, arrows beyond 64 and phantom membranes beyond 8 (what the chests hold counts). It
-throws them away at the end of an unload. What junk is: [inventory.md](inventory.md) "Junk".
+throws them away at the end of an unload, never under a roof of a build: with a built block over it (8 up) it first
+walks to the nearest open cell by walk (no roof over it nor 2 blocks round it, 32 steps at most) and throws from
+there; with none it keeps the junk and says why. What junk is: [inventory.md](inventory.md) "Junk".
 
 Chests filled by hand, or before this rule, may hold junk. `!unload junk` throws away the junk the bot carries, then
 visits each chest whose contents name junk, takes it out and throws it away. Shulker boxes in the chests are not
@@ -565,6 +567,7 @@ plain pickaxe whenever one does the job, so blocks still drop as they always did
 | `left 5 dirt (no room)` | no container has room: add a chest |
 | `unload: emptying a box: the box was not picked up again (left at x y z)` | the bot goes back for it: `unload: the box left at x y z: picked up on the second try` |
 | `junk: kept 40 rotten_flesh: no way to drop it` | the bot cannot drop items now; it tries again on the next unload |
+| `unload: ...; junk: indoors: no open sky within 32 steps to throw from` | home is deep inside a build: the junk stays carried until an unload from open ground |
 | `could not open 1 2 3 (open: timeout)` in a scan | the container did not open; the next scan tries again |
 | a chest you can reach is listed by `!chests unreachable` | raise `homeChestWalk`, or open the way, then `!chests scan` |
 | `bring: I know no chest near home yet (!chests scan)` | `!chests scan` |

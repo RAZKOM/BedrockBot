@@ -47,6 +47,7 @@ import { planUnload } from '../../../src/skills/home/unloader.ts';
 import type { ItemStack } from '../../../src/world/types.ts';
 import { FLIGHT_PRIORITY, FlyProcess } from '../../../src/tasks/process/fly.ts';
 import { PRIORITY } from '../../../src/tasks/process/manager.ts';
+import { homeTooFarLine } from '../../../src/tasks/pve.ts';
 
 const FEET = -60;
 const item = (name: string, count = 1, damage?: number): ItemStack => ({ name, count, networkId: 1, metadata: 0, ...(damage !== undefined ? { damage } : {}) });
@@ -545,6 +546,8 @@ function comeRig(o: { tunnel?: boolean; mountain?: boolean; home?: { x: number; 
   const cmds = new Map<string, { name: string; run(ctx: unknown): void }>();
   const pve = {
     returnHome: (why: string) => (homes.push(why), Promise.resolve({ ok: true })),
+    // (Track RF62: a trip home past its bound not made, said as the controller says it)
+    homeTooFar: (_why: string, far: number, max: number, flight?: string) => void said.push(homeTooFarLine(far, max, flight)),
     // (`moves`, Track FR4: a walk to a block stands the body on it, ok; else the walk is interrupted at once)
     walk: (g: Goal) => (walks.push(g), o.moves && g.type === 'block' ? ((loop.state.pos = { x: g.p.x + 0.5, y: g.p.y, z: g.p.z + 0.5 }), Promise.resolve({ ok: true })) : Promise.resolve({ ok: false, reason: 'interrupted' })),
     come: (n: string) => (comes.push(n), Promise.resolve({ ok: true })),
@@ -687,11 +690,15 @@ describe('fly: rockets by need and no silent walk (Track F23)', () => {
     expect(r.said).toEqual([expect.stringMatching(/^walking to Steve \(300 blocks\), not flying: the elytra has 40 uses left \(30 kept for the landing\) and the trip of 300 blocks needs about \d+$/)]);
   });
 
-  it('the trip home with no elytra: walked home and said why', async () => {
-    const r = comeRig({ home: { x: 0, y: FEET, z: 300 }, slots: [item('firework_rocket', 64)] });
+  it('the trip home with no elytra: walked home and said why (Track RF62: within JOB_HOME_MAX); past it: not walked, said once', async () => {
+    const r = comeRig({ home: { x: 0, y: FEET, z: 200 }, slots: [item('firework_rocket', 64)] });
     expect(await r.pve.returnHome('dawn')).toMatchObject({ ok: true });
     expect(r.homes).toEqual(['dawn']);
-    expect(r.said).toEqual(['walking to home (300 blocks), not flying: no elytra (I need one in the inventory or on my back)']);
+    expect(r.said).toEqual(['walking to home (200 blocks), not flying: no elytra (I need one in the inventory or on my back)']);
+    const far = comeRig({ home: { x: 0, y: FEET, z: 300 }, slots: [item('firework_rocket', 64)] });
+    expect(await far.pve.returnHome('dawn')).toMatchObject({ ok: false });
+    expect(far.homes).toEqual([]);
+    expect(far.said).toEqual([expect.stringMatching(/^home is 300 blocks off, too far to walk \(more than 256\); no flight \(.*elytra.*\): staying here; !home go walks there$/)]);
   });
 });
 
@@ -1007,25 +1014,23 @@ describe('fly: part of a trip the elytra does not cover, the burn of the rockets
     expect(Math.abs(Number(m[1]) - (fly!.target.z - 0.5))).toBeLessThanOrEqual(1);
   });
 
-  it('!goto (the trip home) the same: flown in part, not walked whole; the elytra covering the whole trip flies it whole as before', async () => {
+  it('the trip home the bot makes by itself: a part flight that leaves more than JOB_HOME_MAX to walk is no trip (Track RF62: it stays and says so); the elytra covering the whole trip flies it whole as before', async () => {
     const r = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 150)] });
-    void r.pve.returnHome('dawn');
-    const fly = await flyOf(r);
-    expect(fly).toBeDefined();
+    const res = await r.pve.returnHome('dawn');
+    expect(res.ok).toBe(false);
     expect(r.homes).toEqual([]); // not walked
-    expect(fly!.target.z).toBeGreaterThan(800);
-    expect(fly!.target.z).toBeLessThan(1715);
-    expect(r.said.filter((l) => l.includes('not flying'))).toEqual([]);
+    expect(r.added.some((p) => p instanceof FlyProcess)).toBe(false);
+    expect(r.said).toEqual([expect.stringMatching(/^home is 3000 blocks off, too far to walk \(more than 256\); no flight \(the elytra covers about \d+ blocks of the way, and the rest is \d+ blocks of walk\): staying here; !home go walks there$/)]);
     const whole = comeRig({ home: { x: 0, y: FEET, z: 3000 } });
     void whole.pve.returnHome('dawn');
     expect((await flyOf(whole))!.target).toMatchObject({ x: 0.5, z: 3000.5, label: 'home' });
   });
 
-  it('no part worth a flight (30 uses over the limit): refused and walked as before; a part that leaves more than walkMax to walk after a respawn: not flown', async () => {
+  it('no part worth a flight (30 uses over the limit): refused and, past JOB_HOME_MAX, not walked (Track RF62); a part that leaves more than walkMax to walk after a respawn: not flown', async () => {
     const r = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 60)] });
     await r.pve.returnHome('dawn');
-    expect(r.homes).toEqual(['dawn']);
-    expect(r.said).toEqual([expect.stringMatching(/^walking to home \(3000 blocks\), not flying: the elytra has 60 uses left \(30 kept for the landing\) and the trip of 3000 blocks needs about \d+$/)]);
+    expect(r.homes).toEqual([]);
+    expect(r.said).toEqual([expect.stringMatching(/^home is 3000 blocks off, too far to walk \(more than 256\); no flight \(.+\): staying here; !home go walks there$/)]);
     const far = comeRig({ home: { x: 0, y: FEET, z: 3000 }, slots: [item('firework_rocket', 64), item('elytra', 1, 432 - 150)] });
     const res = await far.pve.returnHome('respawn', { walkMax: 1000 });
     expect(res.ok).toBe(false);

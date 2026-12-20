@@ -120,6 +120,35 @@ export function rawFoodCounts(slots: readonly (ItemStack | null | undefined)[]):
   return out;
 }
 
+/** Track RF62: the most pieces of coal (or charcoal) the home unload keeps for a cook to come (cookFuelKeep). */
+export const COOK_FUEL_KEEP_MAX = 4;
+
+/**
+ * Track RF62 (Realm check 58): the fuel the home unload keeps carried for the raw food carried (the food chore cooks it at
+ * home later; on the Realm the idle unload stored the coal 10 s after a fishing and the later cook had none): coal, then
+ * charcoal, one piece for every 8 items, at most COOK_FUEL_KEEP_MAX pieces. Empty with no raw food or no coal carried.
+ */
+export function cookFuelKeep(slots: readonly (ItemStack | null | undefined)[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const raw = [...rawFoodCounts(slots).values()].reduce((a, b) => a + b, 0);
+  if (raw <= 0) return out;
+  let need = Math.min(COOK_FUEL_KEEP_MAX, Math.ceil(raw / 8));
+  for (const f of ['coal', 'charcoal']) {
+    if (need <= 0) break;
+    let have = 0;
+    for (let i = 0; i < Math.min(slots.length, 36); i++) {
+      const it = slots[i];
+      if (it && it.count > 0 && short(it.name) === f) have += it.count;
+    }
+    const k = Math.min(need, have);
+    if (k > 0) {
+      out.set(f, k);
+      need -= k;
+    }
+  }
+  return out;
+}
+
 // ---- babies ----------------------------------------------------------------------------------------
 
 interface MetaLike {

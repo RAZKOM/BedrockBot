@@ -35,6 +35,7 @@ import { blocksSeen } from '../world/seen.ts';
 import { HomeLogistics, junkCleanLine, reachableAgain, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
+import { cookFuelKeep } from '../skills/food/finder.ts'; // Track RF62: the cook's fuel kept from the unload
 import { toolKind } from '../skills/items/wear.ts';
 import { probePath, type HomeAreaLook } from '../skills/home/reach.ts';
 import { doorWords, startDoorBar } from '../skills/nav/reach.ts';
@@ -61,7 +62,7 @@ import { elytraAtHand, flightKitMemoryOf, readKit } from '../skills/fly/kit.ts';
 import { unsafeBoxCell } from '../skills/fly/kitops.ts';
 import { compactRunner, sortLine, unloadStartLine } from '../skills/home/unloader.ts';
 import { roomAskLine, roomSlotsOf } from '../skills/inventory/room.ts';
-import { HOME_STATION, HOME_WALK_DY, leftInventory, lessReturned, returnedSince, THROW_NEAR_R, throwAway, throwSpots, withReturned, type ThrownItems } from '../skills/inventory/thrown.ts';
+import { HOME_STATION, HOME_WALK_DY, leftInventory, lessReturned, OUTDOOR_STEPS, outdoorSpot, returnedSince, THROW_NEAR_R, throwAway, throwSpots, underBuiltRoof, withReturned, type ThrownItems } from '../skills/inventory/thrown.ts';
 import { DEFAULT_JUNK } from '../skills/survival/keeper.ts';
 import { bowJoins, junkLine } from '../skills/inventory/junk.ts'; // Track RF9 (F5): the throw's log line counts what left
 import { craftControlOf } from './commands-craft.ts'; // Track RF11: plain bows joined in the grid before a throw
@@ -346,6 +347,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     const orders = all.filter((o) => !k.thrown?.cameBack(o.name, undefined, { away: true }));
     if (orders.length === 0) return { dropped: [], ...j, reason: 'it came back after the last throw here' };
     const stayed = all.filter((o) => !orders.includes(o));
+    // Track RF62 (Realm check 58): never a throw inside a building (the home point in the owner's house: a spider eye on its
+    // floor): under a built roof the bot walks out to the open first, else keeps the junk for a throw from elsewhere
+    const feet0 = mob.position();
+    if (feet0 && underBuiltRoof((q) => world.blockAt(q), feet0)) {
+      const spot = outdoorSpot((q) => world.blockAt(q), feet0);
+      if (!spot) return { dropped: [], ...j, reason: `indoors: no open sky within ${OUTDOOR_STEPS} steps to throw from` };
+      const g = await mob.skills.goto({ type: 'block', p: spot }, { timeoutTicks: 400, allowBreak: false, allowPlace: false, digWay: false });
+      if (!g.ok) return { dropped: [], ...j, reason: `indoors: the walk out to ${spot.x} ${spot.y} ${spot.z} to throw from failed (${g.reason ?? 'failed'})` };
+      log.info(`home: out of the building to ${spot.x} ${spot.y} ${spot.z} to throw the junk`);
+    }
     k.avoidance.throws ??= () => throwSpots(k.thrown, world.entities); // every walk keeps off the bot's own throws while they lie
     const dropped: { name: string; count: number }[] = [];
     let why: string | undefined;
@@ -480,6 +491,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
     claimed: () => claimedItems(d.task), // Track RF37: a running user job's input (a `!smelt`'s) is never stored
     gotKept, // Track RF60, RF61: nor the count a `!get` just brought
+    cookFuelKept: () => cookFuelKeep(world.inventory.slots), // Track RF62: a few coal for the raw food carried
     bite, // Track RF49
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,

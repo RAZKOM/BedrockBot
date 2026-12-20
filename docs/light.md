@@ -38,7 +38,10 @@ light: partly done: design castle: placed 23 torches in 240 s; 120 spawn spots s
 light: failed: design castle: no torch placed in 219 s; 8353 columns of the area not seen (not loaded): walk near them and run it again
 ```
 
-The end line goes to whoever typed the command, at the chat's quiet level, once. An `instant` job's end line names the
+The end line goes to whoever typed the command, at the chat's quiet level, once; its game-chat short form leaves out
+the area's label and keeps the rest (`light: done: placed 7 torches in 48 s, no dark spawn spot left`). `!light yes`
+says the count and an estimate of about 6 s a torch (`light: placing the torches of 12 round me (340 64 -58): 7 torches,
+about 42 s`). An `instant` job's end line names the
 area the same way (`light: done: 19909 118 -403 to 19990 167 -327: 12 torches in 1.7 s; !undo takes them away`).
 
 Planning takes about 0.2 s for a radius of 16 and under a second for 64 (a yard of 129 x 25 x 129 with walls: 109

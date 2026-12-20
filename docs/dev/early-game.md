@@ -357,8 +357,10 @@ Worn items count as carried, for the targets and for a step's gain: the armour p
 shield goes to the offhand right after its craft (read as nothing gained, the shield's craft once stopped the job).
 
 `cookFurnace` (on, the food group): `!cook`, and the food hunt when the bot is within 64 of home or has no home, set a
-furnace down when raw food waits and none stands near; one carried, or crafted from 8 cobblestone (the hunt keeps the
-16 the night shell needs; `!cook` uses any). Off: the raw food is kept.
+cooker down when raw food waits and none of the bot's own stands near; one carried, from the home chests, or crafted
+from 8 cobblestone (the hunt keeps the 16 the night shell needs; `!cook` uses any). Near home it goes down by the
+smelter's spot rules and is picked up after the cook (Track RF62, docs/dev/food.md "The cook near home runs as a
+smelt"). Off: a free cooker near home only, else the raw food is kept.
 
 A goto that times out with no segment blacklists the closest ore; the miner also skips the ores touching a timed-out
 one (the same block, Chebyshev distance 1) for the rest of the run

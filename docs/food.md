@@ -16,7 +16,7 @@ The commands need walking on and are owner only; without walking they answer `<c
 | `!food [n] pen` | the same, and animals inside pens may be taken too, never below 2 adults of a kind per pen |
 | `!food status` | the food carried, whether the food chore runs and why not, the herds near, the food stock, breeding |
 | `!food herds` | the herds the bot remembers within 200 blocks |
-| `!cook` | cook the raw food carried in a furnace or smoker within 16 blocks of home |
+| `!cook` | cook the raw food carried in a cooker of its own near home: a smoker or furnace of its own standing there, else one carried, from the home chests or crafted, set down outside every build and picked up after; coal out of the home chests when it carries too little. Over 256 blocks from home: in a furnace or smoker within 32 blocks of the bot |
 | `!fish [n]` | fish at open water within 32 blocks until n catches (1 to 256, default 10), then cook the raw cod and salmon at a furnace near. Example: `!fish 10` |
 | `!fish <m>m` | the same for m minutes (1 to 120): `!fish 5m`, `!fish 5 min` |
 | `!fish status` / `!fish stop` | the catches so far and the rod; stop it (`!stop` does too) |
@@ -43,9 +43,12 @@ kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a
   4 items (none_left); foodStock 40, ...; 1 herd(s) remembered within 200; autoBreed off, chorePen none`.
 - `!food herds`: `food: 2 herd(s) remembered: 120 -60 4 (118 blocks, 3 min ago): cow 4 | ...` (wild counts, then
   `pen cow 3`).
-- `!cook`: `cooking 4 beef`, then `cooked 4 cooked_beef in the furnace at 7 -60 3 (41 s, fuel 1 coal); food carried 32
-  points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. With a smoker near home it cooks
-  there, though a furnace stands nearer.
+- `!cook`: `cooking 8 beef in a furnace of mine set down near home and picked up after, about 80 s`, then `cooked 8
+  cooked_beef in the furnace at 7 -60 9 (80 s, fuel 1 coal); furnace placed at 7 -60 9 and picked up again; food
+  carried 64 points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. A smoker it carries or
+  finds in the home chests goes down for food before a furnace; more than 8 items are split over up to `smeltCookers`
+  cookers of its own (smokers first, as `!smelt` splits). A cooker of its own already standing near home is used and
+  left standing.
 - `!breed cow 1`: `breeding 1 cow pair`, then `breed: fed 1/1 cow pair, 1 baby so far, 2 wheat used`. A calf comes
   about 3 s after the second feed.
 - `!breed cow 2` with three grown cows and a calf in the pen: `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used;
@@ -70,8 +73,7 @@ kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a
   after as a hunt does: `food: 0 food points carried and nothing to hunt within 48 blocks; fishing instead at the water
   6 blocks off, 4 fish or 5 min at most`. It never fetches a rod for this and never fishes at night. With no furnace
   within 32 blocks it says `food: 4 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` and
-  cooks them the next time it is within 32 blocks of home with fuel carried (a furnace is set down by home first when
-  none stands there, as after a hunt).
+  cooks them the next time it is within 32 blocks of home, by the cook's rules below.
 - **Food during a long job** (`foodStock`, 40 points): once a job has run a minute and the food carried (loose and in
   carried shulker boxes) drops under the stock, the job waits while the bot takes food from the home chests (up to
   twice the stock), cooks raw food at a furnace near it, or hunts by day near home and cooks at home. Then the job goes
@@ -83,9 +85,16 @@ kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a
   home takes food while fewer than `foodStock` points are carried. Under `foodMin` points carried the build's next step
   is a trip home for food alone; with no food at home it says so once and goes on. Starving (the food bar at 0) at
   health 6 or less with no food to be had, the build stops and says why instead of working on to death.
-- **Cooking after a hunt**: only at a furnace or smoker within 32 blocks of where the hunt ended; far from home it
-  keeps the raw meat (`!cook` at home cooks it). With no furnace near home and `cookFurnace` on, it crafts one from 8
-  cobblestone and sets it down by home.
+- **Cooking after a hunt or a fishing**: near home (within 64 blocks) it cooks as `!cook` does: in a cooker of its own,
+  set down by the smelter's rules (2 blocks from anything of yours, never beside or under a build, outside every build
+  of its own, a way out kept) and picked up after, the coal out of the home chests. With no fuel carried or loose at
+  home it sets nothing down and says the fuel it lacks. With no spot for one of its own, or `cookFurnace` off, it uses
+  a free furnace or smoker near home and says why. Far from home it cooks only at a furnace or smoker within 32 blocks
+  of where it is, else keeps the raw meat (`!cook` at home cooks it). It never walks round the cookers of a kitchen:
+  one that holds anything it did not put there is passed over from then on, after 2 such it leaves the rest alone, and
+  its walks to a cooker are short ones with no digging.
+- **The cook's fuel is kept**: while raw food is carried, the idle unload at home leaves a little coal or charcoal
+  carried for it (1 for every 8 items, 4 at most), as it keeps what a `!get` brought.
 - **Fuel**: coal and charcoal (8 items each), dried kelp blocks (20), coal blocks (80), planks and logs (1.5 each). It
   puts in one kind that covers the whole batch and adds more if it runs out.
 - **The breeding chore** (`autoBreed`, off): with a pen set, by day every 10 minutes while a kind in the pen has fewer
@@ -214,7 +223,7 @@ walks to the nearest remembered herd within 200 blocks, up to 4 times a job.
 
 ```
 !fish 10
-fishing 8 catches at the water here (12 -61 3)
+fishing 8 catches from the stand at 12 -60 1 (5 blocks of walk), casting to 12 -61 7
 fish: done: 8 catches in 2.4 min (6 cod, 1 nautilus_shell, 1 bowl); of them 1 treasure, 1 junk; a catch every 18 s; the rod got 48 uses back by Mending
 ```
 
@@ -229,8 +238,12 @@ raw fish is carried any more its promise to cook them at home reads `none left r
   works the cast out over the blocks round it before it chooses: the stand is a dry cell on solid ground by water (the
   water's top at most 4 under the feet), and the cast is a look whose hook comes down in the water clear of every block
   on its way (a bank's edge, a ridge, a block beside the feet) and floats where the water is 2 deep and goes on round
-  it. A pond too small for that, or a bank from which every cast would land on the bank, is not chosen; the nearest
-  stand that works is.
+  it. A pond too small for that, or a bank from which every cast would land on the bank, is not chosen.
+- **Which stand**: of up to 8 stands that work, the nearest by walk: each is probed by a short walk plan with no
+  digging, nearest first, until none left can be nearer. A stand no such walk reaches (a cell walled in by fences or
+  trapdoors, a planter, a ledge) is passed over and left for the session (the log names it). When the walk to the
+  chosen stand fails anyway, the next stand is tried, up to 3 a job. The end line's time counts the walks and the
+  looks with the casts.
 - **The bite**: the server sends the hook entity's `fish_hook_hook` event when a fish takes the hook (its
   `fish_hook_bubble`, `fish_hook_tease` and `fish_hook_position` events come before it as the fish swims up). The bot
   reels in on that event, not on the hook's motion or a sound. A cast with no bite in 60 s is reeled in and cast again.
@@ -244,7 +257,7 @@ raw fish is carried any more its promise to cook them at home reads `none left r
 - **The rod**: the best usable one: Lure first, then Mending, then the least worn; never one worn down to
   `toolWearLimit`. With none carried it takes one from the chests at home when home is in reach. Each catch costs the
   rod one use, and with Mending its own orbs give it uses back: the end line counts them.
-- **Cooking**: raw cod and salmon are cooked after the fishing at a furnace or smoker within 32 blocks, as after a hunt.
+- **Cooking**: raw cod and salmon are cooked after the fishing as after a hunt (near home in a cooker of its own).
   With none there (or no fuel carried) the end line says so: `...; 3 raw fish kept (no furnace or smoker within 32
   blocks); I cook them at home`; the food chore cooks them the next time the bot is at home with fuel. It never
   crafts a furnace out in the wild for this.
@@ -275,7 +288,8 @@ shear: 2 sheep sheared (1 white, 1 red), 5 wool picked up (3 white, 2 red) in 12
 - **The pen**: it goes in and out by the pen gate rule ("The pen gate" above) and closes the gate again after each
   pickup. A sheep that slips out anyway is said and not chased.
 - **The shears**: the best pair carried, else one from its boxes or the chests at home, else it crafts a pair from 2
-  iron ingots it carries. Unbreaking or Mending first, then the least worn; never a pair worn down to `toolWearLimit`.
+  iron ingots it carries. With none to be had it refuses before it starts; shears in the home chests out of reach are
+  said (`!get shears` there). Unbreaking or Mending first, then the least worn; never a pair worn down to `toolWearLimit`.
   A shearing costs the shears one use (238 in all).
 - **How long**: on a test server about 4 s a sheep in a pen of 7 x 7 (the craft and the walk in counted in the first),
   9 to 11 s for a single sheep from 6 blocks off.
@@ -295,6 +309,8 @@ eggs: 5 eggs (4 egg, 1 brown egg) picked up in 9 s, 1.8 s an egg; 19 carried
 - Eggs are kept: they are never thrown as junk (cake and pumpkin pie need them). They stack to 16, so a full stack
   takes a new slot; with no room for an egg the rest are left lying and the end line says how many.
 - Eggs the bot threw itself are not picked up again.
+- After `!eggs` or `!breed` it walks home only when the job started within 64 blocks of home; no walk home the bot
+  makes by itself is longer than 256 blocks (it stays and says once that home is too far: `!home go` walks there).
 - **By itself** (`autoEggs`, off by default): by day, idle within 24 blocks of home, with eggs lying in that area and
   room for them, it picks them up, then waits at least 30 s (10 min after a run that picked up none).
 - **How long**: about 2 s an egg on a test server (5 eggs, 4 in a pen of 5 x 5 and 1 loose, in 9 to 11 s).
@@ -310,7 +326,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `foodFish` | on | with nothing to hunt near, the chore fishes instead when it carries a rod and open water is within 24 blocks |
 | `foodLeave` | 0 | wild adults of each kind left alive within 48 blocks (0 to 16); raise it near a farm whose fences the bot does not see as a pen |
 | `foodStock` | 40 | food points a job of a minute or more keeps carried (0 to 400; 0 = a job never stops for food) |
-| `cookFurnace` | on | with raw food and no furnace near, craft one from 8 cobblestone and set it down by home |
+| `cookFurnace` | on | with raw food and no cooker of its own near home, set one down (carried, from the home chests or crafted from 8 cobblestone) outside every build and pick it up after the cook; off: a free cooker near home only |
 | `autoEggs` | off | by day, idle at home: pick up the eggs on the ground within 24 of home (a chicken pen: in through the gate, closed behind) |
 | `autoBreed` | off | breed the pen's animals by itself |
 | `chorePen` | none | the pen (a block inside it) the breeding chore keeps and the hunt may take down to 2 of a kind; `!breed pen here` sets it |
@@ -326,12 +342,15 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `cook: no raw food` | nothing to cook |
 | `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea; the hook floats where the water is 2 deep for 0.7 blocks round it, so a pond needs 3 x 3 of water 2 deep when its water is level with the bank (the top a block under the feet); a pond whose water lies lower needs 4 x 4 (its top 2 or 3 under the feet) or 5 x 5 (4 under) for the cast to clear its edge, and the water's top may be at most 4 under the feet |
 | `...; N stands whose casts did not reach the water left for an hour` | every stand of that water near was tried in the last hour: try another pond, or a bank not beside those |
+| `fish: no stand by the water within 32 blocks that I can walk to without digging (3 stands tried: ...)` | every stand near is walled in or out of a short walk: open a way, or take it to other water |
 | `fish: no fishing rod (carried or in the chests at home)` | give it a rod (3 sticks and 2 string) |
 | `fish: my fishing rod is worn down to toolWearLimit (N uses kept)` | mend or repair the rod, or give it another |
 | `fish: the casts from x y z, x y z and x y z do not reach the water: 2 catches in 3 min ...` | 3 casts in a row had no bite from each of 3 stands (the hook on land, or no fish in 60 s); those stands are left for an hour. The log's `fish: not in the water from ... (aimed ...; it came down at ..., was at ... (block) at the look)` lines say where the hook went |
 | `fish: ...; 3 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` | nothing to do: the food chore cooks them at home (with fuel carried); or `!cook` at a furnace |
 | `usage: !fish [n 1..256 \| <minutes 1..120>m] \| stop \| status` | the count or the minutes |
-| `cook: no furnace or smoker within 16 blocks of home` | place a furnace or smoker near home, or turn `cookFurnace` on and give it 8 cobblestone |
+| `cook: no furnace or smoker within 16 blocks of home` | no cooker of its own to be had (none carried, at home or craftable) and none free near home: give it a furnace, a smoker or 8 cobblestone, or place one |
+| `cook: no fuel for 8 beef: 1 coal or charcoal (or 6 planks or logs) wanted; none carried and none loose in the chests at home` | nothing was set down: give it fuel or put some in a home chest |
+| `cooked 8 cooked_beef in the furnace at x y z (80 s, fuel 1 coal) (no free spot for one of mine by home (...))` | no cell for a cooker of its own 2 from your things and outside every build: it used a free one of yours; leave a little open ground by home |
 | `cook: no furnace or smoker within 32 blocks; the raw food is kept (!cook cooks it at home)` | after a hunt far from home: `!cook` at home |
 | `cook: no fuel (coal, charcoal, planks, logs, dried kelp blocks)` | give it fuel; it says what it cooked first, if anything |
 | `cook: the furnaces there hold things that are not mine` | every furnace or smoker near holds an input, fuel or output it did not put there; it never takes or burns what is yours: empty one, or place one for it |
@@ -340,7 +359,8 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `breed: no wheat for the cows (2 per pair): hand me 4, or !bring wheat 4 from the chests at home` | give it the kind's food; nothing was started |
 | `breed: no two cows ready within 16 blocks of me or in the pen at X Y Z (babies, and parents fed in the last 5 minutes, do not count): call me to them and try again` | wait 5 minutes or bring it nearer; a pair must be on the same side of every fence. It looks round itself first, then in the pen set with `!breed pen here` when that pen is within 48 blocks; nothing was started, so no failed job is noted |
 | `shear: no sheep sheared; no sheep to shear within 16 blocks or in the pen at home (1 lamb, 3 sheared)` | every sheep near is a lamb or already sheared: wait for the wool to grow back (they eat grass), or call it to other sheep |
-| `shear: no sheep sheared; no shears (carried, in my boxes or at home) and no 2 iron ingots to make some` | give it shears or 2 iron ingots |
+| `shear: no shears (carried, in my boxes or at home) and no 2 iron ingots to make some` | give it shears or 2 iron ingots; nothing was started |
+| `shear: no shears carried or in my boxes (2 in the chests at home, out of reach from here: !get shears there) and no 2 iron ingots to make some` | the home chests hold shears but the bot is away: `!get shears` near home, or bring it a pair |
 | `shear: no sheep sheared; the sheep near were not sheared (the server refused)` | the server refused the click (a lamb that looked grown, a sheep just sheared); those sheep are left for 30 s |
 | `shear: ...; stopped for a zombie 7 blocks away` | a hostile came near and the fight took over; `!shear` again when it is over |
 | `shear: ...; the shears wore down to toolWearLimit` | the pair reached `toolWearLimit` during the run: mend or repair it, or give it another |

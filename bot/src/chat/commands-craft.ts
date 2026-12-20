@@ -13,14 +13,14 @@
 // chests), the flight kit, and the `craftReserve` setting's counts.
 import { parseReserve, type RuntimeSettings } from '../config/settings.ts';
 import type { Logger } from '../log.ts';
-import { compactAll, compactLine, installCompactPlanner, COMPACT_KINDS, type CompactDone } from '../skills/craft/compact.ts';
+import { COMPACT, compactAll, compactLine, installCompactPlanner, COMPACT_KINDS, type CompactDone } from '../skills/craft/compact.ts';
 import { carried, chainText, planChain, type ChainOptions, type ChainPlan, type ChainStep } from '../skills/craft/chain.ts';
 import { itemAlias, nextAction } from '../skills/items/obtain.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import { Crafter, craftLine, type CraftResult } from '../skills/craft/crafter.ts';
 import { BLADE_ITEMS } from '../tasks/process/blade.ts';
-import { buildNeedOf } from '../tasks/process/build.ts';
+import { buildKindsOf, buildNeedOf } from '../tasks/process/build.ts';
 import { RecipeIndex, usedText } from '../skills/craft/recipes.ts';
 import { isFlightKitItem } from '../skills/fly/kit.ts';
 import { setCompactPlanner, setCompactRunner } from '../skills/home/unloader.ts';
@@ -31,6 +31,10 @@ import { keepOnDropItems } from './commands-survival.ts';
 import { plural } from './style.ts';
 import { INGREDIENT_ONLY_FOR, keepFor } from '../skills/home/ender.ts'; // Track EC1
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { homeControlOf } from './commands-home.ts'; // Track RF62: the missing materials out of the home chests
+import { isShulkerBox } from '../skills/container/chest.ts';
+import { chestMachine } from '../skills/container/machine.ts';
+import { supplyOf } from '../skills/supply/supply.ts';
 
 export const CRAFT_COMMANDS = ['craft', 'compact'] as const;
 
@@ -41,7 +45,31 @@ export interface CraftExtra {
 }
 
 /** `chain` are the crafts made first (planks, sticks, the table: skills/craft/chain.ts). */
-export type CraftJob = { kind: 'craft'; item: string; n: number; chain?: ChainStep[] } | { kind: 'compact'; only?: string };
+/** `fetch` (Track RF62): the raw materials taken out of the home chests first (at home), the chain planned again after. */
+export type CraftJob = { kind: 'craft'; item: string; n: number; chain?: ChainStep[]; fetch?: { item: string; n: number }[] } | { kind: 'compact'; only?: string };
+
+/** Track RF62: a craft's take out of the home chests (`CraftJob.fetch`) and its chain planned again after it. */
+export interface CraftHome {
+  fetch(items: readonly { item: string; n: number }[], cancelled: () => boolean): Promise<void>;
+  replan(): ChainPlan;
+}
+
+/** Track RF62: storage blocks and nuggets an item unpacks from (CraftRaw). */
+const UNPACK_BLOCKS = new Set([...Object.values(COMPACT), 'hay_block', 'bone_block', 'slime_block', 'dried_kelp_block']);
+
+/**
+ * Track RF62 (Realm check 58): the raw materials a `!craft` plans to get (ChainOptions.raw): not a storage block or a
+ * nugget another item unpacks from, unless `target` is that item itself. `!craft bucket 1` with no iron said `no oak_log
+ * for bucket (1 oak_log, 1 iron_block missing; it would craft ... 9 iron_ingot first ...)` for a 3-ingot bucket; the
+ * ingots are named now (`3 iron_ingot`).
+ */
+export function craftRaw(target: string): (item: string) => boolean {
+  const t = target.replace(/^minecraft:/, '');
+  return (item) => {
+    const n = item.replace(/^minecraft:/, '');
+    return COMPACT[t] === n || (!UNPACK_BLOCKS.has(n) && !n.endsWith('_nugget'));
+  };
+}
 
 /** What the process drives (the Crafter in production, fakes in the unit tests). */
 export interface CraftRunner {
@@ -103,12 +131,18 @@ export class CraftProcess extends BaseProcess {
   /** Compaction: the steps still to do. */
   private steps: { kind: string; block: string; blocks: number }[] | undefined;
   private readonly planSteps: () => { kind: string; block: string; blocks: number }[];
+  /** Track RF62: the take out of the home chests (CraftJob.fetch) and the plan after it. */
+  private readonly home: CraftHome | undefined;
+  private fetched = false;
+  /** Track RF62: the plan after the take still missing materials (the craft did not run). */
+  fetchShort: ChainPlan | undefined;
 
-  constructor(runner: CraftRunner, job: CraftJob, planSteps: () => { kind: string; block: string; blocks: number }[] = () => []) {
+  constructor(runner: CraftRunner, job: CraftJob, planSteps: () => { kind: string; block: string; blocks: number }[] = () => [], home?: CraftHome) {
     super();
     this.runner = runner;
     this.job = job;
     this.planSteps = planSteps;
+    this.home = home;
     this.name = job.kind;
     this.result = new Promise((r) => {
       this.resolve = r;
@@ -138,6 +172,18 @@ export class CraftProcess extends BaseProcess {
 
   private async work(cancelled: () => boolean): Promise<CraftResult[]> {
     if (this.job.kind === 'craft') {
+      // Track RF62: the missing materials out of the home chests first, the chain planned again with them carried
+      if (this.job.fetch?.length && this.home && !this.fetched) {
+        await this.home.fetch(this.job.fetch, cancelled);
+        if (cancelled()) return this.results;
+        this.fetched = true;
+        const c = this.home.replan();
+        if (c.missing.length > 0) {
+          this.fetchShort = c;
+          return this.results;
+        }
+        if (c.steps.length > 1) this.job.chain = c.steps.slice(0, -1);
+      }
       // the chain first, step by step (a resumed run goes on with the step it was in)
       const chain = this.job.chain ?? [];
       while (this.chainDone < chain.length) {
@@ -200,14 +246,19 @@ export class CraftProcess extends BaseProcess {
  * the refusal when an item cannot be crafted from what is carried, naming the raw material (not a tag:
  * `cobblestone`, not `stone_tool_materials`), what would be crafted first, and the `!get` that gets it all.
  */
-export function missingLine(item: string, c: ChainPlan, shortfall?: { name: string; need: number; have: number }, gettable = false): string {
-  const m = c.missing[0];
-  const get = gettable ? `; !get ${item} gets it all` : '';
+export function missingLine(item: string, c: ChainPlan, shortfall?: { name: string; need: number; have: number }, gettable = false, home?: ReadonlyMap<string, number>): string {
+  // Track RF62: the recipe's own inputs first (the ingots of a bucket before the log of its table)
+  const direct = c.uses?.get(item);
+  const missing = [...c.missing].sort((a, b) => Number(direct?.has(b.item) ?? false) - Number(direct?.has(a.item) ?? false));
+  const m = missing[0];
+  // (Track RF62: what the home chests hold of the missing, wherever the bot is)
+  const there = home ? missing.flatMap((x) => ((home.get(x.item) ?? 0) > 0 ? [`${home.get(x.item)} ${x.item}`] : [])) : [];
+  const get = `${there.length ? `; ${there.join(', ')} at home${gettable ? '' : ': !craft there takes them'}` : ''}${gettable ? `; !get ${item} gets it all` : ''}`;
   if (!m) {
     const s = shortfall;
     return `craft: no ${s?.name ?? 'ingredients'} for ${item}${s ? ` (need ${s.need}, have ${s.have})` : ''}`;
   }
-  if (c.steps.length > 1) return `craft: no ${m.item} for ${item} (${c.missing.map((x) => `${x.n} ${x.item}`).join(', ')} missing; it would craft ${chainText(c.steps.slice(0, -1))} first${get})`;
+  if (c.steps.length > 1) return `craft: no ${m.item} for ${item} (${missing.map((x) => `${x.n} ${x.item}`).join(', ')} missing; it would craft ${chainText(c.steps.slice(0, -1))} first${get})`;
   const s = shortfall;
   return `craft: no ${m.item} for ${item} (${s ? `need ${s.need}, have ${s.have}` : `${m.n} missing`}${get})`;
 }
@@ -300,7 +351,50 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
   /** the crafts that make `n` more of `item` from what is carried, and the raw materials missing. */
   const chainFor = (item: string, n: number): ChainPlan => {
     const slots = world.inventory.slots;
-    return planChain(recipes, [{ item, n: carried(slots, item) + n }], slots, { ...planOpts(), keep: keepFor(neverConsume, item) ?? neverConsume, tableNear: crafter.tablesAround().length > 0 }); // (Track EC1: an eye of ender for an ender chest only)
+    return planChain(recipes, [{ item, n: carried(slots, item) + n }], slots, { ...planOpts(), keep: keepFor(neverConsume, item) ?? neverConsume, tableNear: crafter.tablesAround().length > 0, raw: craftRaw(item) }); // (Track EC1: an eye of ender for an ender chest only; Track RF62: no storage block unpacked for a missing ingot)
+  };
+  // Track RF62 (Realm check 58): the loose stock of the home chests of `names` (undefined: no home records), and whether
+  // the bot is by them now (a `!craft` there takes its missing materials out of them first)
+  const homeLoose = (names: readonly string[]): { stock: ReadonlyMap<string, number>; here: boolean } | undefined => {
+    const hc = homeControlOf(d.task);
+    if (!hc || !d.task.home?.get()) return undefined;
+    const keeps = new Set(buildKindsOf(d.task).items);
+    const stock = new Map<string, number>();
+    for (const r of hc.logistics.records()) {
+      if (r.readAt <= 0 || r.unreachable || isShulkerBox(r.kind) || chestMachine(world, { x: r.x, y: r.y, z: r.z }) !== undefined) continue;
+      for (const [name, n] of Object.entries(r.contents)) if (n > 0 && names.includes(name) && !keeps.has(name)) stock.set(name, (stock.get(name) ?? 0) + n);
+    }
+    return { stock, here: hc.logistics.inReach().inReach };
+  };
+  const fetchHome = async (items: readonly { item: string; n: number }[], cancelled: () => boolean): Promise<void> => {
+    const sp = supplyOf(d.task);
+    if (!sp) return;
+    for (const x of items) {
+      if (cancelled()) return;
+      const before = sp.loose(x.item);
+      await sp.ensure(x.item, before + x.n, { cancelled, home: true, boxes: false, pick: { looseOnly: true } });
+      log?.info(`craft: ${sp.loose(x.item) - before} of ${x.n} ${x.item} out of the chests at home`);
+    }
+  };
+  /** The `!craft` end line (the chain's crafts, the take's shortfall). */
+  const craftEnd = (p: CraftProcess, item: string, reply: (line: string, o?: typeof END_LINE) => void, home?: ReadonlyMap<string, number>): void => {
+    void p.result.then((rs) => {
+      if (p.fetchShort) return reply(missingLine(item, p.fetchShort, undefined, false, home).replace(/^craft: /, 'craft: after the take from the chests at home: '), END_LINE);
+      const failed = p.chainFailed;
+      if (failed) return reply(`craft: made no ${item} (${failed.item} first: ${craftLine(failed)})`, END_LINE);
+      if (!rs || rs.length === 0) return reply('craft: stopped', END_LINE);
+      const total: CraftResult = { ...rs[0]!, crafted: rs.reduce((x, r) => x + r.crafted, 0), used: {}, batches: rs.reduce((x, r) => x + r.batches, 0), requests: rs.reduce((x, r) => x + r.requests, 0), ms: rs.reduce((x, r) => x + r.ms, 0) };
+      for (const r of rs) for (const [k, v] of Object.entries(r.used)) total.used[k] = (total.used[k] ?? 0) + v;
+      const last = rs[rs.length - 1]!;
+      total.reason = last.reason;
+      if (last.shortfall) total.shortfall = last.shortfall;
+      else delete total.shortfall;
+      if (last.table) total.table = last.table;
+      delete total.dropped;
+      for (const r of rs) for (const [k, v] of Object.entries(r.dropped ?? {})) (total.dropped ??= {})[k] = (total.dropped[k] ?? 0) + v;
+      const made = p.chainResults.filter((r) => r.crafted > 0);
+      reply(`${craftLine(total)}${made.length ? `; first crafted ${made.map((r) => `${r.crafted} ${r.item}`).join(', ')}` : ''}`, END_LINE);
+    });
   };
   // the unload plan's compaction step and its runner (reset when the task stops)
   installCompactPlanner(() => (settings.get('compactOnUnload') ? planOpts() : { keep: () => true }));
@@ -345,29 +439,25 @@ export function registerCraftCommands(d: CommandDeps, extra: CraftExtra = {}): C
       if (plan.crafts * plan.outputPer < a.n || noTable) {
         const c = chainFor(plan.item, a.n);
         if (c.missing.length === 0 && c.steps.length > 1) chain = c.steps.slice(0, -1);
-        else if (plan.crafts <= 0) return reply(missingLine(plan.item, c, plan.shortfall, nextAction(recipes, [{ item: plan.item, n: carried(world.inventory.slots, plan.item) + a.n }], world.inventory.slots, planOpts()).kind !== 'stuck'));
+        else if (plan.crafts <= 0) {
+          // Track RF62: at home with every missing material loose in the home chests: taken out first, then the craft
+          const h = homeLoose(c.missing.map((x) => x.item));
+          if (h?.here && c.missing.every((x) => (h.stock.get(x.item) ?? 0) >= x.n)) {
+            const fetch = c.missing.map((x) => ({ item: x.item, n: x.n }));
+            reply(`crafting ${a.n} ${plan.item}: first ${fetch.map((x) => `${x.n} ${x.item}`).join(', ')} out of the chests at home${c.steps.length > 1 ? `, then ${chainText(c.steps.slice(0, -1))}` : ''}${processes.paused ? ' (held: !resume)' : ''}`);
+            const p = processes.add(new CraftProcess(runner, { kind: 'craft', item: a.item, n: a.n, fetch }, undefined, { fetch: fetchHome, replan: () => chainFor(plan.item, a.n) }));
+            craftEnd(p, plan.item, reply, h.stock);
+            return;
+          }
+          return reply(missingLine(plan.item, c, plan.shortfall, nextAction(recipes, [{ item: plan.item, n: carried(world.inventory.slots, plan.item) + a.n }], world.inventory.slots, planOpts()).kind !== 'stuck', h?.stock));
+        }
       }
       const make = chain ? a.n : Math.min(a.n, plan.crafts * plan.outputPer);
       const short = !chain && plan.shortfall && make < a.n ? `; ${Math.max(0, plan.shortfall.need - plan.shortfall.have)} ${plan.shortfall.name} short for ${a.n}` : '';
       const uses = chain ? `first ${chainText(chain)}` : usedText(plan.perCraft, plan.crafts);
       reply(`crafting ${make} ${plan.item} (${uses}${plan.table ? ', crafting table' : ''}${short})${processes.paused ? ' (held: !resume)' : ''}`);
       const p = processes.add(new CraftProcess(runner, { kind: 'craft', item: a.item, n: a.n, ...(chain ? { chain } : {}) }));
-      void p.result.then((rs) => {
-        const failed = p.chainFailed;
-        if (failed) return reply(`craft: made no ${plan.item} (${failed.item} first: ${craftLine(failed)})`, END_LINE);
-        if (!rs || rs.length === 0) return reply('craft: stopped', END_LINE);
-        const total: CraftResult = { ...rs[0]!, crafted: rs.reduce((x, r) => x + r.crafted, 0), used: {}, batches: rs.reduce((x, r) => x + r.batches, 0), requests: rs.reduce((x, r) => x + r.requests, 0), ms: rs.reduce((x, r) => x + r.ms, 0) };
-        for (const r of rs) for (const [k, v] of Object.entries(r.used)) total.used[k] = (total.used[k] ?? 0) + v;
-        const last = rs[rs.length - 1]!;
-        total.reason = last.reason;
-        if (last.shortfall) total.shortfall = last.shortfall;
-        else delete total.shortfall;
-        if (last.table) total.table = last.table;
-        delete total.dropped;
-        for (const r of rs) for (const [k, v] of Object.entries(r.dropped ?? {})) (total.dropped ??= {})[k] = (total.dropped[k] ?? 0) + v;
-        const made = p.chainResults.filter((r) => r.crafted > 0);
-        reply(`${craftLine(total)}${made.length ? `; first crafted ${made.map((r) => `${r.crafted} ${r.item}`).join(', ')}` : ''}`, END_LINE);
-      });
+      craftEnd(p, plan.item, reply);
     },
   });
 

@@ -129,6 +129,18 @@ export interface FoodDeps {
    * `!cook`, which may use any cobblestone). True when one stands there now.
    */
   ensureFurnace?: ((cancelled: () => boolean, typed: boolean) => Promise<boolean>) | undefined;
+  /**
+   * Track RF62 (Realm check 58): the cook near home by the smelter's cooker rules (chat/commands-smelt.ts): a cooker of
+   * the bot's own (one standing near home, else a smoker or furnace carried or out of the home chests, else crafted, set
+   * down by the split's spot rules and picked up after; past 8 items split over its own cookers, smokers first), the fuel
+   * out of the home chests, others' cookers only when no own one can be had. Undefined: not near home (more than
+   * HOME_RETURN_NEAR off) or nothing to cook: the cook near the bot as before. `typed`: the owner's `!cook`.
+   */
+  smeltCook?: ((o: { typed: boolean }) => SmeltCookRun | undefined) | undefined;
+  /** Track RF62: coal or charcoal loose in the home chests and the bot by them (the cook near home takes it there). */
+  fuelHome?(): boolean;
+  /** Track RF62: the `!cook` start line's cookers and estimate (`in the smoker at x y z, about 20 s`), near home. */
+  cookPlan?(): string | undefined;
   /** breeding (`!breed`, the breeding chore). */
   breeder?: Breeder | undefined;
   /** the entity tracker and the pen of a mob (the breeding chore counts the pen's adults). */
@@ -146,6 +158,16 @@ export interface FoodDeps {
   timeOfDay?(): number | undefined;
   /** the home point: the chore's hunts start within HUNT_HOME_START of it and walk to herds within HUNT_HOME_RADIUS. */
   home?(): Vec3 | undefined;
+}
+
+/** Track RF62: one cook near home by the smelter's rules (FoodDeps.smeltCook), resumable after a pause. */
+export interface SmeltCookRun {
+  /** One step of the cook; true when it is over (false: paused, run it again on the resume). */
+  run(cancelled: () => boolean): Promise<boolean>;
+  /** What was cooked (the cooker's result; a cook that set nothing down for want of fuel: `no_fuel`) and the end line. */
+  result(): { cook: CookResult; line: string };
+  /** The status words while it runs. */
+  line(): string;
 }
 
 /**
@@ -193,6 +215,8 @@ export interface FoodJobResult {
   kept?: string;
   /** Track RF30: what the hunt left (a kill's drops behind a crowded pen gate, the animals behind one). */
   left?: string;
+  /** Track RF62: the cook near home's end line (the smelter's words: its cookers, set down and picked up), when it ran. */
+  cookLine?: string;
 }
 
 /** Track RF27: the raw cod and salmon carried. */
@@ -212,6 +236,7 @@ export function rawKeptWhy(d: Pick<FoodDeps, 'inventory' | 'cooker'>, r: CookRes
   if (r === undefined && !d.cooker.canCook()) return 'no fuel carried';
   if (r === undefined || r.reason === 'no_furnace_near' || r.reason === 'no_furnace') return `no furnace or smoker within ${COOK_NEAR} blocks`;
   if (r.reason === 'done' || r.reason === 'left') return undefined;
+  if (r.reason === 'no_fuel') return 'no fuel carried or at home'; // (Track RF62: the cook near home takes the home chests' coal)
   return r.reason.replace(/_/g, ' ');
 }
 
@@ -220,7 +245,7 @@ export const COOK_PROMISE = 'I cook them at home';
 
 /** Track RF27: `3 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` (the end of a fishing). */
 export function keptLine(n: number, why: string): string {
-  return `${plural(n, 'raw fish', 'raw fish')} kept (${why})${why === 'no fuel carried' ? '' : `; ${COOK_PROMISE}`}`;
+  return `${plural(n, 'raw fish', 'raw fish')} kept (${why})${why.startsWith('no fuel') ? '' : `; ${COOK_PROMISE}`}`;
 }
 
 /**
@@ -254,7 +279,8 @@ export class FoodJob {
   /** `trip` vets a walk to a remembered herd (the chore's and the food stock's: near home, back in time); none: any. */
   /** `fish` (Track FD1): no hunt, fishing instead for `ms` at most (the chore with nothing to hunt near). */
   /** `later` (Track RF27): the chore's cook at home of the raw fish a fishing kept (the chore's cook rules, no hunt). */
-  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean };
+  /** `away` (Track RF62): the owner's `!cook` with home farther than a walk home goes (JOB_HOME_MAX): near the bot only. */
+  readonly opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean; away?: boolean };
   /** Track FD1: the fishing's time spent (ms) and its last line. */
   fishedMs = 0;
   fishLine = '';
@@ -262,15 +288,16 @@ export class FoodJob {
   trip: HerdMark | undefined;
   readonly visited = new Set<string>();
   readonly trips: string[] = [];
-  /** a furnace was looked for and set down (true) or could not be (false) before the cook step; undefined: not needed. */
-  furnaceTried: boolean | undefined;
+  /** Track RF62: the cook near home by the smelter's rules (FoodDeps.smeltCook), kept across a pause; its end line. */
+  smeltRun: SmeltCookRun | undefined;
+  cookLine: string | undefined;
 
   /** Track RF27: why the raw fish a fishing caught stay raw (the cook step's end), if they do. */
   kept: string | undefined;
   /** Track RF30: what the hunt left (HuntResult.left). */
   left: string | undefined;
 
-  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean }) {
+  constructor(want: number, opts: { hunt: boolean; cook: boolean; pens?: boolean; trip?: (m: HerdMark, from: Vec3) => boolean; fish?: { fisher: FoodFisher; ms: number }; later?: boolean; away?: boolean }) {
     this.want = want;
     this.opts = opts;
     if (!opts.hunt) this.phase = opts.fish ? 'fish' : 'cook';
@@ -353,18 +380,33 @@ export class FoodJob {
     if (this.phase === 'cook') {
       // the chore's rules (after a hunt or a fishing, and its later cook at home): a furnace near the bot (COOK_NEAR)
       const chore = this.opts.hunt || !!this.opts.fish || this.opts.later === true;
-      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || !chore)) {
-        // no furnace where this cook looks: one set down first when the rule allows it
-        if (d.ensureFurnace && (chore ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
-          this.furnaceTried = await d.ensureFurnace(cancelled, !chore);
-          if (cancelled()) return false;
+      // (Track RF62: near home the chore's cook takes the fuel out of the home chests too)
+      if (rawFoodCounts(d.inventory.slots).size > 0 && (d.cooker.canCook() || !chore || this.smeltRun !== undefined || (d.fuelHome?.() ?? false))) {
+        // Track RF62 (Realm check 58): near home the smelter's cooker rules: on the Realm `!cook` set its furnace down by
+        // the old ring rule inside the owner's house, left it standing, used none of the 14 furnaces in the home chests and
+        // none of the 744 coal there, and the cook after a fishing opened 7 of the owner's kitchen furnaces one by one
+        if (!this.opts.away) this.smeltRun ??= d.smeltCook?.({ typed: !chore });
+        if (this.smeltRun) {
+          const over = await this.smeltRun.run(cancelled);
+          if (!over || cancelled()) return false;
+          const s = this.smeltRun.result();
+          this.cookResult = mergeCook(this.cookResult, s.cook);
+          this.cookLine = s.line;
+        } else {
+          // no furnace where this cook looks: one set down first when the rule allows it
+          const near = chore || this.opts.away === true;
+          if (d.ensureFurnace && !this.opts.away && (chore ? d.cooker.furnaces(COOK_NEAR, true) : d.cooker.furnaces(16)).length === 0) {
+            await d.ensureFurnace(cancelled, !chore);
+            if (cancelled()) return false;
+          }
+          // after a hunt only a furnace near the bot (COOK_NEAR): far from home the raw food is kept, not carried home to cook
+          // (Track RF62: a cooker seen holding another's things is not walked to again; near walks, no digging)
+          const r = await d.cooker.cook(near ? { near: COOK_NEAR, skipForeign: true, nearWalk: true } : { skipForeign: true }, cancelled);
+          if (r.reason === 'interrupted') {
+            if (cancelled()) return false;
+          }
+          this.cookResult = mergeCook(this.cookResult, r);
         }
-        // after a hunt only a furnace near the bot (COOK_NEAR): far from home the raw food is kept, not carried home to cook
-        const r = await d.cooker.cook(chore ? { near: COOK_NEAR } : {}, cancelled);
-        if (r.reason === 'interrupted') {
-          if (cancelled()) return false;
-        }
-        this.cookResult = mergeCook(this.cookResult, r);
       }
       // Track RF27: the fish a fishing caught and the cook left raw: why (said by the chore, cooked at home later)
       if (this.opts.fish || this.opts.later) this.kept = rawKeptWhy(d, this.cookResult);
@@ -377,10 +419,11 @@ export class FoodJob {
     const cook = this.cookResult;
     const gathers = this.opts.hunt || !!this.opts.fish;
     const ok = gathers ? this.gained >= this.want : (cook?.ok ?? false);
-    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}), ...(this.kept ? { kept: this.kept } : {}), ...(this.left ? { left: this.left } : {}) };
+    return { ok, reason: gathers ? this.huntReason || 'interrupted' : (cook?.reason ?? 'nothing_to_cook'), gained: this.gained, killed: this.killed, kinds: { ...this.kinds }, cook, trips: [...this.trips], ...(this.opts.fish ? { fished: this.fishLine } : {}), ...(this.kept ? { kept: this.kept } : {}), ...(this.left ? { left: this.left } : {}), ...(this.cookLine ? { cookLine: this.cookLine } : {}) };
   }
 
   line(d: FoodDeps): string {
+    if (this.phase === 'cook' && this.smeltRun) return this.smeltRun.line();
     if (this.phase === 'cook') return d.cooker.phase === 'idle' ? 'cooking' : d.cooker.phase;
     if (this.phase === 'fish') return `food ${this.gained}/${this.want} items (fishing)`;
     if (!this.opts.hunt) return 'cook';
@@ -602,7 +645,8 @@ export class FoodChore extends BaseProcess {
     const home = d.home?.();
     const me = d.position();
     if (!d.settings.get('autoFood') || !home || Math.hypot(home.x - me.x, home.z - me.z) > COOK_NEAR || Math.abs(home.y - me.y) > 16) return false;
-    if (d.processes.userProcesses().length > 0 || !d.cooker.canCook()) return false;
+    // (Track RF62: the fuel out of the home chests counts: the cook at home takes it there)
+    if (d.processes.userProcesses().length > 0 || !(d.cooker.canCook() || (d.fuelHome?.() ?? false))) return false;
     this.cookLater = false;
     this.job = new FoodJob(0, { hunt: false, cook: true, later: true });
     this.stats.started++;
@@ -757,10 +801,11 @@ export class FoodController {
   }
 
   /** `!cook`. */
-  cook(): FoodProcess {
+  /** `away` (Track RF62): home is too far to walk: the cook near the bot only (COOK_NEAR), no walk home for a furnace. */
+  cook(away = false): FoodProcess {
     this.chore.drop();
     this.breedChore?.drop();
-    return this.d.processes.add(new FoodProcess(this.d, new FoodJob(0, { hunt: false, cook: true })));
+    return this.d.processes.add(new FoodProcess(this.d, new FoodJob(0, { hunt: false, cook: true, ...(away ? { away: true } : {}) })));
   }
 
   dispose(): void {
@@ -829,7 +874,11 @@ export class BreedProcess extends BaseProcess {
     return PRIORITY.user;
   }
 
+  /** Track RF62: where the job first ran (no walk home after a breed started far from home: it was sent there). */
+  private from: Vec3 | undefined;
+
   protected run(t: number): void {
+    if (!this.from && this.d.position) this.from = { ...this.d.position() };
     const breeder = this.d.breeder;
     if (!breeder) {
       this.finish();
@@ -846,7 +895,7 @@ export class BreedProcess extends BaseProcess {
         this.sum = mergeBreed(this.sum, r);
         this.finish();
         this.resolve(this.sum);
-        this.d.afterJob?.();
+        this.d.afterJob?.(this.from);
       },
       (err: unknown) => {
         this.d.log?.warn(`breed: ${err instanceof Error ? err.message : String(err)}`);

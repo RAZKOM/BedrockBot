@@ -271,6 +271,7 @@ export const afkTask: TaskDefinition = {
         options: { ...(pveOptions.guard?.on !== undefined ? { guard: { on: pveOptions.guard.on } } : {}) },
         processes,
         settings,
+        say: (line) => void ctx.chat.say(line, { level: 'quiet', topic: 'home' }), // Track RF62: a walk home too far, said once
       });
       pve = p;
       n.shell = new NightShell({ deps: () => p.sealDeps(), blockAt: (q) => mob.world.blockAt(q), enabled: () => settings.get('nightShell'), log: ctx.logger('night'), dimension: () => mob.world.self.dimension }); // docs/early-game.md
