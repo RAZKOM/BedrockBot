@@ -139,7 +139,7 @@ each; what has no way is refused with the reason. The rules live in docs/early-g
   blocks, dug before dusk and at its end; the end line is kept when the chat rate limit is full and sent as soon as a
   slot frees (decision 0104);
 - the walk home from where the mine step left the bot digs a stair out (docs/dev/pathfinding.md "Shut in"), and a walk that
-  still fails says why (`furnace: the walk home failed (unreachable: rule protected_area: ...)`); `jobMorning` (off)
+  still fails says why (`furnace: the walk home failed (unreachable: no digging in the base ...)`); `jobMorning` (off)
   goes on once the sun has burned the undead on open ground (time of day 60) and no hostile is within 16, by 2000 at
   the latest; a craft step that made nothing for `no_table`, `open_failed` or `request_failed` is tried again (twice a
   job); a mine step that stopped `health low` is waited out (health 14, 180 s at most, twice a job); the step limit is

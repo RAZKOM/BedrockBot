@@ -327,7 +327,7 @@ describe('Track R5: the drop off a high perch (a fence on a wall of planks 4 hig
   it('the same drop with the falls that hurt closed (health under the margin): unreachable, not taken', async () => {
     const bw = fenceWorld({ tower: 4 });
     const r = await run('drop-closed', bw, bw.pairs[0]!, { x: 10.5, y: -54.5, z: 12.5 }, { health: 8 });
-    expect(r.reply).toMatch(/^goto: unreachable \(rule falls/);
+    expect(r.reply).toMatch(/^goto: unreachable \(a [\d.]+-block fall \([\d.]+ HP\)/);
     expect(r.damage).toBe(0);
     expect(r.plans).toBeGreaterThan(0);
   }, 120_000);

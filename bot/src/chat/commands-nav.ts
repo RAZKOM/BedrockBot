@@ -35,6 +35,7 @@ import { queueOf } from './commands-queue.ts';
 import { canEatNow } from '../tasks/danger.ts';
 import { CUT_OUTSIDE, walkLeftWords } from '../tasks/process/goto.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { ruleTagShort } from '../skills/nav/reach.ts'; // Track RF55: a rule's refusal in short words
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /**
@@ -185,7 +186,7 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         // a name kept in another dimension (`nether_steve_death` for `steve_death`) is found too, to say where it is
         const w = (dim !== 0 ? store.get(dimWaypointName(dim, args[0]!)) : undefined) ?? store.get(args[0]!) ?? [1, 2].map((d) => store.get(dimWaypointName(d, args[0]!))).find((x) => x !== undefined);
         if (!w) {
-          reply(`no waypoint "${args[0]}" (!wp list)`);
+          reply(`goto: no waypoint "${args[0]}" (!wp list)`); // (Track RF55: with its head, as every goto line)
           return;
         }
         if (waypointDimension(w.name) !== dim) {
@@ -212,7 +213,12 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
         if (r.ok) reply(gotoReply(what, r), END_LINE);
         else if (cutShort(r)) reply(`goto: ${CUT_LINE}`, END_LINE); // Track RF7: not by the player: said
         else if (r.cause === 'door' && r.note) reply(`goto: ${r.note}`, END_LINE); // Track DR2: the iron door's own words
-        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, END_LINE); // note
+        else if (r.reason !== 'interrupted') {
+          // Track RF55 (Realm check 51): a rule's refusal whole in the game chat, in short words (the setting's name in the
+          // whole line, panel and log): `goto: unreachable (no digging in the base; no breaking built blocks)`
+          const rules = ruleTagShort(r.cause);
+          reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, rules ? { ...END_LINE, end: `goto: ${r.reason} (${rules})` } : END_LINE); // note
+        }
       });
     },
   };

@@ -138,6 +138,23 @@ Add it to `SETTING_DEFS` **and to a group in `SETTING_GROUPS`** (`bot/src/chat/h
    (`!get <unknown>`: catalog.ts `unknownReply`). The chat layer's cut is the last resort and ends inside the list.
 8. **Reuse the tones.** `cmd` aqua, `ok` green, `bad` red, `warn` yellow, `num` gold, `dim` gray, `head` gold
    bold, `sub` yellow bold, `name` purple. A new tone is a change to `CODE` in style.ts, not a literal elsewhere.
+9. **A player reads words, not codes** (next section).
+
+## Reason codes in a line
+
+The skills and the processes return reason codes (`container_full`, `no_table`, `protected_area`): the queue, the
+tests and the logs read them. A line a player reads says words. Write the words in the line where you can (`!put`'s
+`it is full`); `Chat.say` is the backstop: every line it sends, and an end line's own short words, has each code
+standalone in it (not part of a name such as `minecraft:...`, a path or a longer word) put in words by
+`chat/code-words.ts codeWords` (`craft: failed (no_table)` reaches the game as `craft: failed (no table)`;
+`not_a_container:<block>` as `<block> is no container`). A `!say` text (`to: 'chat'`) goes as typed; the log and the
+`SkillResult`s keep the codes.
+
+A new code gets its words in `CODE_WORDS`: a guard test (rf55.test.ts) fails on a `reason: '<code>'` in `bot/src` or a
+member of an exported `...Reason` union with no words there, and on a key that is an item name. The navigator's
+rules have their own words (`reach.ts RULE_WORDS`: a goto's answer names what a rule forbids, never the rule;
+[dev/pathfinding.md](dev/pathfinding.md) "The owner's rules"). A failed job's head stays: `goto: no waypoint "x" (!wp
+list)` (the queue reads `<job>: no waypoint` as a failure, `tasks/process/result.ts`).
 
 ## Levels and channels
 

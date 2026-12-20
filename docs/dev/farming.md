@@ -113,6 +113,27 @@ it on an earlier run; tried again in 24 h)`). A deposit that stores clears the d
 walked toward the same walled-in chest, dropped it and named it at the end. A chest that did not open is tried again
 by the next run as before.
 
+**The chest by its walk** (Track RF55, `findChest`, `byWalk`, `storedNear`, `CHEST_WEIGH_MS` 1000). Realm check 51: a
+mid-run trip from a stand at the field's top chose a chest 21 blocks off in a line, a 115-block walk (28 s) round the
+field's wall, while two other chests were nearer by their walks. With a planner, the candidates (the nearest
+`CHEST_CHOICES` round the centre and round the body, and `storedNear`: the chests the run stored in within
+`FIELD_CHEST_NEAR` of the field that are not dropped, refused or remembered full) are sorted by the straight line and
+planned in that order, each within the bound `walkToChest` would walk it with (`nearBlockBound` +
+`FARM_WAY_LONG`), until `CHEST_WEIGH_MS` has passed (one is always planned); the shortest walk wins, ties by the
+line. A double chest's other half is not planned again. With no short way to any, the nearest in a line goes to
+`walkToChest` as before (its drop-downs onto a lower terrace, its refusal and the 24 h record): a chest with no short
+way is passed over only while another has one, and is not recorded as refused (the weighing knows no drop-down). The
+log: `farm: chests by walk from x y z: x y z 10 off, a walk of 30; x y z 11 off, a walk of 10; ... (6 ms)`. The home
+unload's chests lie within the home area, are path-probed by `!chests scan` and the chore (`MAX_READS` by path), and
+are planned from the records' room: the same fault was not seen there and it is unchanged. On bds-home (rf55.test.ts
+`chest`: a yard round the nearer chest with its gate on the far side): the yard's chest 9 off in a line and a walk of 30,
+the open one 15 off and a walk of 14: the walk to the chest 14.2 blocks in 69 ticks, before 30.0 blocks in 128 ticks
+(to the yard's chest); the weighing 4 ms.
+
+A chest kept out of the choice (`refusedBefore`, `rememberedFull`) is said once a run for both halves of a double
+chest (`skipSaid`: `farm: not the chest at x y z (nor its other half at x y z) (remembered full when read 3 h ago, no
+room for carrot)`; before, one line for each half).
+
 A full chest is kept there too (Track RF54, Realm check 50: a mid-run trip walked 31 s to a field chest three runs had
 found full, which the home memory never reads: it lies past `homeChestRadius`). `dropChest(chest, 'full', halves,
 items)` refuses the chest and its other half with the names the deposit tried to store and the time (`RefusedChest.at`,
@@ -757,7 +778,8 @@ Each pass: inventory check -> scan -> work -> stand -> act:
   `waitTicks`. Track PF1: a chest the farm chose itself that no walk gets to (`no way to it`; a walk cut by a stop or a
   fight does not count), that does not open, or that takes nothing is dropped for the run (`dropChest`, `badChests`,
   logged `farm: not the chest at x y z (no way to it): the next deposit goes to another one`) and the next deposit goes
-  to the nearest other one (`findChest` weighs the nearest `CHEST_CHOICES` 8 round the centre, then round the body);
+  to the nearest other one (`findChest` takes the nearest `CHEST_CHOICES` 8 round the centre, then round the body, and
+  the chests the run stored in near the field, then weighs them by their walk: below);
   with none left the run stops at once (`depositStop`, the home trip when a home is set) instead of after three failed
   trips. A chest named with `opts.chest` is never dropped (three failures stop the run, as before). On a Realm the
   nearest chest to a terraced field stood in a house the walk's bound did not reach: three walks to it and `farm: failed
@@ -990,6 +1012,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/e2e/rf44-farm-eat.test.ts` (`RF44_ROUNDS`, `RF44_BEFORE=1`, `RF44_NOTES=<file>`) | Track RF44 on bds-home: `!farm` on a 14 x 12 field of ripe carrots with 20 carrots carried in one stack and the food held at 14: clicks, clicks not started, bites eaten and given up (see "Bites") |
 | `bot/test/unit/skills/farm.test.ts`, `skills/place-skill.test.ts`, `rf48.test.ts` | Track RF48: a planting batch with a refusal planted again at once from the same stand (counts, the line, the end line); `placeMany` with `haltOnReject` clicks nothing after a refusal; a bite after a use on a block sent with a throwaway click first, `Connection.lastClick` |
 | `bot/test/unit/rf51.test.ts`, `bot/test/e2e/rf51-terrace.test.ts` (`RF51_RUNS`, `RF51_BEFORE=1`) | Track RF51: levels by height (a drop on a full block one terrace down is not the body's level), one level memory for the farm's sweeps and collects within 8 blocks, the pickups' walks with no dig and no hurting fall, the sweep's one walk; another route stand within its cheap bound before the long bound; the use scale's mean; the box before the walk with a full hotbar; the end line in chat at 80 bytes; on the sim and fakes. On bds-home: Track RF38's terraced field (`test/e2e/terrace-field.ts`, shared with `rf38-farmland`) ripe on both terraces, `!farm` runs: 23 walks `unreachable` in 3 runs and 1 plan with digging or a hurting fall, 85 s a run, every cell done (on d2b658d4 43 and 73, 88 s) |
+| `bot/test/unit/rf55.test.ts`, `bot/test/e2e/rf55.test.ts` (`RF55_ONLY=chest,bite`, `RF55_BEFORE=1`) | Track RF55: the chest by its walk (a chest nearer in a line in a yard with its gate on the far side, another a short walk off: every deposit to the short walk, the yard's chest never walked to; with no planner the line as before), one skip line per double chest; bds-home: the walk to the chest 14.2 blocks against 30.0 |
 | `bot/test/unit/rf50.test.ts`, `bot/test/e2e/rf50.test.ts` (`RF50_ONLY=stash,forecast,getback,useend,corner`, `RF50_RUNS`, `RF50_BEFORE=1`, `RF50_LOG=1`) | Track RF50: the end stash after a chest that took only part goes on to the next (a remembered chest near the field), says what stays carried after the last, takes the run's own chest before one in view; the forecast of a deposit's full stacks and the box taken first; `!get` out of a box at its chest; a bite the server ends after the let-go re-slowed, the server's pace in a bite learnt from a steady correction, the step-up unchanged by a use; on fakes. On bds-home: `stash` (a chest in view with room for 24, the rest to a remembered one), `forecast`, `getback`, `useend` (the server's end against the let-go), `corner` (an open door crossed with and without a bite) |
 | `bot/test/unit/rf46.test.ts` | Track RF46: the input loop slows a bite only from the server's start (pending walks at its pace, a refusal replays nothing, a start re-simulates the inputs since the click, a late start, a correction while pending kept, a bite let go before its start); the eater's click `CLICK_AFTER_SWITCH` inputs after a switch; the end's stash to a remembered chest near the field, to a chest a trip home stored in, and the line with what comes next; the start line's cells to till; the unload's box before the walk, the tidy's put-back, `unloadShort` |
 | `bot/test/e2e/rf46-farm-stash.test.ts` (`RF46_BEFORE=1`, `RF46_NOTES=<file>`) | Track RF46 on bds-home: `!farm 4` on an 8 x 8 field of ripe carrots; a chest 16 and 16 off the far corner in the home logistics' chest memory takes the carrots over the keep; with no chest and home 40 off, the end's line says why and the bot walks home |

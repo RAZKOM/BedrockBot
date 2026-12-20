@@ -590,6 +590,32 @@ export const RULE_WORDS: Readonly<Record<ReachRule, string>> = {
 };
 
 /**
+ * Track RF55 (Realm check 51): RULE_WORDS without the setting's name, for the `!goto` end line in the game chat (cut at
+ * 80 bytes; the whole line, with the setting, goes to the panel and the log): `goto: unreachable (no digging in the
+ * base; no breaking built blocks)`.
+ */
+export const RULE_SHORT: Readonly<Record<ReachRule, string>> = {
+  protected_area: 'no digging in the base',
+  built: 'no breaking built blocks',
+  liquid: 'no digging beside water or lava',
+  gravity: 'no digging under sand or gravel',
+  falls: 'no fall below fallMargin',
+  dig_budget: `at most ${DIG_WAY_MAX_BLOCKS} dug blocks a goto`,
+  place: 'a goto places no blocks',
+};
+
+/**
+ * Track RF55: a `rule:<rule>[+<rule>...]` cause tag (causeTag) in RULE_SHORT's words; undefined for any other cause and
+ * for one that names `falls` (its fall has words of its own, causeWords).
+ */
+export function ruleTagShort(tag: string | undefined): string | undefined {
+  if (!tag?.startsWith('rule:')) return undefined;
+  const rules = tag.slice(5).split('+') as ReachRule[];
+  if (rules.length === 0 || rules.some((r) => !REACH_RULES.includes(r) || r === 'falls')) return undefined;
+  return rules.map((r) => RULE_SHORT[r]).join('; ');
+}
+
+/**
  * a failed walk in words for a caller's reply or log line: the goto's reason, and its cause when the goto
  * asked why (GotoOptions.explain): `unreachable: budget: the searches or the walk ran out before the goal` is a
  * search's limit, `unreachable: rule dig_budget: ...` an owner's rule, `unreachable: world: ...` the world.
@@ -609,7 +635,11 @@ export function causeTag(c: ReachCause): string {
   return c.cls === 'rule' ? `rule:${c.rules.join('+')}` : c.cls;
 }
 
-/** The cause in words, for the `!goto` reply (`goto: unreachable (<this>)`). Short: well under the 480-byte wire limit. */
+/**
+ * The cause in words, for the `!goto` reply (`goto: unreachable (<this>)`). Short: well under the 480-byte wire limit.
+ * Track RF55 (Realm check 51): a rule cause in its words alone (the tag, causeTag, names the rules for the code and the
+ * log); before, `rule protected_area + built: no digging in the base ...` put the rule names in the player's line.
+ */
 export function causeWords(c: ReachCause): string {
   switch (c.cls) {
     case 'world':
@@ -622,6 +652,6 @@ export function causeWords(c: ReachCause): string {
       return doorWords(c.door);
     case 'rule':
       // a `falls` cause says it falls, and what the fall is
-      return `rule ${c.rules.join(' + ')}: ${c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : RULE_WORDS[r])).join('; ')}`;
+      return c.rules.map((r) => (r === 'falls' && c.fall ? fallWords(c.fall) : RULE_WORDS[r])).join('; ');
   }
 }

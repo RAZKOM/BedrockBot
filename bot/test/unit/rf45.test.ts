@@ -248,7 +248,10 @@ describe("RF45 2: the farm's loose ends", () => {
       r1.deps.known = () => known1;
       const f1 = new FarmTask(r1.deps);
       expect(await f1.start({ center: { x: 8, y: -60, z: 4 }, radius: 8, follow: true, route: true, say: () => undefined })).toBe('done');
-      expect(r1.log).toContain('farm: not the chest at 8 -60 -9 (no way to it): the next deposit goes to another one');
+      // (Track RF55: with another chest a short walk off, the walled-in one is passed over by the weighing and never walked
+      // to; walkToChest's refusal, kept for the next runs, comes only when it is the one chosen)
+      expect(r1.log.some((l) => /^farm: chests by walk from .*8 -60 -9 \d+ off, no short way/.test(l))).toBe(true);
+      expect(r1.log.some((l) => l.includes('goto chest'))).toBe(false);
       expect(f1.lastError).toBeUndefined();
       known1.flushSync();
       const r2 = chestSim(chestField(), { x: 8.5, y: -60, z: 9.5 });
@@ -257,7 +260,6 @@ describe("RF45 2: the farm's loose ends", () => {
       const f2 = new FarmTask(r2.deps);
       expect(await f2.start({ center: { x: 8, y: -60, z: 4 }, radius: 8, follow: true, route: true, say: () => undefined })).toBe('done');
       console.log(`RF45 2 chest: ${r2.log.filter((l) => l.includes('chest')).join(' | ')}`);
-      expect(r2.log.filter((l) => l.startsWith('farm: not the chest at 8 -60 -9'))).toEqual(['farm: not the chest at 8 -60 -9 (no way to it on an earlier run; tried again in 24 h)']);
       expect(r2.log.some((l) => l.includes('goto chest'))).toBe(false);
       expect(r2.stored.get('8,-60,22')?.get('carrot') ?? 0).toBeGreaterThan(2000);
       expect(f2.lastError).toBeUndefined();

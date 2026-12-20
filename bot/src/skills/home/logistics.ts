@@ -72,6 +72,7 @@ import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box 
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { cutWords, plural, wireSize } from '../../chat/style.ts';
+import { codeWords } from '../../chat/code-words.ts'; // Track RF55
 import { exchangeFor } from '../container/exchange.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
 import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type JunkItem } from '../inventory/junk.ts'; // Track B12
@@ -846,7 +847,8 @@ export class HomeLogistics {
       rep.moved = { ...r.moved };
       rep.left = Math.max(0, rep.left - Object.values(r.moved).reduce((a, n) => a + n, 0));
       rep.ok = rep.left === 0;
-      if (!rep.ok) rep.reason = r.reason ?? (v.record.free === 0 ? 'it is full' : 'it took no more');
+      // Track RF55 (Realm check 51): the deposit's code in words (`put: no 1 dirt went into the chest at x y z: container_full`)
+      if (!rep.ok) rep.reason = r.reason === 'container_full' || (!r.reason && v.record.free === 0) ? 'it is full' : r.reason ? codeWords(r.reason) : 'it took no more';
       this.remember(at, v.record.kind, v.view);
     } finally {
       await this.d.skills.closeContainer(v.view);

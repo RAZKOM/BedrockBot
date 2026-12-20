@@ -27,6 +27,7 @@ import { chooseFood, EatController, effectiveFood, HungerWatch, wantsToEat, type
 import { DEFAULT_JUNK, DEFAULT_THROWAWAY_MIN, hotbarThrowaway, InventoryKeeper, pickHotbarToolVictim, pickHotbarVictim, THROWAWAY_BLOCKS, type DropResult } from './keeper.ts';
 import { inventorySlot, StackRequests, sureInventory, type ScreenContainers } from './screen.ts';
 import { RESYNC_WAIT_MS } from '../../world/resync.ts';
+import type { OpenGate } from '../../world/containers.ts';
 import { DEFAULT_MEND_AT, DEFAULT_TOOL_WEAR_LIMIT, durabilityLeft, hasMending, makeToolOk, maxDurability } from './tools.ts';
 
 export * from './armour.ts';
@@ -116,6 +117,10 @@ export interface SurvivalHotbar {
 
 export interface SurvivalContainers extends ScreenContainers {
   move(src: { window: number; slot: number }, dst: { window: number; slot: number }, count: number): Promise<{ ok: boolean; reason?: string }>;
+  /** Track RF55: a job's container open waits for the kit's bite (Containers.openGate; the kit sets it). */
+  openGate?: OpenGate | undefined;
+  /** Track RF55: a job's container open under way (Containers.opening): no automatic bite starts. */
+  readonly opening?: boolean;
 }
 
 export interface SurvivalDeps {
@@ -159,6 +164,11 @@ export function eatWhileWalking(food: number, health: number): boolean {
   return food <= EAT_BEFORE_SPRINT_LOST || health < 10;
 }
 const STEP_TICKS = 10;
+/**
+ * Track RF55 (Realm check 51): at most this many ticks a job's container open waits for a bite under way
+ * (Containers.openGate; a bite takes 32 to 40 ticks, its fetch and settle up to 30 more).
+ */
+export const OPEN_BITE_WAIT_TICKS = 80;
 /**
  * Track RF45 (Realm check 42): a container window another job opened (a chest, a furnace; not the kit's own inventory
  * screen) holds the kit's background passes this long at most (ms; a close never seen does not hold them for good). On
@@ -391,6 +401,9 @@ export class SurvivalKit {
     if (deps.combat) deps.combat.toolOk = this.toolOk;
     if (deps.combat?.puller) deps.combat.puller.swap = this.exchange; // a pull into a full hotbar with no free slot exchanges (hotbar-moves.ts)
     setExchange(world.inventory, this.exchange); // the place skill's and the farm click's fetch into a full inventory (container/exchange.ts)
+    // Track RF55 (Realm check 51): a job's container open (a chest's, a cooker's, a table's click) waits for a bite under
+    // way; on the Realm the home unload's open cut a bite twice in one trip (`eat: carrot interrupted`)
+    deps.containers.openGate = this.openGate;
     this.installDiggerHook();
     this.unsubs.push(
       world.inventory.onChange((window) => {
@@ -412,6 +425,7 @@ export class SurvivalKit {
     if (exchangeFor(this.d.world.inventory) === this.exchange) setExchange(this.d.world.inventory, undefined);
     if (this.thrown && thrownFor(this.d.world.inventory) === this.thrown) setThrown(this.d.world.inventory, undefined);
     if (this.loot && lootMarksOf(this.d.world.inventory) === this.loot) setLootMarks(this.d.world.inventory, undefined);
+    if (this.d.containers.openGate === this.openGate) this.d.containers.openGate = undefined;
     for (const u of this.unsubs.splice(0)) u();
     this.hunger.dispose();
     this.eater.cancel();
@@ -461,6 +475,19 @@ export class SurvivalKit {
       this.eatHolds--;
     };
   }
+
+  /**
+   * Track RF55: what a job's container open waits for (Containers.openGate): a bite under way, OPEN_BITE_WAIT_TICKS at
+   * most; the wait logged.
+   */
+  private readonly openGate: OpenGate = {
+    busy: () => this.eater.busy,
+    wait: async () => {
+      let n = 0;
+      for (; n < OPEN_BITE_WAIT_TICKS && this.eater.busy; n++) await this.d.loop.waitTicks(1);
+      if (n > 0) this.log.info(`eat: a container open waited ${n} ticks for the bite${this.eater.busy ? ' (still under way: opening all the same)' : ''}`);
+    },
+  };
 
   /** Track RF49: a bite under way (the eater's fetch, settle, clicks and the use). */
   get biting(): boolean {
@@ -753,7 +780,7 @@ export class SurvivalKit {
     this.stats.passes++;
     const s = this.settings();
     const sk = this.d.skills;
-    const busy = handsBusy(sk, this.d.world.inventory) || othersWindow(this.d.containers.open, performance.now()); // (Track RF45)
+    const busy = handsBusy(sk, this.d.world.inventory) || othersWindow(this.d.containers.open, performance.now()) || (this.d.containers.opening ?? false); // (Track RF45; Track RF55: an open under way)
     const self = this.eatState(); // the Hunger effect counted
     if (s.autoArmour && this.armourHolds === 0 && this.armourDirty && !this.fighting() && !busy) {
       this.armourDirty = false;

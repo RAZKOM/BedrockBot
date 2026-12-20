@@ -168,7 +168,7 @@ describe.skipIf(!E2E)('nav: Track R4 a fall closed while a hostile is near', () 
         expect(r.died).toBe(false);
         if (kind === 'before') {
           expect(r.ok).toBe(false);
-          expect(r.note).toMatch(/^rule falls: a 5-block fall \(2 HP\), no fall that hurts now: a hostile \d+ blocks away/);
+          expect(r.note).toMatch(/^a 5-block fall \(2 HP\), no fall that hurts now: a hostile \d+ blocks away/);
           expect(r.held).toBe(0);
         } else if (kind === 'gone') {
           expect(r.ok, r.note).toBe(true);

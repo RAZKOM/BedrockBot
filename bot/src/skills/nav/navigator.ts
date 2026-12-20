@@ -457,6 +457,8 @@ interface ExplainRun {
   frontier: boolean;
   /** a near end's single-rule search: NEAR_SINGLE x the main budget. */
   small?: boolean;
+  /** Track RF55: single rules with no search: the goal stays closed off with each lifted alone (sealedWith). */
+  skipped?: number;
 }
 
 /** What one "why" search asks (ExplainRun's fields it reads). */
@@ -2214,6 +2216,22 @@ export class Navigator {
     return { s: new PathSearch(this.grid, run.start, a.planGoal, { ...o, maxNodes: this.pathOpts.maxNodes ?? b.mainNodes * k, maxMs: this.pathOpts.maxMs ?? b.mainMs * k }), kind: 'main', via: 'thread', reason: 'retry', tick: a.t, slices: 0, goal: a.planGoal };
   }
 
+  /**
+   * Track RF55 (Realm check 51): the cells of the goal's pocket when the goal stays closed off with `rule` alone lifted
+   * (reach.ts goalSealed under the break rules a "why" search with it lifted digs by: protectedArea, the built, liquid
+   * and gravity relaxes, the build's kept cells), undefined when it does not or cannot tell. A sealed goal is a proof
+   * (goalSealed): no search under those rules reaches it, so the rule alone is no answer. Not towards the unloaded world.
+   */
+  private sealedWith(a: Active, run: ExplainRun, rule: ReachRule): number | undefined {
+    if (run.frontier) return undefined;
+    const o = this.explainOptions(a, { ...run, cur: [rule] });
+    const kept = this.breakRules().kept;
+    const rules: BreakRules = { protectedBlocks: o.protectedBlocks, protectedArea: o.protectedArea, allowGravityAbove: o.allowGravityAbove ?? false, ...(o.relax ? { relax: o.relax } : {}), ...(kept ? { kept } : {}) };
+    const n = goalSealed(this.grid, a.planGoal, run.start, rules);
+    if (n !== undefined) this.log.info(`goto: why search (${rule} lifted): not needed, the goal stays closed off with it lifted (${plural(n, 'cell')} inside)`);
+    return n;
+  }
+
   /** One tick of the "why" searches: the body holds still; an answer ends the goto with its cause. */
   private stepExplain(a: Active, s: InputLoopState): void {
     const run = a.explain!;
@@ -2299,7 +2317,14 @@ export class Navigator {
       this.finishUnreachable(a);
       return;
     }
-    const next = run.queue.shift();
+    // Track RF55 (Realm check 51): a rule that, lifted alone, leaves the goal closed off (goalSealed under the break rules
+    // with it lifted) opens no way: no search for it. On the Realm a goal in a glass pocket inside the base took four
+    // single-rule searches of 2 s each, every one cut by its budget (8 of the refusal's 8.6 s)
+    let next = run.queue.shift();
+    while (next !== undefined && run.searches < EXPLAIN_MAX_SEARCHES && this.sealedWith(a, run, next) !== undefined) {
+      run.skipped = (run.skipped ?? 0) + 1;
+      next = run.queue.shift();
+    }
     if (next === undefined || run.searches >= EXPLAIN_MAX_SEARCHES) {
       // no rule alone opens the way: the ones the open path broke, together
       a.cause = { cls: 'rule', rules: run.used };

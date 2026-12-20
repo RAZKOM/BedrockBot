@@ -336,7 +336,13 @@ export class ChestSkill {
     return { x: f.x, y: f.y + EYE_HEIGHT, z: f.z };
   }
 
-  async open(pos: Vec3, opts: OpenOptions = {}): Promise<OpenResult> {
+  /** Open the container at `pos` (Track RF55: after any bite under way, Containers.opener). */
+  open(pos: Vec3, opts: OpenOptions = {}): Promise<OpenResult> {
+    const c = this.d.containers as Partial<Pick<Containers, 'opener'>>; // (a test's fake may have none)
+    return c.opener ? c.opener(() => this.openNow(pos, opts)) : this.openNow(pos, opts);
+  }
+
+  private async openNow(pos: Vec3, opts: OpenOptions): Promise<OpenResult> {
     const { loop, world, containers, source } = this.d;
     const p = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
     if (!loop.state.ready) return { ok: false, reason: 'not_ready' };

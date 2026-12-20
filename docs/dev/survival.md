@@ -84,6 +84,17 @@ While spawned and alive, at most one inventory action at a time, in this order. 
 inventory screen, opened less than `OTHERS_WINDOW_MS`, 20 s, ago). The stack requests reuse whatever window is open
 (`withScreen`), so a hotbar swap under a chest's window goes out as a move inside that chest's screen: on a Realm
 (check 42) `hotbar: swapping carrot ... failed: the swap was refused (49)` came 1.1 s after the tidy opened a chest.
+Nor while a container open runs (Track RF55, `Containers.opening`).
+
+**A container open waits for a bite** (Track RF55, `world/containers.ts` `OpenGate`, `opener`; `OPEN_BITE_WAIT_TICKS`
+80). Every chore's container open goes through `Containers.opener`: the chest skill's `open` (the unload, the farm, the
+stash, `!put`, `!get`, the vault, the scan), the cooker's furnace and the crafter's table. The kit sets the gate to its
+eater: an open asked while a bite is under way waits for its end (at most 80 ticks, logged `eat: a container open
+waited 38 ticks for the bite`), and no automatic bite starts while an open runs. On the Realm (check 51) the home
+unload opened two chests 0.5 s into bites (`eat: carrot interrupted`, food 15 -> 15, twice in one trip); BDS 1.26.60
+lets a bite go on under an open window, so bds-home shows only the order (rf55.test.ts `bite`: the window opens after
+the bite, 3 of 3; before, during it). An urgent bite waits for the open too, and then for the window it opened, as for any
+other job's window (above).
 
 1. **Armour** after an inventory change (and on spawn): every armour slot gets the best piece from the inventory
    (0..35) that beats what is worn; points x 10 + toughness (leather < golden = chainmail < iron < diamond < netherite

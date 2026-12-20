@@ -84,11 +84,12 @@ seed of the crop that stood there (else it notes the cell once in the log).
 
 ## Seeds and the chest
 
-- When the inventory is full it stores the harvest in the nearest chest or barrel near the field, but keeps the seeds
+- When the inventory is full it stores the harvest in the chest or barrel near the field that is the shortest walk away
+  (not the nearest in a line: one behind a wall with its door on the far side is a long walk round), but keeps the seeds
   the empty farmland still needs. Tools and blocks stay with the bot. When it has no way to that chest (or it does not
   open, is full, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next
   deposit goes to another one`; a chest it found no way to is passed over by the runs of the next 24 hours, said in the
-  log: `farm: not the chest at x y z (no way to it on an earlier run; tried again in 24 h)`; a full double chest is passed over with its other half: `not the chest at x y z (nor
+  log: `farm: not the chest at x y z (no way to it on an earlier run; tried again in 24 h)`; a double chest is passed over with its other half, said once for both: `not the chest at x y z (nor
   its other half at x y z) (full)`); with none left it goes home to unload. A chest a run found full is passed over by
   the next runs for the items it had no room for, until the home memory reads it again with room, or for 24 hours
   (`farm: not the chest at x y z (full when a run opened it 2 h ago, no room for carrot; skipped until it is read with

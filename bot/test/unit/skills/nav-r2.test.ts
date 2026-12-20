@@ -174,8 +174,8 @@ describe('Track R2: a `falls` cause names the fall', () => {
     expect(fallWords(f)).toBe('a 10-block fall (7 HP) over the fall budget of 2 HP');
     const blocked = fallOnPath(g, path, { falls: { hpBudget: 6, factor: 1, blocked: 'a hostile within 16 blocks' } as never })!;
     expect(fallWords(blocked)).toBe('a 10-block fall (7 HP), no fall that hurts now: a hostile within 16 blocks');
-    expect(causeWords({ cls: 'rule', rules: ['falls'], fall: f })).toBe('rule falls: a 10-block fall (7 HP) over the fall budget of 2 HP');
-    expect(causeWords({ cls: 'rule', rules: ['falls'] })).toBe('rule falls: no fall below fallMargin');
+    expect(causeWords({ cls: 'rule', rules: ['falls'], fall: f })).toBe('a 10-block fall (7 HP) over the fall budget of 2 HP');
+    expect(causeWords({ cls: 'rule', rules: ['falls'] })).toBe('no fall below fallMargin');
     expect(fallOnPath(g, path.slice(0, 1), {})).toBeUndefined();
   });
 });

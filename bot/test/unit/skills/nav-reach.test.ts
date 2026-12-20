@@ -12,7 +12,7 @@ import { benchWorld } from '../../../src/skills/nav/bench/worlds.ts';
 import { DIG_WAY_MAX_BLOCKS } from '../../../src/skills/nav/digway.ts';
 import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { BIG_SEARCH, EXPLAIN_MAX_SEARCHES, FRONTIER_MAX_LEGS, OFF_PATH_LOOP } from '../../../src/skills/nav/navigator.ts';
-import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, causeTag, causeWords, goalCells, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
+import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, RULE_WORDS, causeTag, causeWords, goalCells, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
 import { fallPolicy } from '../../../src/skills/fall/policy.ts';
 import { wireSize } from '../../../src/chat/style.ts';
 import { GenWorld, flatGen } from './genworld.ts';
@@ -159,7 +159,8 @@ describe('Track R1: the sealed pocket (sealedPocket) and the cause words', () =>
     expect(causeTag({ cls: 'rule', rules: ['protected_area', 'built'] })).toBe('rule:protected_area+built');
     expect(causeTag({ cls: 'unloaded', rules: [] })).toBe('unloaded');
     expect(causeTag({ cls: 'budget', rules: [] })).toBe('budget');
-    for (const r of REACH_RULES) expect(causeWords({ cls: 'rule', rules: [r] })).toMatch(new RegExp(`^rule ${r}: `));
+    // (Track RF55: a player's line says the rule's words, never its name)
+    for (const r of REACH_RULES) expect(causeWords({ cls: 'rule', rules: [r] })).toBe(RULE_WORDS[r]);
     const longest = `goto: unreachable (${causeWords({ cls: 'rule', rules: [...REACH_RULES] })})`;
     expect(wireSize(longest)).toBeLessThan(480);
   });

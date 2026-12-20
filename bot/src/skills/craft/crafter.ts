@@ -186,6 +186,8 @@ export interface CrafterContainers {
   onOpen(fn: (c: { id: number; type: string; pos: Vec3 }) => void): () => void;
   onClose(fn: (id: number, byServer: boolean) => void): () => void;
   close(id: number, type?: string): void;
+  /** Track RF55: a table's open after any bite under way (Containers.opener); without it the click goes at once. */
+  opener?<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 /** The block skills a table needs (BotSkills: place, dig, collect; goto for a table out of reach). */
@@ -906,8 +908,16 @@ export class Crafter {
     return { x: f.x, y: f.y + EYE_HEIGHT, z: f.z };
   }
 
-  /** Open the inventory screen (no table) or click the table; the window id, or undefined. */
-  private async open(table: Vec3 | undefined): Promise<number | undefined> {
+  /**
+   * Open the inventory screen (no table) or click the table; the window id, or undefined. Track RF55: the table's click
+   * after any bite under way (Containers.opener: a click with the held stack cuts a bite).
+   */
+  private open(table: Vec3 | undefined): Promise<number | undefined> {
+    const c = this.d.containers;
+    return table && c.opener ? c.opener(() => this.openNow(table)) : this.openNow(table);
+  }
+
+  private async openNow(table: Vec3 | undefined): Promise<number | undefined> {
     const { containers, loop, source, world } = this.d;
     const stale = containers.open;
     if (stale) await this.close(stale.id, stale.type);

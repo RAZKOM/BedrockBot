@@ -33,7 +33,7 @@ import type { DigOptions, DigResult, ManyBreakOptions, ManyBreakResult } from '.
 import { EYE_HEIGHT, serverReachDistance } from '../dig/look.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { jumpLandingFall } from '../nav/astar.ts'; // Track PF2: a jump up a terrace
-import { nearBlockBound, nearWalkWhy } from '../nav/nearway.ts';
+import { nearBlockBound, nearWalkWhy, nearWay } from '../nav/nearway.ts';
 import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../place/place.ts';
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
@@ -132,6 +132,12 @@ export interface FarmKeepRules {
 
 /** Track PF1 (F3): the chests near the field (or the body) a deposit chooses from, nearest first. */
 export const CHEST_CHOICES = 8;
+
+/**
+ * Track RF55 (Realm check 51): the wall time (ms) the chest choice may spend planning the walks to its candidates
+ * (findChest): those not planned by then count after the planned ones, by the straight line.
+ */
+export const CHEST_WEIGH_MS = 1000;
 
 /**
  * Track RF46: a remembered container counts as near the field within this many blocks across of the farmland the run saw
@@ -3317,13 +3323,59 @@ export class FarmTask {
     // Track RF54 (Realm check 50): and not one remembered full with no room for what goes in (rememberedFull): the run
     // walked 31 s to 389 74 -63 that two runs before had found full
     const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)) && !this.refusedBefore(p) && !this.rememberedFull(p));
-    let found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
+    const found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     // following the field: the bot may be far from the start by now
     const at = o.follow ? this.d.position() : undefined;
-    if (!found.length && at) found = usable(this.d.world.find(isChest, { origin: at, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
-    this.chest = found[0];
+    const follow = at ? usable(this.d.world.find(isChest, { origin: at, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES })) : [];
+    // Track RF55: with a planner, the shortest walk of these, the chests the run stored in near the field too
+    this.chest = this.d.plan ? this.byWalk([...found, ...follow, ...this.storedNear()]) : (found[0] ?? follow[0]);
     if (this.chest) this.log.info(`farm: using the chest at ${fmt(this.chest)}`);
     return this.chest;
+  }
+
+  /**
+   * Track RF55 (Realm check 51): of the candidate chests, the one with the shortest walk from the body (the walk
+   * walkToChest plans: within the near bound and FARM_WAY_LONG more, no drop onto farmland), planned nearest first by
+   * the straight line, CHEST_CHOICES at most and within CHEST_WEIGH_MS. On the Realm the mid-run deposit at the field's
+   * east end took the hut's chest 21 blocks off as the crow flies, a 115-block walk round the field's wall (28 s), while
+   * the chest the trip home had stored in stood by the field's west end. None with a planned way: the nearest by the
+   * straight line, as before (its walk may still step down a terrace: walkToChest's dropDown).
+   */
+  private byWalk(cands: readonly Vec3[]): Vec3 | undefined {
+    const me = this.d.position();
+    const line = (p: Vec3): number => (me ? Math.hypot(p.x + 0.5 - me.x, p.y + 0.5 - me.y, p.z + 0.5 - me.z) : 0);
+    // one of each double chest: its other half (a walk of the same length) is not planned again
+    const seen = new Set<string>();
+    const all: Vec3[] = [];
+    for (const p of [...cands].sort((a, b) => line(a) - line(b))) {
+      if (seen.has(posKey(p))) continue;
+      seen.add(posKey(p));
+      for (const h of chestNeighbours((q) => this.d.world.blockAt(q), p, this.d.world.blockAt(p)?.name ?? '')) seen.add(posKey(h));
+      all.push(p);
+    }
+    if (all.length <= 1 || !me) return all[0];
+    const t0 = performance.now();
+    const walks: { p: Vec3; blocks: number | undefined }[] = [];
+    for (const p of all.slice(0, CHEST_CHOICES)) {
+      if (walks.length > 0 && performance.now() - t0 > CHEST_WEIGH_MS) break;
+      const bound = (nearBlockBound(me, p).maxWay ?? nearWay(me, { x: p.x + 0.5, y: p.y + 0.5, z: p.z + 0.5 })) + FARM_WAY_LONG;
+      const r = this.d.plan?.({ type: 'getToBlock', p, reach: 4, face: false }, { maxWay: bound });
+      walks.push({ p, blocks: r?.status === 'found' ? r.blocks : undefined });
+    }
+    const best = walks.filter((w) => w.blocks !== undefined).sort((a, b) => a.blocks! - b.blocks! || line(a.p) - line(b.p))[0];
+    const ms = Math.round(performance.now() - t0);
+    const here = { x: Math.floor(me.x), y: Math.floor(me.y), z: Math.floor(me.z) };
+    this.log.info(`farm: chests by walk from ${fmt(here)}: ${walks.map((w) => `${fmt(w.p)} ${Math.round(line(w.p))} off, ${w.blocks !== undefined ? `a walk of ${Math.round(w.blocks)}` : 'no short way'}`).join('; ')}${all.length > walks.length ? `; ${all.length - walks.length} more not planned` : ''} (${ms} ms)`);
+    return best?.p ?? all[0];
+  }
+
+  /** Track RF55: the chests the run stored in (its deposits, the trips home) near the field and usable now (stashChest's `run`). */
+  private storedNear(): Vec3[] {
+    const box = this.seenBox();
+    if (!box) return [];
+    const near = (p: Vec3): boolean =>
+      p.x >= box.min.x - FIELD_CHEST_NEAR && p.x <= box.max.x + FIELD_CHEST_NEAR && p.z >= box.min.z - FIELD_CHEST_NEAR && p.z <= box.max.z + FIELD_CHEST_NEAR && p.y >= box.min.y - FIELD_CHEST_DY && p.y <= box.max.y + FIELD_CHEST_DY;
+    return [...this.storedIn.values()].filter((p) => near(p) && !this.badChests.has(posKey(p)) && !this.refusedBefore(p) && !this.rememberedFull(p) && /chest|barrel/.test(this.d.world.blockAt(p)?.name ?? ''));
   }
 
   /**
@@ -3363,17 +3415,28 @@ export class FarmTask {
       const read = this.memoryRecord(p);
       if (read?.readAt !== undefined && r.at !== undefined && read.readAt > r.at && chestHasRoom(read, items)) return false;
       if (!this.refusedSaid.has(k)) {
-        this.refusedSaid.add(k);
         const ago = r.at !== undefined ? ` ${hoursText(this.now() - r.at)} ago` : '';
-        this.log.info(`farm: not the chest at ${fmt(p)} (full when a run opened it${ago}${r.items?.length ? `, no room for ${r.items.join(', ')}` : ''}; skipped until it is read with room, or in ${hoursText(r.until - this.now())})`);
+        this.skipSaid(p, `full when a run opened it${ago}${r.items?.length ? `, no room for ${r.items.join(', ')}` : ''}; skipped until it is read with room, or in ${hoursText(r.until - this.now())}`);
       }
       return true;
     }
-    if (!this.refusedSaid.has(k)) {
-      this.refusedSaid.add(k);
-      this.log.info(`farm: not the chest at ${fmt(p)} (${r.why} on an earlier run; tried again in ${Math.max(1, Math.round((r.until - this.now()) / 3600_000))} h)`);
-    }
+    if (!this.refusedSaid.has(k)) this.skipSaid(p, `${r.why} on an earlier run; tried again in ${Math.max(1, Math.round((r.until - this.now()) / 3600_000))} h`);
     return true;
+  }
+
+  /**
+   * Track RF55 (Realm check 51): a chest kept out of the choice, said once in the log, and a double chest once for both
+   * halves (`farm: not the chest at 388 74 -63 (nor its other half at 389 74 -63) (full when ...)`): on the Realm the
+   * end stash logged the same skip for 388 74 -63 and for 389 74 -63, the two halves of one double chest.
+   */
+  private skipSaid(p: Vec3, why: string): void {
+    const k = posKey(p);
+    if (this.refusedSaid.has(k)) return;
+    this.refusedSaid.add(k);
+    const halves = chestNeighbours((q) => this.d.world.blockAt(q), p, this.d.world.blockAt(p)?.name ?? '');
+    if (halves.some((h) => this.refusedSaid.has(posKey(h)))) return; // (said with its other half)
+    for (const h of halves) this.refusedSaid.add(posKey(h));
+    this.log.info(`farm: not the chest at ${fmt(p)}${halves.length ? ` (nor its other half at ${halves.map(fmt).join(', ')})` : ''} (${why})`);
   }
 
   /**
@@ -3383,11 +3446,7 @@ export class FarmTask {
   private rememberedFull(p: Vec3): boolean {
     const c = this.memoryRecord(p);
     if (!c || chestHasRoom(c, this.storeNames())) return false;
-    const k = posKey(p);
-    if (!this.refusedSaid.has(k)) {
-      this.refusedSaid.add(k);
-      this.log.info(`farm: not the chest at ${fmt(p)} (remembered full${c.readAt !== undefined ? ` when read ${hoursText(this.now() - c.readAt)} ago` : ''}, no room for ${this.storeNames().join(', ') || 'what I carry'})`);
-    }
+    if (!this.refusedSaid.has(posKey(p))) this.skipSaid(p, `remembered full${c.readAt !== undefined ? ` when read ${hoursText(this.now() - c.readAt)} ago` : ''}, no room for ${this.storeNames().join(', ') || 'what I carry'}`);
     return true;
   }
 

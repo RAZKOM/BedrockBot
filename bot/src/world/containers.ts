@@ -102,6 +102,14 @@ export interface ContainersOptions {
   chestSlotType?: string;
 }
 
+/** Track RF55: what a job's container open waits for (Containers.openGate): the survival kit's bite. */
+export interface OpenGate {
+  /** a bite under way. */
+  busy(): boolean;
+  /** resolves once it ended (or after the kit's longest wait). */
+  wait(): Promise<void>;
+}
+
 export class Containers {
   private readonly source: PacketSource;
   private readonly inventory: Inventory;
@@ -151,6 +159,35 @@ export class Containers {
   /** The container window the server last opened and has not closed. */
   get open(): OpenContainer | undefined {
     return this._open;
+  }
+
+  /**
+   * Track RF55 (Realm check 51): what a job's container open waits for first (`opener`); the survival kit sets it to its
+   * bite. Undefined: no wait.
+   */
+  openGate: OpenGate | undefined;
+  private openings = 0;
+
+  /** Track RF55: a job's container open under way (from before its click to its window or its failure). */
+  get opening(): boolean {
+    return this.openings > 0;
+  }
+
+  /**
+   * Track RF55 (Realm check 51): `fn`, a job's open of a container (a chest's, a cooker's or a crafting table's click
+   * and the wait for its window), after any bite under way (openGate); while it runs `opening` holds the automatic bite
+   * off, and once the window is open the survival kit's other-window rule does (RF45). On the Realm the home unload's
+   * open went out 0.5 s into a bite, twice, and its click cut the bite (`eat: carrot interrupted`, eaten at the third).
+   */
+  async opener<T>(fn: () => Promise<T>): Promise<T> {
+    const g = this.openGate;
+    if (g?.busy()) await g.wait();
+    this.openings++;
+    try {
+      return await fn();
+    } finally {
+      this.openings--;
+    }
   }
 
   onOpen(fn: (c: OpenContainer) => void): () => void {

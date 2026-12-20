@@ -122,7 +122,7 @@ describe.skipIf(!E2E)('@bds nav: pillars with the live settings (Track R2, bds-f
       expect(r.res, r.line).toMatchObject({ reason: 'unreachable' });
       // the cause names the fall (before the column-top fix the pillar rule saw no ring and the "why" search ran out: `budget`)
       expect(r.res, r.line).toMatchObject({ cause: 'rule:falls' });
-      expect((r.res as { note?: string }).note, r.line).toMatch(/^rule falls: a [\d.]+-block fall \([\d.]+ HP\) over the fall budget of [\d.]+ HP$/);
+      expect((r.res as { note?: string }).note, r.line).toMatch(/^a [\d.]+-block fall \([\d.]+ HP\) over the fall budget of [\d.]+ HP$/);
       expect(r.truth.location.y, r.line).toBeLessThan(FEET + 1.5); // never left on a pillar's top
       expect(r.minHealth, r.line).toBe(20);
     }

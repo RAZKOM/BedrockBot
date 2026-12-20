@@ -215,7 +215,7 @@ describe('chat: !wp, !goto <waypoint>, !top', () => {
     await say('!goto spawn');
     expect(walks[1]!.goal).toEqual({ type: 'xz', x: 3, z: 4 });
     expect(await say('!goto 1 -60 2')).toEqual(['walking to 1 -60 2', 'arrived at 1 -60 2']);
-    expect(await say('!goto nowhere')).toEqual(['no waypoint "nowhere" (!wp list)']);
+    expect(await say('!goto nowhere')).toEqual(['goto: no waypoint "nowhere" (!wp list)']); // (Track RF55: its head)
     expect(await say('!goto 1 2')).toEqual(['usage: !goto <waypoint> | x y z']);
     result = { ok: false, reason: 'unreachable' };
     expect(await say('!goto base')).toEqual(['walking to base (10 -60 20)', 'goto: unreachable']);

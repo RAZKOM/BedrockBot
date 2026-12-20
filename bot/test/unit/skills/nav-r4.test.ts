@@ -127,7 +127,7 @@ describe('Track R4: the closed loop (tower: the only way a 5-block fall, a zombi
 
   it('before R4 (no hold): the zombie near ends it unreachable over the fall at full health', async () => {
     const r = await runPair(bw, pair, new Map(), { speed: 1.25, fallHoldTicks: 0, onTick: zombie(0, 100_000) });
-    expect(r.reply).toMatch(/^goto: unreachable \(rule falls: a 5-block fall \(\d+ HP\), no fall that hurts now: a hostile \d+ blocks away[;)]/);
+    expect(r.reply).toMatch(/^goto: unreachable \(a 5-block fall \(\d+ HP\), no fall that hurts now: a hostile \d+ blocks away[;)]/);
     expect(r.damage).toBe(0);
     record('before', 0, 100_000, r);
   }, 120_000);
@@ -136,7 +136,7 @@ describe('Track R4: the closed loop (tower: the only way a 5-block fall, a zombi
     const r = await runPair(bw, pair, new Map(), { speed: 1.25, fallHoldTicks: 0, onTick: zombie(10, 100_000) });
     record('before-edge', 10, 100_000, r);
     expect(r.log.some((l) => l.includes('no longer safe'))).toBe(true);
-    expect(r.reply).toMatch(/^goto: unreachable \(rule falls: a 5-block fall \(\d+ HP\), no fall that hurts now: a hostile \d+ blocks away[;)]/);
+    expect(r.reply).toMatch(/^goto: unreachable \(a 5-block fall \(\d+ HP\), no fall that hurts now: a hostile \d+ blocks away[;)]/);
     expect(r.damage).toBe(0);
   }, 120_000);
 

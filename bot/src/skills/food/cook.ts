@@ -219,6 +219,8 @@ export interface CookContainers {
   onOpen(fn: (c: { id: number; type: string; pos: Vec3 }) => void): () => void;
   onClose(fn: (id: number, byServer: boolean) => void): () => void;
   close(id: number, type?: string): void;
+  /** Track RF55: an open after any bite under way (Containers.opener); without it the click goes at once. */
+  opener?<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 export interface CookMover {
@@ -971,8 +973,13 @@ export class Cooker {
     return n;
   }
 
-  /** Click the furnace and wait for its window and contents. */
-  async open(pos: Vec3): Promise<{ id: number; type: string; block: string; pos: Vec3 } | undefined> {
+  /** Click the furnace and wait for its window and contents (Track RF55: after any bite under way, Containers.opener). */
+  open(pos: Vec3): Promise<{ id: number; type: string; block: string; pos: Vec3 } | undefined> {
+    const c = this.d.containers;
+    return c.opener ? c.opener(() => this.openNow(pos)) : this.openNow(pos);
+  }
+
+  private async openNow(pos: Vec3): Promise<{ id: number; type: string; block: string; pos: Vec3 } | undefined> {
     const { loop, world, containers, source } = this.d;
     const p = { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) };
     const block = world.blockAt(p);

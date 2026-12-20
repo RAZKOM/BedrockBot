@@ -124,24 +124,26 @@ No walk, swim or dig gets there. The brackets name one of four causes:
   fly closer and ask again.
 - `budget: the searches or the walk ran out before the goal`: the bot could not tell in time, or got stuck on a way that
   exists. Ask again from closer or from elsewhere. This answer should not happen: report it.
-- `rule <name>: <what it forbids>`: one of your settings closes the way; changing it would open it. Several rules that
-  only open the way together are joined with `+` and `;`:
+- what a rule forbids (`no digging in the base (protectRadius)`): one of your settings closes the way; changing it would
+  open it. Several rules that only open the way together are joined with `;`. In the game chat a long answer keeps the
+  rules' words and drops the setting names in brackets (`goto: unreachable (no digging in the base; no breaking built
+  blocks)`); the web panel has the whole line:
 
 | The rule | What to do |
 |---|---|
-| `rule protected_area: no digging in the base (protectRadius)` | the way digs within `protectRadius` of home: walk the bot closer yourself, or lower `protectRadius` |
-| `rule built: no breaking built blocks` | the way breaks a block a player placed; the bot never does: open a door or a way yourself |
-| `rule liquid: no digging beside water or lava` | the way digs next to water or lava; open it yourself |
-| `rule gravity: no digging under sand or gravel` | the way digs under sand or gravel; open it yourself |
-| `rule falls: a 20-block fall (16 HP) over the fall budget of 12 HP` | the only way is a fall that hurts too much: heal (the budget is the health above `fallMargin`), carry a water bucket in the hotbar, or build a way down. Other forms: `..., no fall that hurts now: a hostile 10 blocks away` (or `on fire`, `health unknown`), `..., its landing refused at the step-off lately`, `..., no fall that hurts allowed (fallMargin / health)`, `no fall below fallMargin` |
-| `rule dig_budget: at most 12 dug blocks a goto (128 out of a pit), none slow` | the way digs more than the bot may, or a slow block such as obsidian: turn `allowBreak` on, or go part of the way first |
-| `rule place: a goto places no blocks` | the way needs a pillar or a bridge; `!goto` never places blocks |
+| `no digging in the base (protectRadius)` | the way digs within `protectRadius` of home: walk the bot closer yourself, or lower `protectRadius` |
+| `no breaking built blocks` | the way breaks a block a player placed; the bot never does: open a door or a way yourself |
+| `no digging beside water or lava` | the way digs next to water or lava; open it yourself |
+| `no digging under sand or gravel` | the way digs under sand or gravel; open it yourself |
+| `a 20-block fall (16 HP) over the fall budget of 12 HP` | the only way is a fall that hurts too much: heal (the budget is the health above `fallMargin`), carry a water bucket in the hotbar, or build a way down. Other forms: `..., no fall that hurts now: a hostile 10 blocks away` (or `on fire`, `health unknown`), `..., its landing refused at the step-off lately`, `..., no fall that hurts allowed (fallMargin / health)`, `no fall below fallMargin` |
+| `at most 12 dug blocks a goto (128 out of a pit), none slow` | the way digs more than the bot may, or a slow block such as obsidian: turn `allowBreak` on, or go part of the way first |
+| `a goto places no blocks` | the way needs a pillar or a bridge; `!goto` never places blocks |
 
 ### A fall closed only for a moment
 
 When the only way is a fall that hurts and a hostile within 16 blocks or burning is all that stops it, the bot holds
 still (it fights what comes within reach) and goes on 1 s after the hostile leaves. After 30 s it gives up with the
-`rule falls` answer above plus `; held 30 s for a hostile 13 blocks away`. With `hostileFallHp` above 0 it drops away
+fall answer above plus `; held 30 s for a hostile 13 blocks away`. With `hostileFallHp` above 0 it drops away
 instead when the fall is small enough.
 
 A walk that goes the long way round a drop (twice as long as the straight line and more) says why in the log once:

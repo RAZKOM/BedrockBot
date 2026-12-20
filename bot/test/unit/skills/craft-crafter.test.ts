@@ -668,7 +668,7 @@ describe('Crafter on a fake server', () => {
   it('Track B11: the kit\u2019s own operations own the slots (the source of the rule)', () => {
     const kit = readFileSync(new URL('../../../src/skills/survival/index.ts', import.meta.url), 'utf8');
     expect(kit).toMatch(/private exclusive<[\s\S]{0,400}const release = this\.d\.world\.inventory\.own\?\.\(\);[\s\S]{0,200}release\?\.\(\);/);
-    expect(kit).toMatch(/const busy = handsBusy\(sk, this\.d\.world\.inventory\)( \|\| othersWindow\(this\.d\.containers\.open, performance\.now\(\)\))?;/); // (Track RF45: and another job's window)
+    expect(kit).toMatch(/const busy = handsBusy\(sk, this\.d\.world\.inventory\)( \|\| othersWindow\(this\.d\.containers\.open, performance\.now\(\)\))?( \|\| \(this\.d\.containers\.opening \?\? false\))?;/); // (Track RF45: and another job's window; Track RF55: an open under way)
   });
 
   it('a craft with no answer: the grid is given back, the model agrees with the server', async () => {

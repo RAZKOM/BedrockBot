@@ -899,9 +899,9 @@ progress: at most 128 restarts of the budget, and the hard cap of 20 budgets sta
 
 128 blocks is a stair of 2 blocks a level over 64 levels: from the level iron is mined at to the surface. A pocket
 deeper than that, one walled by built blocks or one inside the base stays `unreachable`, and a caller that asked
-why (`GotoOptions.explain`) is told which rule closed it (`rule dig_budget`, `rule built`, `rule protected_area`).
-The furnace step, the bed step and the night rule ask, and say it: `furnace: the walk home failed (unreachable:
-rule protected_area: no digging in the base (protectRadius))` (reach.ts `walkFailWords`); a search that ran out of
+why (`GotoOptions.explain`) is told which rule closed it (the cause `rule:dig_budget`, `rule:built`,
+`rule:protected_area`). The furnace step, the bed step and the night rule ask, and say it: `furnace: the walk home
+failed (unreachable: no digging in the base (protectRadius))` (reach.ts `walkFailWords`); a search that ran out of
 its budget reads `unreachable: budget: ...`, not a closed world.
 
 Measured and the e2e cases: [../early-game.md](../early-game.md) "The way home and the morning after". Unit:
@@ -928,7 +928,7 @@ An unreachable answer carries one of four cause classes (SkillResult `cause`, th
 | Class | `cause` | Meaning | Words |
 |---|---|---|---|
 | (a) | `world` | the world closes the way: no walk, swim or dig gets there even with every owner's rule lifted | `world: no walk, swim or dig gets there` |
-| (b) | `rule:<rule>[+<rule>]` | an owner's rule closes it: lifted alone the way opens (several only together: all named) | `rule <rule>: <what it forbids>` |
+| (b) | `rule:<rule>[+<rule>]` | an owner's rule closes it: lifted alone the way opens (several only together: all named) | `<what it forbids>[; <what the next forbids>]` |
 | (c) | `unloaded` | the goal is in unloaded world (the body heads there first: the frontier end below) | `unloaded: the goal is in unloaded world, walk closer` |
 | (d) | `budget` | the searches ran out before they could tell, or a way under the rules exists and the goto did not make it (a walk that stuck): a bug, the bench hunts it | `budget: the searches or the walk ran out before the goal` |
 
@@ -950,7 +950,11 @@ The rules, by the names the bench's oracle uses too (`REACH_RULES`, `RULE_WORDS`
 | `dig_budget` | more than `DIG_WAY_MAX_BLOCKS` 12 blocks a goto, or a block slower than `DIG_WAY_MAX_TICKS` 200 | 4096 blocks (`RELAXED_DIG_BLOCKS`), `PathRelax.slow` |
 | `place` | placing a block (a pillar, a bridge): `!goto` never places | `allowPlace` with 64 throwaway blocks (`RELAXED_THROWAWAY`) |
 
-A `falls` cause names the fall (`reach.ts fallOnPath`, `fallWords`): `rule falls: a 20-block fall (16 HP) over the fall
+A player's line says what a rule forbids, never its name (Track RF55: `rule protected_area + built: ...` read as code to
+a player; the names stay in `cause` for the queue, the panel and the tests). `!goto`'s end line carries a short form
+for the game chat (`ruleTagShort`, `RULE_SHORT`: the words without the setting names in brackets), so a reply of two
+rules fits 80 bytes whole: `goto: unreachable (no digging in the base; no breaking built blocks)`, the panel the whole
+line. A `falls` cause names the fall (`reach.ts fallOnPath`, `fallWords`): `a 20-block fall (16 HP) over the fall
 budget of 12 HP`, or `..., no fall that hurts now: <why>`, or `..., its landing refused at the step-off lately`.
 
 With `allowBreak` the "why" answer does not count the dig way's 12-block budget (a goto that digs freely was told
@@ -980,7 +984,14 @@ stands, towards the goto's own goal (not a corridor waypoint), the body holding 
 5. None read off: the way is open under the rules, (d) (the bug is the walk's: no rule is named for a goal the owner's
    way reaches), or the open way is walked (below). Several: each alone, those first, then the rest, until one opens
    the way (named alone); none alone: the ones the path broke, together. At most `EXPLAIN_MAX_SEARCHES` 5 searches a
-   goto.
+   goto. A rule whose lifting alone leaves the goal closed off is skipped with no search (`navigator.ts sealedWith`:
+   `goalSealed`, the flood from the goal through what a body may open under the break rules with that rule lifted and
+   the others kept, meets neither the start nor an unloaded cell): its search could only end `none` or cut by its
+   budget. Logged `goto: why search (<rule> lifted): not needed, the goal stays closed off with it lifted (N cells
+   inside)`. On the Realm a goal in a glass pocket in the base took 8 of 8.6 s in four single-rule searches, each cut
+   at its 2 s budget, for the answer the first search had read off (`protected_area` + `built`); the floods stop at the
+   pocket's walls (in the unit case four searches of 2 295 nodes became four floods of 2 cells), and the answer is the
+   same (rf55.test.ts).
 
 The "why" searches ask whether a way exists, not how good it is: the heuristic weighted (`EXPLAIN_WEIGHT` 8), the dig
 price and the dig way's penalty off, the worker's main budget each. No plan they find is walked as it is. A goto

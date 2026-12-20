@@ -216,7 +216,9 @@ describe('RF40 3: the run-end stash takes the next chest when the first has no w
     const end = await f.start({ center: { x: 0.5, y: -60, z: 2.5 }, radius: 8, follow: true, stash: true, say: (m) => s.said.push(m) });
     console.log(`RF40 3: ${f.endLine()}; chest ${JSON.stringify([...s.chest])}; ${s.log.filter((l) => /chest|seeds/.test(l)).join(' | ')}`);
     expect(end).toBe('done');
-    expect(s.log.some((l) => l.includes('not the chest at 0 -60 -10 (no way to it)'))).toBe(true);
+    // (Track RF55: the choice weighs the walk: the walled-off chest is passed over with no walk to it, not tried and dropped)
+    expect(s.log.some((l) => /^farm: chests by walk from .*0 -60 -10 \d+ off, no short way/.test(l))).toBe(true);
+    expect(s.log.some((l) => l.startsWith('farm: goto chest') && l.includes('0 -60 -10'))).toBe(false);
     expect(s.log.some((l) => l.includes('the seeds left were not stored'))).toBe(false);
     expect(s.chest.get('carrot') ?? 0).toBeGreaterThan(0);
   });

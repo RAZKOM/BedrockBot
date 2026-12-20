@@ -363,7 +363,8 @@ describe('F3: a farm job whose nearest chest has no way to it stores the harvest
     console.log(`PF1 F3: ${f.endLine()}; ${s.log.filter((l) => l.includes('chest')).join(' | ')}`);
     expect(end).toBe('done');
     expect(f.endLine()).toMatch(/^farm: done/);
-    expect(s.log).toContain('farm: not the chest at 8 -60 -9 (no way to it): the next deposit goes to another one');
+    // (Track RF55: the choice weighs the walk, so the walled-in chest, with no way to it, is never walked to at all)
+    expect(s.log.filter((l) => l.startsWith('farm: goto chest'))).toEqual([]);
     expect(s.log).toContain('farm: using the chest at 8 -60 22');
     expect(s.stored.get('8,-60,22')?.get('carrot') ?? 0).toBeGreaterThan(2000);
     expect(s.stored.has('8,-60,-9')).toBe(false);

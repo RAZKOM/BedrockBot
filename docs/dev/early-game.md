@@ -710,7 +710,7 @@ ticks without getting a block nearer the goal; a stair gains a block every two o
 ended `furnace: the walk home failed (timeout)` after 36 blocks of its stair).
 
 **A walk that fails says why** (`walkFailWords`). The furnace step, the bed step and the night rule ask the navigator
-why a walk was refused and say it: `furnace: the walk home failed (unreachable: rule protected_area: no digging in the
+why a walk was refused and say it: `furnace: the walk home failed (unreachable: no digging in the
 base (protectRadius))`, `night: shelter unreachable (unreachable: budget: the searches or the walk ran out before the
 goal), attempt 1/3`. `budget` is a search's limit; `world` means nothing gets there.
 

@@ -13,6 +13,7 @@ import { fromDiscord, fromPanel } from '../events/actor.ts';
 import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
 import { aRole, refusalText, requiredRole, roleAllows, roleOf, seesSetting, type Role } from './roles.ts'; // who may do what (decision 0155)
 import { offlineOk } from '../health/panel/client/menu.ts'; // Track RF8 (W1): what still answers while the bot is not in the game
+import { codeWords } from './code-words.ts'; // Track RF55: reason codes in words
 
 /** Longest multi-line block (visible text plus codes) say() lets through when `chatLines` is on; the wire limit is style.ts MAX_WIRE. */
 const MAX_BLOCK = 440;
@@ -792,7 +793,10 @@ export class Chat {
    */
   say(message: string, tag?: TagLike): boolean {
     const scope = currentScope();
-    const ended = this.endSplit(message, toTag(tag) ?? currentTag()); // Track RF53: a job's end line (LineTag.end)
+    const tagged = toTag(tag) ?? currentTag();
+    // Track RF55 (Realm check 51): a reason code in words (code-words.ts), but in a `!say` text (to: 'chat')
+    if (tagged?.to !== 'chat') message = codeWords(message);
+    const ended = this.endSplit(message, tagged); // Track RF53: a job's end line (LineTag.end)
     message = ended.message;
     const t = ended.tag;
     const level: Level = t?.level ?? (scope !== undefined && this.inRun.includes(scope) ? 'normal' : 'verbose');
@@ -826,7 +830,7 @@ export class Chat {
   private endSplit<T extends LineTag | undefined>(message: string, t: T): { message: string; tag: T } {
     if (t?.end === undefined) return { message, tag: t };
     const { end, ...rest } = t;
-    const e = endLines(message, typeof end === 'string' ? end : undefined);
+    const e = endLines(message, typeof end === 'string' ? codeWords(end) : undefined); // (Track RF55: its short form in words too)
     if (e.full !== undefined) this.say(e.full, { level: 'verbose', ...(rest.topic !== undefined ? { topic: rest.topic } : {}), ...(rest.to !== undefined ? { to: rest.to } : {}) });
     return { message: e.chat, tag: rest as T };
   }

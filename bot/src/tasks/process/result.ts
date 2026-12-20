@@ -183,7 +183,7 @@ export function errorResult(e: unknown): JobResult {
 // ---- a reply's words (reply-only commands, a multi-step job's end line) ---------------------------------------------
 
 /** Replies that read as a refusal or a failure (the chat's common forms, nl/plan.ts COMMON_FAIL, and the job words). */
-export const FAIL_RE = /(^usage: |^unknown command |needs a task that can walk|^refused|not available|\bfailed\b|\bstopped\b|\bcannot\b|\bcan't\b|\bunreachable\b|\bgot nothing\b|\bno way\b| must be |^unknown setting|^no command |\bgave up\b|\btimed? ?out\b|^no |^[a-z]+: no [\w ]+ (for|to|in|near|within|known|carried)\b|\bmissing\b|\bnot (found|known|set)\b|^[a-z]+: no \w+ set\b|^[a-z]+: I know no\b)/i;
+export const FAIL_RE = /(^usage: |^unknown command |needs a task that can walk|^refused|not available|\bfailed\b|\bstopped\b|\bcannot\b|\bcan't\b|\bunreachable\b|\bgot nothing\b|\bno way\b| must be |^unknown setting|^no command |\bgave up\b|\btimed? ?out\b|^no |^[a-z]+: no [\w ]+ (for|to|in|near|within|known|carried)\b|\bmissing\b|\bnot (found|known|set)\b|^[a-z]+: no \w+ set\b|^[a-z]+: I know no\b|^[a-z]+: no waypoint\b)/i;
 /** Replies that say the goal was reached, whatever other words they hold. */
 export const OK_RE = /(: done in |already carried|^arrived at |^arrived next to |^here \(|^landed )/i;
 /** An explicit shortfall: some of it is missing (`; short: bed`, `3 skipped`, `skipped: ...`). Never done. */
