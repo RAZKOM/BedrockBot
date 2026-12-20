@@ -45,7 +45,7 @@ describe('home commands', () => {
         unreachable: Array.from({ length: 41 }, () => ({ p, kind: 'chest', reason: 'no path' })),
         pending: Array.from({ length: 76 }, () => p),
       }),
-    ).toBe('chests: 181 within 16 blocks, 140 reachable within 32 path blocks, read 64 (76 pending), 41 unreachable, in 95 s');
+    ).toBe('chests: 181 within 16 blocks, 140 reachable within 32 path blocks, read 64 (76 pending: the home chore reads them next), 41 unreachable, in 95 s');
     expect(scanLine({ ok: false, reason: 'no_home', found: 0, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 0 })).toBe('chests: no home set (!home set)');
   });
 

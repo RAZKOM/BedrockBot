@@ -214,6 +214,26 @@ resume carries on`): cut at its first `; ` or ` (`, a `stopped at 1234/5000 (25%
 `out of`. The `!test` lines are the answer the test asked for. Status answers, questions and refusals are not end lines
 and keep every word (`!vault status`, `!stock`, `!chests`).
 
+**A failed end line keeps its why in the game chat** (Track RF54, Realm check 50: `mine emerald_ore: failed: got 0 of 1
+emerald_ore: the emerald_ore I know near is left alone: inside the protected area round home` was cut at 80 bytes to
+`... the emerald_ore I know near...`, its reason only in the panel). `failShort` in style.ts makes the short form of a
+failure before the head rules, the reason first:
+
+- a line with its state (`<job>: failed: ...`, `<job>: refused: ...`) drops the counts (`got 0 of 1 emerald_ore`,
+  `0/3`) and the subject said again (`the emerald_ore I know near is left alone`) and keeps the reason: `mine
+  emerald_ore: failed: inside the protected area round home`;
+- a failure whose why is in brackets keeps the bracket, the innermost reason when the whole does not fit: `fly: the
+  corridor to home failed: the walk leg to 343 58 -53... (unreachable)`, `goto: stopped short (the rest needs a built
+  block broken...)`;
+- a line that did nothing (`nothing mended`, `made no`, `0/2 got`) or has a `; failed: ` part keeps the head and the
+  first why after it: `get obsidian: 0/1 got in 3 s; no more still lava with a safe place to pour from`.
+
+A job's own short words still win (`end`); they are given where the rule cannot say it well: `!put` with nothing put
+(`put: no 64 carrot went in: it is full`), `!vault fill` stopped by a step (`vault: <the step's words>`), the enchanting
+corner's failed make (`get silk_touch_pickaxe: the enchanting table was not made (no table)`). A line with no failure
+in it goes by the head rules as before. The unit test rf54.test.ts lists every routed command's failure lines with the
+words of the why the chat must keep, each within 80 bytes.
+
 **Replies to the person who asked.** `replyTo` (`whisper` | `chat`, default `whisper`): a reply to a command a
 player typed in the game is whispered to them; `chat` puts it in the public chat (at the whisper level still).
 A console, panel, Discord or queue command has no player to whisper to: its lines go to the chat. A whisper goes

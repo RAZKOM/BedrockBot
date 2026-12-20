@@ -285,7 +285,7 @@ export function flyEndLine(r: FlyOutcome): string {
     case 'in_water':
       return 'fly: I am in water: swim up and stand on dry ground first';
     case 'glide_lost':
-      return `fly: the glide was lost in the air near ${at} (the elytra is at its last use: it is broken); I fell; ${stats}`;
+      return `fly: the glide was lost (the elytra is at its last use: it is broken) in the air near ${at}; I fell; ${stats}`;
     case 'lost':
       return `landed (lost) at ${at}; ${stats}`;
     case 'roof':

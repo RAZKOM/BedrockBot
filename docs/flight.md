@@ -353,8 +353,8 @@ Unbreaking I about 13 600, II about 22 400, III about 29 400.
   left (it has Mending: !mend); I will not fly it until then`.
 - In the air, when the uses left only just cover the way down, it lands early: `landed (the elytra is worn) at ...;
   walking the rest`. A new trip given in the air that the elytra does not cover ends `; landing here first`.
-- If the glide is lost anyway: `fly: the glide was lost in the air near x y z (the elytra is at its last use: it is
-  broken); I fell`. With a water bucket in the hotbar it places water under the fall and survives.
+- If the glide is lost anyway: `fly: the glide was lost (the elytra is at its last use: it is broken) in the air near
+  x y z; I fell`. With a water bucket in the hotbar it places water under the fall and survives.
 - To test: `/replaceitem entity @s slot.inventory 0 elytra 1 374` gives an elytra with 58 uses.
 
 ## An elytra on hand

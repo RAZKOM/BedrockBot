@@ -151,6 +151,18 @@ export interface FarmChestRecord {
   free: number;
   contents: Readonly<Record<string, number>>;
   room: Readonly<Record<string, number>>;
+  /** Track RF54: wall-clock ms of the read (world/cache/chests.ts ChestRecord.readAt). */
+  readAt?: number;
+}
+
+/** Track RF54: `ms` as hours past one, else minutes (`3 h`, `40 min`). */
+function hoursText(ms: number): string {
+  return ms >= 3600_000 ? `${Math.round(ms / 3600_000)} h` : `${Math.max(1, Math.round(ms / 60_000))} min`;
+}
+
+/** Track RF54: the remembered container has room for one of `items` (an unread one, size 0, may). */
+export function chestHasRoom(c: Pick<FarmChestRecord, 'size' | 'free' | 'room'>, items: readonly string[]): boolean {
+  return c.size === 0 || c.free > 0 || items.some((k) => (c.room[k] ?? 0) > 0);
 }
 
 /** Track RF46: `chest 350 66 -31` / `double chest 350 66 -31` (the unload's container names): the position. */
@@ -3302,7 +3314,9 @@ export class FarmTask {
     // Track PF1 (F3): the nearest one the run has not found unusable (CHEST_CHOICES of each origin, nearest first)
     // Track RF45: and not one an earlier run found no way to (the farmland record keeps it CHEST_REFUSED_MS): on the Realm
     // 341 69 -45 and -78 were tried and dropped by every run and named in its end line
-    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)) && !this.refusedBefore(p));
+    // Track RF54 (Realm check 50): and not one remembered full with no room for what goes in (rememberedFull): the run
+    // walked 31 s to 389 74 -63 that two runs before had found full
+    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)) && !this.refusedBefore(p) && !this.rememberedFull(p));
     let found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     // following the field: the bot may be far from the start by now
     const at = o.follow ? this.d.position() : undefined;
@@ -3317,9 +3331,12 @@ export class FarmTask {
    * nearest other one, else home (tripHome) or the full-inventory wait. On the Realm the nearest chest to a field was in a
    * house with no way to it within the walk's bound; the job tried it three times and stopped after 909 carrots.
    */
-  private dropChest(chest: Vec3, why: string, halves: readonly Vec3[] = []): void {
+  private dropChest(chest: Vec3, why: string, halves: readonly Vec3[] = [], items: readonly string[] = []): void {
     if (this.opts?.chest || this.chest !== chest) return;
     if (why === 'no way to it') this.known.refuseChest(chest, why); // (Track RF45: the next runs skip it a while)
+    // Track RF54: a full one too, with both halves and the items it had no room for (refusedBefore: the next runs skip it
+    // for those items until it is read again with room)
+    if (why === 'full') for (const p of [chest, ...halves]) this.known.refuseChest(p, why, undefined, items);
     this.badChests.add(posKey(chest));
     this.badWhy.set(posKey(chest), why);
     for (const p of halves) this.badChests.add(posKey(p)); // (not said again in the stop line)
@@ -3331,16 +3348,60 @@ export class FarmTask {
   /** Track RF45: chests an earlier run found no way to, said once a run in the log. */
   private readonly refusedSaid = new Set<string>();
 
-  /** Track RF45: an earlier run found no way to this chest (within CHEST_REFUSED_MS): kept out of the choice, logged once. */
+  /**
+   * Track RF45: an earlier run found no way to this chest (within CHEST_REFUSED_MS): kept out of the choice, logged once.
+   * Track RF54: or found it full, while every item to store now is one it had no room for and no read of the chest since
+   * (the home memory's, chests()) shows room for one of them.
+   */
   private refusedBefore(p: Vec3): boolean {
     const r = this.known.chestRefused(p);
     if (!r) return false;
     const k = posKey(p);
+    if (r.why === 'full') {
+      const items = this.storeNames();
+      if (items.length > 0 && r.items?.length && !items.every((n) => r.items!.includes(n))) return false;
+      const read = this.memoryRecord(p);
+      if (read?.readAt !== undefined && r.at !== undefined && read.readAt > r.at && chestHasRoom(read, items)) return false;
+      if (!this.refusedSaid.has(k)) {
+        this.refusedSaid.add(k);
+        const ago = r.at !== undefined ? ` ${hoursText(this.now() - r.at)} ago` : '';
+        this.log.info(`farm: not the chest at ${fmt(p)} (full when a run opened it${ago}${r.items?.length ? `, no room for ${r.items.join(', ')}` : ''}; skipped until it is read with room, or in ${hoursText(r.until - this.now())})`);
+      }
+      return true;
+    }
     if (!this.refusedSaid.has(k)) {
       this.refusedSaid.add(k);
       this.log.info(`farm: not the chest at ${fmt(p)} (${r.why} on an earlier run; tried again in ${Math.max(1, Math.round((r.until - this.now()) / 3600_000))} h)`);
     }
     return true;
+  }
+
+  /**
+   * Track RF54: the home memory (chests()) holds the chest as read full, with no room for any item to store now: kept
+   * out of the choice, logged once. Its record is its last read, so a chest read with room since is chosen again.
+   */
+  private rememberedFull(p: Vec3): boolean {
+    const c = this.memoryRecord(p);
+    if (!c || chestHasRoom(c, this.storeNames())) return false;
+    const k = posKey(p);
+    if (!this.refusedSaid.has(k)) {
+      this.refusedSaid.add(k);
+      this.log.info(`farm: not the chest at ${fmt(p)} (remembered full${c.readAt !== undefined ? ` when read ${hoursText(this.now() - c.readAt)} ago` : ''}, no room for ${this.storeNames().join(', ') || 'what I carry'})`);
+    }
+    return true;
+  }
+
+  /** Track RF54: the home memory's record of the container at `p`, if it holds one. */
+  private memoryRecord(p: Vec3): FarmChestRecord | undefined {
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    const z = Math.floor(p.z);
+    return this.d.chests?.()?.near({ x: x + 0.5, y: y + 0.5, z: z + 0.5 }, 1.5).find((c) => c.x === x && c.y === y && c.z === z);
+  }
+
+  /** Track RF54: the items a deposit would store now (the produce and spare seeds, and the end's surplus). */
+  private storeNames(): string[] {
+    return [...new Set([...this.depositables().map((s) => s.name), ...Object.keys(this.surplusCounts())])];
   }
 
   /**
@@ -3473,7 +3534,7 @@ export class FarmTask {
       p.x >= box.min.x - FIELD_CHEST_NEAR && p.x <= box.max.x + FIELD_CHEST_NEAR && p.z >= box.min.z - FIELD_CHEST_NEAR && p.z <= box.max.z + FIELD_CHEST_NEAR && p.y >= box.min.y - FIELD_CHEST_DY && p.y <= box.max.y + FIELD_CHEST_DY;
     const usable = (p: Vec3): boolean => near(p) && !this.badChests.has(posKey(p)) && !this.refusedBefore(p);
     const left = Object.keys(this.surplusCounts());
-    const room = (c: FarmChestRecord): boolean => c.size === 0 || c.free > 0 || left.some((k) => (c.room[k] ?? 0) > 0);
+    const room = (c: FarmChestRecord): boolean => chestHasRoom(c, left);
     const out = new Map<string, Vec3>();
     if (which === 'run') for (const [k, p] of this.storedIn) if (usable(p)) out.set(k, p);
     const center = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 };
@@ -3584,7 +3645,7 @@ export class FarmTask {
     if (full) {
       this.depositWhy = `the chest at ${fmt(chest)} is full`;
       const kind = this.d.world.blockAt(chest)?.name ?? 'chest';
-      this.dropChest(chest, 'full', double ? chestNeighbours((p) => this.d.world.blockAt(p), chest, kind) : []);
+      this.dropChest(chest, 'full', double ? chestNeighbours((p) => this.d.world.blockAt(p), chest, kind) : [], [...new Set([...chosen.values(), ...(exact ?? []).map((m) => m.name)])]);
     } else if (r.total === 0) {
       this.depositWhy = `the chest at ${fmt(chest)} took nothing${r.reason ? ` (${r.reason})` : ' (full?)'}`;
       this.dropChest(chest, 'it took nothing');

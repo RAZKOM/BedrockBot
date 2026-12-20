@@ -255,7 +255,8 @@ export async function silkByTable(d: SilkTableDeps, plan: Extract<TablePlan, { o
   if (site.kind === 'corner') {
     const why = await d.makeItems(plan.shelves, cancelled);
     if (cancelled()) return stop;
-    if (why) return { ok: false, line: `${HEAD}making the enchanting table and its bookshelves failed (${why})` };
+    // (Track RF54: the chat's short words keep the innermost why: `... the enchanting table was not made (no table)`)
+    if (why) return { ok: false, line: `${HEAD}making the enchanting table and its bookshelves failed (${why})`, short: `${HEAD}the enchanting table was not made (${/\(([^()]+)\)\)*$/.exec(why)?.[1] ?? why})` };
     const again = d.spotAgain();
     if (!again) return { ok: false, line: `${HEAD}no place for the enchanting corner by home any more; the table and the bookshelves stay with me` };
     const b = await d.build(again, cancelled);

@@ -619,6 +619,8 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
       if (filling && !filling.done) return reply('vault: filling already (!vault stop ends it)');
       chore.nextTry = -Infinity;
       const w = work({ needSilk: true });
+      // Track RF54: a failed step's own words first in the chat's short form (the line lists the steps done before it)
+      let short: string | undefined;
       const proc = processes.add(
         new WorkProcess(
           'vault',
@@ -630,6 +632,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
             const after = ops.diff();
             if (r.interrupted) return `vault: stopped${did.length ? ` after ${plural(did.length, 'step')}` : ''}`;
             const head = `vault: ${did.length ? `${did.join('; ')}; ` : r.read ? 'read my ender chest; ' : ''}${failed ? passWords(failed) : r.why}`;
+            short = failed ? `vault: ${passWords(failed)}${did.length ? ` (${plural(did.length, 'step')} done first)` : ''}` : undefined;
             return vaultComplete(after) ? head : `${head}; ${[...after.themes.map(themeWords), ...(after.bulk.want ? [bulkWords(after.bulk)] : [])].join(', ')}`;
           },
           cancelSkills,
@@ -639,7 +642,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
       reply('vault: filling my ender vault from the chests at home');
       void proc.result.then((line) => {
         if (filling === proc) filling = undefined;
-        reply(line ?? 'vault: stopped', END_LINE);
+        reply(line ?? 'vault: stopped', short && line ? { ...END_LINE, end: short } : END_LINE);
       });
     },
   });

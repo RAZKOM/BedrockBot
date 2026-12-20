@@ -42,7 +42,7 @@ export function exploreCacheOf(cache: unknown): ExploreCache | undefined {
 
 /** The end line of an explore run. */
 export function exploreEndLine(e: Explorer, state: ExploreState): string {
-  if (state === 'failed') return `${e.summary()}; stopped: ${e.lastError ?? 'failed'}`;
+  if (state === 'failed') return `${e.summary()}; failed: ${e.lastError ?? 'no reason'}`; // (Track RF54: the chat's short form keeps a `; failed: ` why)
   return e.summary();
 }
 

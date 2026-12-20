@@ -58,7 +58,7 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 | `!stock torch`, some in shulker boxes | `torch: 478 in double chest 331 58 -57, 10 in boxes in double chest 334 57 -57 (488 in all)`; a chest holding both: `cobblestone: 2368 in chest 1 0 0 (1728 of them in boxes)` |
 | `!chests` | `chests: 6 remembered (5 reachable, 1 unreachable: !chests unreachable): 4 chests (ores, wood), 1 barrel, 1 double chest \| 3 families, 1 mixed, 1 empty`, then one line per family with its containers, nearest first, and how full they are: `ores and ingots: 2 containers, 12 of 54 slots used: chest 3 -60 2 (ores) 4/27, barrel 0 -60 -4 8/27 (mixed)`; then `empty: ...`, `shulker boxes: ...` (the chest of spares) and, when a container holds more than one family, `1 container holds more than one family: !chests sort moves the stacks to their family's chest` |
 | `!chests sort` | `chests sort: moving stored stacks so each chest holds one family`, then `chests sort: moved 128 oak_log -> chest 3 -60 2 (wood and logs), 10 bread -> chest 5 -60 2 (food)`; with no room: `...; 1 kind stay where they are (no chest of their family and no empty chest has room: add a chest; 10 bread in barrel 0 -60 -4)`; while a build runs: `chests sort: not while a build runs (it takes its blocks from these chests); after the build ends` |
-| `!chests scan` | `chests: reading the containers within 16 blocks of home (walks of up to 64 blocks)`, then `chests: 181 within 16 blocks, 140 reachable within 64 path blocks, read 64 (76 pending), 41 unreachable, in 95 s` |
+| `!chests scan` | `chests: reading the containers within 16 blocks of home (walks of up to 64 blocks)`, then `chests: 181 within 16 blocks, 140 reachable within 64 path blocks, read 64 (76 pending: the home chore reads them next), 41 unreachable, in 95 s`; in chat `chests: read 64 of 181 within 16 blocks, 76 read later, 41 unreachable, in 95 s` |
 | `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear forgets them, !chests scan tries again)`; none: `chests: none unreachable` |
 | `!chests clear` | `chests: forgot 181 containers (41 unreachable); I read them again the next time I stand near home (or !chests scan)` |
 | `!chests label 3 -60 2 wood` | `chests: chest 3 -60 2 (wood) labelled` |
@@ -137,6 +137,24 @@ tries them again at once. A chest on a pillar or on top of a 3-high stack is rea
 A multi-floor house may need more: `!set homeChestWalk 96`. `!set homeChestWalk 0` turns the check off (the radius
 alone, as the crow flies). Unreachable containers are never unloaded into; `!stock` still counts what they held when
 last read.
+
+What `unreachable` usually is, in a large storage room (a Realm home, 182 containers within 24 blocks, 92 unreachable
+before Track RF54):
+
+- **The back half of a double chest in a wall two chests deep.** A chest in a row behind a row, paired with the one in
+  front of it, is one container with it: the bot reads it through the front half. Before, a front chest with a chest
+  beside it and one behind it had no known other half, so every back half was counted as a container and said
+  `unreachable` (about 70 of the 92). The bot now pairs the halves the way the game does (the chest's own pair record), so
+  they no longer count.
+- **A single chest shut in behind another**, between a front chest and the wall: no stand cell is within reach of it.
+  Pair it with the chest in front (place them facing the same way, both to the side), or open the way.
+- **Containers high in a wall** (4 or more blocks over every floor the bot can stand on) or in an owner's build with no
+  stairs: `no path within 4000 nodes`.
+- **Containers upstairs past the walk limit**: `path 46 blocks` with `homeChestWalk` 32; raise it if they matter.
+
+`!chests scan` reads at most 64 containers each time; the rest it found reachable are read by the home chore at the
+next idle moments, said as `26 read later` in the chat line and `(26 pending: the home chore reads them next)` in the
+whole one. The probes are cheap (182 in 1.8 s on the Realm): the time goes on the walks and the reads.
 
 ## Boxing at the chests
 

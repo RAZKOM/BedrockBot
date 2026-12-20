@@ -307,8 +307,8 @@ describe('5: long end lines get a short form in chat (RC48 LOW: 151 and 130 byte
     expect(style.wireSize(obtain)).toBe(130);
     expect(style.chatShort?.(obtain)).toBe('get diamond_pickaxe: done in 7 s, 1 step');
     expect(style.chatShort?.('get x: done')).toBe('get x: done');
-    // the head before the first ` (` when no `; ` head fits
-    expect(style.chatShort?.('get silk_touch_pickaxe: making the enchanting table and its bookshelves failed (crafting 1 enchanting_table made 0 (no table))')).toBe('get silk_touch_pickaxe: making the enchanting table and its bookshelves failed');
+    // the head before the first ` (` when no `; ` head fits (Track RF54: a failure keeps its why, the innermost one here)
+    expect(style.chatShort?.('get silk_touch_pickaxe: making the enchanting table and its bookshelves failed (crafting 1 enchanting_table made 0 (no table))')).toBe('get silk_touch_pickaxe: making the enchanting table and its... (no table)');
     expect(style.chatShort?.('get stone_sword: done in 0 s, 4 steps (gather 3, craft wooden_pickaxe 1, mine stone 2, craft stone_sword 1)')).toBe('get stone_sword: done in 0 s, 4 steps');
     // neither: cut after a whole word
     const cut = style.chatShort?.('get oak_planks: stopped after 120 s, 1 step: !gather 4: 1 of 4 logs in 120 s: 3 flights took 90 s (skeleton); the step was mostly flight') ?? '';

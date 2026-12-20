@@ -110,8 +110,22 @@ A chest dropped for `no way to it` is kept in the farmland record (Track RF45, `
 the runs in that time pass it over (`findChest`), said once a run in the log (`farm: not the chest at x y z (no way to
 it on an earlier run; tried again in 24 h)`). A deposit that stores clears the drop's error (`goto chest: ...`,
 `open chest: ...`) from the run's `lastError`, so it no longer shows in the end detail. On a Realm (check 42) every run
-walked toward the same walled-in chest, dropped it and named it at the end. A full chest, or one that did not open,
-is tried again by the next run as before.
+walked toward the same walled-in chest, dropped it and named it at the end. A chest that did not open is tried again
+by the next run as before.
+
+A full chest is kept there too (Track RF54, Realm check 50: a mid-run trip walked 31 s to a field chest three runs had
+found full, which the home memory never reads: it lies past `homeChestRadius`). `dropChest(chest, 'full', halves,
+items)` refuses the chest and its other half with the names the deposit tried to store and the time (`RefusedChest.at`,
+`items`, both in `farm.json`). `refusedBefore` passes over such a chest only for those items (one full of carrots is
+still tried for potatoes) and not when the home memory's record of it (`FarmDeps.chests`, `memoryRecord`) was read
+after the refusal with room for them (`chestHasRoom`: an unread record, a free slot, or room on a partial stack).
+`findChest` also passes over a chest the home memory holds full with no room for what the run stores now
+(`rememberedFull`; the end's stash already did, `stashChest('known')`). Each is said once a run: `farm: not the chest at
+x y z (full when a run opened it 2 h ago, no room for carrot; skipped until it is read with room, or in 22 h)`, `farm:
+not the chest at x y z (remembered full when read 3 h ago, no room for carrot)`. The home unload planned from the
+records' `free` and `room` before (unloader.ts), so it never walked to a chest remembered full. Tests: rf54.test.ts
+section 2 (the real FarmTask on a field with the planner: the second run never opens the chest the first found full;
+read with room since, it is used; other items; the file).
 
 ## Packet facts
 

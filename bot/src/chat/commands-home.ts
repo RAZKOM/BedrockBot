@@ -31,7 +31,7 @@ import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HomeLogistics, junkCleanLine, putLine, putPick, type ScanReport, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, putLine, putPick, putShort, type ScanReport, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
@@ -180,7 +180,7 @@ export function scanLine(r: ScanReport): string {
   if (r.reason === 'no_home') return 'chests: no home set (!home set)';
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.walk !== undefined) parts.push(`${r.reachable ?? 0} reachable within ${r.walk} path blocks`);
-  parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending)` : ''}`);
+  parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: the home chore reads them next)` : ''}`);
   if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable`);
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
@@ -194,10 +194,13 @@ export function scanLine(r: ScanReport): string {
 /**
  * Track RF53 (Realm check 49: `!chests scan`'s end line was 96 bytes): the scan's end in the game chat's few words, the
  * whole `scanLine` in the panel and the log (LineTag.end): `chests: read 17 of 19 within 24 blocks, 2 unreachable, in 25 s`.
+ * Track RF54 (Realm check 50: `read 64 of 182 ..., 92 unreachable`, 26 not said): the ones left for the home chore too
+ * (`26 read later`).
  */
 export function scanShort(r: ScanReport): string {
   if (r.reason === 'no_home') return scanLine(r);
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
+  if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
   if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable`);
   if (r.failed.length) parts.push(`${r.failed.length} did not open`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
@@ -930,7 +933,14 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track EC1 (RC34): one line, at the end; a short start line only before a long walk or when held
       if (off > PUT_SAY_WALK || processes.paused) reply(`putting ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ` (${Math.round(off)} blocks off)`}`, 'quiet');
       const p = start({ kind: 'put', at, what, pick });
-      endAnswer(p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', END_LINE))); // Track RF35: the panel's POST /api/cmd waits for it
+      // Track RF35: the panel's POST /api/cmd waits for it; Track RF54: nothing went in, the why first in chat (putShort)
+      endAnswer(
+        p.result.then((r) => {
+          if (r?.kind !== 'put') return reply('put: stopped', END_LINE);
+          const short = putShort(r.report, what);
+          reply(putLine(r.report, what), short ? { ...END_LINE, end: short } : END_LINE);
+        }),
+      );
     },
   });
 

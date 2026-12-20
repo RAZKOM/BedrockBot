@@ -258,21 +258,174 @@ export function cutWords(text: string, max: number, size: (s: string) => number 
  */
 export const CHAT_END_BYTES = 80;
 
+/** Track RF54: a count said again before a failure's reason (`got 0 of 1 emerald_ore`, `0/1`). */
+const COUNT_PART = /^(?:(?:got|made|took|mined|placed) )?\d[\d ]*(?: of |\/)\d[\d ]*(?: [\w:+-]+)?$/;
+/** Track RF54: a measure before a bracket's cause (`7.5 blocks from the goal's cell ...`, `uses gained 0`). */
+const MEASURE_PART = /^(?:\d|[a-z ]{1,24} \d+$)/;
+/** Track RF54: the words a failure's reason in brackets follows (`failed (unreachable)`, `nothing mended (...)`). */
+const BEFORE_REASON = /\b(?:failed|refused(?: it| them)?|unreachable|stopped short|gave up|timed out|lost|nothing \w+|made (?:no [\w:]+|0))$/;
+/** Track RF54: a one-word job's reason token, its words in the bracket after it (`goto: timeout (...)`, `come: no_progress (...)`). */
+const TOKEN_REASON = /^[a-z]+: (?:unreachable|timeout|timed_out|corrected|blacklisted|blocked|stuck|no_progress|not_found|refused_player|gate_crowded|failed)$/;
+/** Track RF54: a head that says nothing was done (`nothing mended in 2 s`, `get obsidian: 0/2 got`, `made no chest`, `not built`). */
+const NOTHING_DONE = /\bnothing \w+ed\b|\bmade no\b|\bgot nothing\b|\bnot built\b|: (?:got )?0(?: of |\/)\d/;
+/** Track RF54: a `; ` part that lists what is kept or done rather than why (`kept 16 cobblestone, ...`). */
+const NO_WHY = /^(?:kept|keeping|took|left|carried|picked|\d)/;
+
+/** `text` split at each `sep` outside brackets (`a (b: c): d` at `: ` is `a (b: c)`, `d`). */
+function splitTop(text: string, sep: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && text.startsWith(sep, i)) {
+      out.push(text.slice(from, i));
+      from = i + sep.length;
+      i += sep.length - 1;
+    }
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
+/** Where the bracket opened at `open` closes (its index), or the text's length when it never does. */
+function closeOf(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+/** `text` without its brackets (`0/2 got (0 made, 0 dug) in 30 s` -> `0/2 got in 30 s`). */
+function unbracketed(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    if (text.startsWith(' (', i)) i = closeOf(text, i + 1);
+    else out += text[i];
+  }
+  return out;
+}
+
+/**
+ * `a` then `b` (joined by `sep`) in `max`: whole; else the longer one cut at its end while the other keeps its words
+ * (the other at most half the room); else undefined.
+ */
+function pairIn(a: string, sep: string, b: string, max: number): string | undefined {
+  const whole = `${a}${sep}${b}`;
+  if (wireSize(whole) <= max) return whole;
+  const room = (x: string): number => max - wireSize(x) - wireSize(sep);
+  if (wireSize(a) <= max / 2) return `${a}${sep}${cutWords(b, room(a), wireSize)}`;
+  if (wireSize(b) <= max / 2) return `${cutWords(a, room(b), wireSize)}${sep}${b}`;
+  return undefined;
+}
+
+/** The first ` (` after `from` that follows a failure's words (BEFORE_REASON), or -1. */
+function reasonBracket(text: string, from: number): number {
+  for (let i = text.indexOf(' (', from); i >= 0; i = text.indexOf(' (', i + 1)) if (BEFORE_REASON.test(text.slice(0, i)) || TOKEN_REASON.test(text.slice(0, i))) return i;
+  return -1;
+}
+
+function hasReasonBracket(text: string, from: number): boolean {
+  return reasonBracket(text, from) >= 0;
+}
+
+/** The bracket's words without the measures before its cause (`uses gained 0: nothing came out` -> `nothing came out`). */
+function causeOf(inner: string): string {
+  const parts = splitTop(inner, ': ');
+  while (parts.length > 1 && MEASURE_PART.test(parts[0]!)) parts.shift();
+  return parts.join(': ');
+}
+
+/**
+ * Track RF54 rule 2: `text` with its reason in brackets after the failure's words (reasonBracket after `from`) kept:
+ * whole; else the cause alone in the bracket (causeOf); else the cause cut at its end, or the words before it cut; else
+ * the cause's own reason in brackets (`crafting 1 enchanting_table made 0 (no table)` -> `no table`); else undefined.
+ */
+function bracketShort(text: string, from: number, max: number): string | undefined {
+  const i = reasonBracket(text, from);
+  if (i < 0) return undefined;
+  const before = text.slice(0, i);
+  const inner = text.slice(i + 2, closeOf(text, i + 1));
+  const cause = causeOf(inner);
+  for (const c of [`${before} (${inner})`, `${before} (${cause})`]) if (wireSize(c) <= max) return c;
+  if (wireSize(before) <= max / 2) return `${before} (${cutWords(cause, max - wireSize(before) - 3, wireSize)})`;
+  let deep = cause;
+  for (let j = reasonBracket(deep, 0); j >= 0 && wireSize(deep) + 3 > max / 2; j = reasonBracket(deep, 0)) deep = causeOf(deep.slice(j + 2, closeOf(deep, j + 1)));
+  if (wireSize(deep) + 3 <= max / 2) return `${cutWords(before, max - wireSize(deep) - 3, wireSize)} (${deep})`;
+  return undefined;
+}
+
+/**
+ * Track RF54 (Realm check 50: `mine emerald_ore: failed: got 0 of 1 emerald_ore: the emerald_ore I know near...`, the
+ * why `inside the protected area round home` only in the panel): the chat's form of a failed or refused end line keeps
+ * its reason first, by three rules, the first that applies.
+ * 1. The state said after the job's name (`<job>: failed: ...`, `<job> failed: ...`, `<job>: refused: ...`, as
+ *    tasks/job-alerts.ts endLine and the mine's): what only says again what the head says goes before the reason, a
+ *    count (`got 0 of 1 emerald_ore`) and the job's subject named again (`the emerald_ore I know near is left alone`),
+ *    then the `; ` tail, then the reason's end is cut.
+ * 2. A reason in brackets after the failure's words (`the walk leg to 343 58 -53 failed (unreachable), and ...`,
+ *    `nothing mended (uses gained 0: nothing came out of the furnace yet)`): that bracket is kept, whole, else without
+ *    the measures before its cause (`uses gained 0`), cut at its end, or the words before it cut.
+ * 3. A head that says nothing was done (`mend: nothing mended in 2 s`, `get obsidian: 0/2 got (...) in 30 s`), or a
+ *    `; failed: ` part: the head (its brackets dropped when short of room) and that next part, the why.
+ * Any other line: undefined (chatShort's other forms).
+ */
+export function failShort(full: string, max = CHAT_END_BYTES): string | undefined {
+  const fits = (s: string): boolean => wireSize(s) <= max;
+  const st = /^([^:]+?)(: | )(failed|refused): /.exec(full);
+  if (st) {
+    const name = st[1]!;
+    const [main = '', ...extra] = splitTop(full.slice(st[0].length), '; ');
+    const all = splitTop(main, ': ');
+    const parts = all.some((p) => !COUNT_PART.test(p)) ? all.filter((p) => !COUNT_PART.test(p)) : all;
+    const subject = name.split(' ').slice(1).join(' ');
+    let reason = parts;
+    while (subject && reason.length > 1 && restates(reason[0]!, subject)) reason = reason.slice(1);
+    const lead = `${name}${st[2]}${st[3]}: `;
+    const tail = extra.length ? `; ${extra.join('; ')}` : '';
+    for (const c of [`${lead}${parts.join(': ')}${tail}`, `${lead}${parts.join(': ')}`, `${lead}${reason.join(': ')}`]) if (fits(c)) return c;
+    const said = `${lead}${reason.join(': ')}`;
+    return (hasReasonBracket(said, lead.length - 2) ? bracketShort(said, lead.length - 2, max) : undefined) ?? cutWords(said, max, wireSize);
+  }
+  const at = full.indexOf(': ');
+  const [main = '', ...rest] = splitTop(full, '; ');
+  if (at > 0 && hasReasonBracket(main, at)) return bracketShort(main, at, max);
+  const why = rest.find((p) => p.startsWith('failed: ')) ?? (NOTHING_DONE.test(main) ? rest.find((p) => !NO_WHY.test(p)) : undefined);
+  if (why === undefined) return undefined;
+  for (const head of [main, unbracketed(main)]) {
+    const c = `${head}; ${why}`;
+    if (fits(c)) return c;
+  }
+  return pairIn(unbracketed(main), '; ', why, max);
+}
+
+/** Track RF54: `part` names the job's subject again (`the emerald_ore I know near is left alone`, `the 3 iron_ore ...`). */
+function restates(part: string, subject: string): boolean {
+  return part.startsWith(`the ${subject} `) || new RegExp(`^the \\d+ ${subject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} `).test(part);
+}
+
 /**
  * Track RF52: the game chat's form of a job's end line: the whole line when it fits CHAT_END_BYTES; else `short` (the
- * job's own short words) when it fits; else the line up to its first `; ` or, failing that, its first ` (` when that
+ * job's own short words; Track RF54: cut at their end when they do not fit); else, for a failed or refused line, its
+ * reason first (Track RF54 `failShort`); else the line up to its first `; ` or, failing that, its first ` (` when that
  * fits and keeps more than the job's name (`get diamond_pickaxe: done in 7 s, 1 step`, `get stone_sword: done in 0 s,
  * 4 steps`); else the line cut after a whole word.
  */
 export function chatShort(full: string, short?: string, max = CHAT_END_BYTES): string {
   if (wireSize(full) <= max) return full;
-  if (short !== undefined && wireSize(short) <= max) return short;
+  if (short !== undefined) return wireSize(short) <= max ? short : cutWords(short, max, wireSize); // (Track RF54: the job's own words win, cut at their end)
+  const fail = failShort(full, max);
+  if (fail !== undefined) return fail;
   const name = full.indexOf(': ');
   for (const mark of ['; ', ' (']) {
     const i = full.indexOf(mark);
     if (i > name + 2 && wireSize(full.slice(0, i)) <= max) return full.slice(0, i);
   }
-  return cutWords(short ?? full, max, wireSize);
+  return cutWords(full, max, wireSize);
 }
 
 /**

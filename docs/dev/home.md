@@ -103,8 +103,18 @@ gone agree. The log says `unload:` once.
   (`chestGoal`), open, snapshot, close. A container that does not open is reported and not retried for 2 minutes by
   the chore; one whose block is no container any more is forgotten.
 - Double chests: the window has 54 slots (`inventory_content`). The open half becomes the record (`double: true`, size
-  54), its single same-kind horizontal neighbour the `partner`, which is never a container of its own (not read, not a
-  target, left out of `!chests` and `!stock`).
+  54), its other half the `partner`, which is never a container of its own (not read, not a target, left out of
+  `!chests` and `!stock`). The other half is the one the chest's block entity names (`pairx`, `pairz`, sent with the
+  chunk and by `block_entity_data`; `chestPairOf` in discovery.ts: a cell beside it with a chest of the same kind), else
+  the single same-kind horizontal neighbour (`chestNeighbours`; two or more and no block entity: none recorded).
+- Track RF54 (Realm check 50: 92 of 182 `unreachable`; 71 of them stood behind a double chest in a storage wall two
+  chests deep, the front chest's other half by its contents, with a single chest beside it): the scan pairs the found chests by
+  their block entities before it probes (`pairHalves`: the half read before stays the record, else the one nearer
+  home); the other half gets no record (one it had, unread or stale, is dropped: its contents are its twin's), is not
+  probed, not counted in `found` or `reachable`. When no way reaches the kept half and one reaches the other, the
+  other is probed and becomes the record (`chestGoal` of either half opens the same window). On bds-home (e2e
+  rf54-chests: 5 columns 2 high, 4 of them doubles front to back) 523e3472 found 20, 10 unreachable; now 12, 2 (the
+  two singles shut in behind). Tests: rf54.test.ts section 3.
 
 ### A scan across a lost connection
 
@@ -682,9 +692,11 @@ Verified on BDS 1.26.60.6 (bds-home):
 | ender chest | window_type `container`, 27 slots (the opener's own ender slots) | `container` |
 
 The chest skill sets the slot type per window on the shared Containers when it opens a container
-(`slotTypeForBlock`), so nothing switches the Containers' option. Two chests set next to each other with `/setblock`
-(truth:set) do not pair (27 slots each); two placed by the bot from the same side do (both
-`minecraft:cardinal_direction` east, 54 slots), so the e2e places its double chest with the bot. A barrel opened right
+(`slotTypeForBlock`), so nothing switches the Containers' option. Two chests set next to each other with truth:set
+(the script API's `setPermutation`) do not pair (27 slots each); two placed by the bot from the same side do (both
+`minecraft:cardinal_direction` east, 54 slots), and so do two set by the console's `/setblock` with the same
+`cardinal_direction` (rf54-chests: facing east they pair along z, with `pairx`/`pairz`/`pairlead` in the block
+entity), so the e2e places its double chest with the bot or the console. A barrel opened right
 after it was closed missed one click in a probe (`container_open` timeout); the visit clicks once more after a
 timeout. An ender chest's window takes `container` like a chest (bds-home, Track EC1's e2e).
 

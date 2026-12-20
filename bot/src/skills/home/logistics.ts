@@ -59,7 +59,7 @@ import type { PathResult } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { chestNeighbours, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld } from './discovery.ts';
+import { chestNeighbours, chestPairOf, findContainers, isHomeContainer, visitOrder, visitOrderBanded, type DiscoveryWorld, type FoundContainer } from './discovery.ts';
 import { chestName, fmtPos, partnerKeys, planChests, recordFrom, signOf, unreadRecord } from './memory.ts';
 import { chestGoal, homeArea, standOf, verdict, type HomeAreaLook } from './reach.ts';
 import { bringMatches, countOf, extractChoice, halfBox, planBring, sourceRecords, wholeOk, type BringItem } from './bring.ts'; // Track AS; Track BJ: halves, extracts; Track B13: sourceRecords
@@ -301,6 +301,15 @@ export function putPick(slots: readonly ({ name: string; count: number } | null 
 }
 
 /** Track RF33: a `!put` report in words (`put: 1 bundle into the barrel at 322 64 -56`). */
+/**
+ * Track RF54: `putLine`'s chat form when nothing went in: the why before the place (`put: no 64 carrot went in: it is
+ * full`; the whole line names the container). Undefined when something went in (putLine's own words fit or are cut).
+ */
+export function putShort(r: PutReport, what: string): string | undefined {
+  const moved = Object.values(r.moved).some((n) => n > 0);
+  return moved ? undefined : `put: no ${what} went in${r.reason ? `: ${r.reason}` : ''}`;
+}
+
 export function putLine(r: PutReport, what: string): string {
   const moved = Object.entries(r.moved).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`);
   const where = `${r.block ? `the ${r.block.replace(/^minecraft:/, '')}` : 'the container'} at ${fmtPos(r.at)}`;
@@ -927,7 +936,9 @@ export class HomeLogistics {
     const snap = this.d.skills.snapshot(view) ?? { size: slots.length, counts: {}, stacks: 0, free: slots.length, double: false, room: {}, boxes: { empty: 0, full: 0 } };
     let partner: Vec3 | undefined;
     if (snap.double) {
-      const n = chestNeighbours((q) => this.d.world.blockAt(q), p, kind);
+      // Track RF54: the block entity's pair first (a wall of chests two deep: a chest beside it and one behind it)
+      const be = chestPairOf(this.d.blockEntityAt && ((q) => this.d.blockEntityAt!(q)), (q) => this.d.world.blockAt(q), p, kind);
+      const n = be ? [be] : chestNeighbours((q) => this.d.world.blockAt(q), p, kind);
       if (n.length === 1) {
         partner = n[0];
         mem.delete(partner!); // the other half is no container of its own
@@ -1827,15 +1838,42 @@ export class HomeLogistics {
     rep.unreachable!.push({ p: { x: p.x, y: p.y, z: p.z }, kind: rec.kind, reason });
   }
 
+  /**
+   * Track RF54: the found chests a found chest's block entity pairs with it (chestPairOf), as kept half -> other half: the
+   * kept one is the half read before (its record), else the one nearer home (found is nearest first).
+   */
+  private pairHalves(found: readonly FoundContainer[]): Map<string, FoundContainer> {
+    const out = new Map<string, FoundContainer>();
+    if (!this.d.blockEntityAt) return out;
+    const mem = this.d.memory();
+    const byKey = new Map(found.map((f) => [chestKey(f.p), f]));
+    const taken = new Set<string>();
+    for (const f of found) {
+      if (taken.has(chestKey(f.p))) continue;
+      const q = chestPairOf((p) => this.d.blockEntityAt!(p), (p) => this.d.world.blockAt(p), f.p, f.kind);
+      const g = q ? byKey.get(chestKey(q)) : undefined;
+      if (!g || taken.has(chestKey(g.p))) continue;
+      const read = (x: FoundContainer): boolean => (mem.get(x.p)?.readAt ?? 0) > 0;
+      const [keep, half] = read(g) && !read(f) ? [g, f] : [f, g];
+      out.set(chestKey(keep.p), half);
+      taken.add(chestKey(f.p));
+      taken.add(chestKey(g.p));
+    }
+    return out;
+  }
+
   private async doScan(cancelled: () => boolean, opts: ScanOptions): Promise<ScanReport> {
     const t0 = this.now();
     const r0 = this.requests();
     const rep: ScanReport = { ok: false, found: 0, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 0, radius: this.radius(), unreachable: [], pending: [] };
     let foundKeys: string[] = [];
     let reachKeys: string[] | undefined;
+    /** Track RF54: the halves of double chests a found chest's block entity pairs with it (pairHalves): never one alone. */
+    let halfKeys = new Set<string>();
     const finish = (reason?: string): ScanReport => {
       // a double chest is one container: its other half (a known partner) is not counted
       const halves = partnerKeys(this.d.memory().all());
+      for (const k of halfKeys) halves.add(k); // (Track RF54: the halves the block entities pair)
       if (foundKeys.length) rep.found = foundKeys.filter((k) => !halves.has(k)).length;
       if (reachKeys) rep.reachable = reachKeys.filter((k) => !halves.has(k)).length;
       rep.ok = reason === undefined;
@@ -1871,12 +1909,20 @@ export class HomeLogistics {
         rep.forgotten++;
       }
     }
+    // Track RF54 (Realm check 50): a double chest's halves by the block entities' pair: one container, read through one
+    // half; the other is no container of its own (any record of its own is dropped: unread and unreachable, or a read of
+    // the same window). On the Realm about 70 of the 92 `unreachable` of 182 (71 stood behind a double chest) were the
+    // back halves of a storage wall two chests deep.
+    const twins = this.pairHalves(found);
+    halfKeys = new Set([...twins.values()].map((h) => chestKey(h.p)));
+    for (const h of twins.values()) if (mem.get(h.p)) mem.delete(h.p); // (its contents are its twin's: never counted twice)
     let partners = partnerKeys(mem.all());
-    for (const f of found) if (!mem.get(f.p) && !partners.has(chestKey(f.p))) mem.set(unreadRecord(f.p, f.kind));
+    for (const f of found) if (!mem.get(f.p) && !partners.has(chestKey(f.p)) && !halfKeys.has(chestKey(f.p))) mem.set(unreadRecord(f.p, f.kind));
     const now = this.now();
     const wanted = opts.only ? new Set(opts.only.map(chestKey)) : undefined;
     const todo = found.filter((f) => {
-      if (wanted && !wanted.has(chestKey(f.p))) return false;
+      if (halfKeys.has(chestKey(f.p))) return false; // (Track RF54: its twin stands for both)
+      if (wanted && !wanted.has(chestKey(f.p)) && !(twins.has(chestKey(f.p)) && wanted.has(chestKey(twins.get(chestKey(f.p))!.p)))) return false;
       if (partners.has(chestKey(f.p))) return false; // the other half of a remembered double chest
       const rec = mem.get(f.p);
       if (!opts.force && rec && rec.readAt > 0 && now - rec.readAt < (opts.session ? SESSION_FRESH_MS : READ_FRESH_MS) && !rec.unreachable) {
@@ -1929,13 +1975,32 @@ export class HomeLogistics {
           const st2 = v2?.ok ? standOf(r2) : undefined;
           if (st2 && !st0) this.stands.set(chestKey(f.p), st2);
         }
+        // Track RF54: a double chest is read through either half: the other half when no way reaches this one
+        let via = f;
+        const twin = twins.get(chestKey(f.p));
+        if (!v.ok && twin) {
+          const r3 = await this.d.probe(chestGoal(twin.p), from);
+          if (lost()) return finish('connection lost');
+          probes++;
+          const v3 = r3 ? verdict(r3, walk) : undefined;
+          if (v3?.ok) {
+            v = v3;
+            via = twin;
+            const st3 = standOf(r3);
+            if (st3) this.stands.set(chestKey(twin.p), st3);
+            halfKeys.delete(chestKey(twin.p));
+            halfKeys.add(chestKey(f.p));
+            mem.delete(f.p);
+            if (!mem.get(twin.p)) mem.set(unreadRecord(twin.p, twin.kind)); // (read through this half from now on)
+          }
+        }
         if (!v.ok) {
           this.markUnreachable(f.p, f.kind, v.reason, rep);
           continue;
         }
-        const rec = mem.get(f.p);
+        const rec = mem.get(via.p);
         if (rec?.unreachable) mem.set(reachableAgain(rec));
-        out.push({ f, blocks: v.blocks });
+        out.push({ f: via, blocks: v.blocks });
       }
       rep.probes = probes;
       rep.probeMs = this.now() - p0;

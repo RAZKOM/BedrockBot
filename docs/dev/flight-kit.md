@@ -1076,8 +1076,8 @@ before the cap topped y 352.7 on a cruise of 318: 39 under its cap.
 ### A glide lost in the air
 
 `controller.ts`. When the server has ended the glide in the air and the elytra is at one use, the flight ends
-(`glide_lost`): nothing asks for the glide again, and the reply is `fly: the glide was lost in the air near x y z (the
-elytra is at its last use: it is broken); I fell`. That is what lets the fall guard arm (it does not while anything asks
+(`glide_lost`): nothing asks for the glide again, and the reply is `fly: the glide was lost (the elytra is at its last
+use: it is broken) in the air near x y z; I fell`. That is what lets the fall guard arm (it does not while anything asks
 for the glide): with a water bucket in the hotbar it places the water under the fall and picks it up again (decision
 0049). Without one the body falls. A glide ended in the air on an elytra with uses left is asked for again, as before.
 

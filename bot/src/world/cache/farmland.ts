@@ -2,7 +2,8 @@
 // the chests near a field it found no way to. A cell of a field that is dirt now is tilled only when this record says it
 // was farmland: the owner's dirt (a terrace's step, a path) was never farmland the farmer saw, so it is never tilled. On
 // the Realm the rule before (RF44: dirt with farmland on all four sides) tilled 8 of the owner's step cells, dirt for
-// months. A chest a run found no way to is kept out of the next runs' choice for CHEST_REFUSED_MS.
+// months. A chest a run found no way to is kept out of the next runs' choice for CHEST_REFUSED_MS; Track RF54: so is one a
+// run found full, for the items it had no room for, until it is read again with room (skills/farm/farmer.ts refusedBefore).
 //
 // Like the herd marks (herds.ts) a small sidecar of the world cache's directory, `<cache dir>[/dim<n>]/farm.json`,
 // written with the cache's flush (WorldCache.flush / flushSync) and read lazily on the first lookup; in memory only
@@ -21,7 +22,7 @@ export const FARMLAND_KEEP_MS = 30 * 24 * 3600_000;
 export const FARMLAND_REFRESH_MS = 3600_000;
 /** Cells kept per dimension (the ones seen longest ago dropped). */
 export const FARMLAND_MAX = 65_536;
-/** How long a chest with no way to it stays out of the farm's choice. */
+/** How long a chest with no way to it (Track RF54: or found full) stays out of the farm's choice. */
 export const CHEST_REFUSED_MS = 24 * 3600_000;
 
 /** One farmland cell as last seen. */
@@ -37,6 +38,10 @@ export interface RefusedChest extends Vec3 {
   why: string;
   /** Wall-clock ms. */
   until: number;
+  /** Track RF54: wall-clock ms it was found no use (a read of the chest after it says whether it still is). */
+  at?: number;
+  /** Track RF54: a full chest: the items it had no room for (another item may still go in). */
+  items?: string[];
 }
 
 /** What the farmer uses (WorldCache.farm, or an in-memory FarmlandMemory). */
@@ -49,8 +54,8 @@ export interface FarmlandRecord {
   forget(p: Vec3): void;
   /** Known cells with x, y, z within [min, max] (inclusive). */
   within(min: Vec3, max: Vec3): FarmlandCell[];
-  /** Keep the chest out of the farm's choice for `ms`. */
-  refuseChest(p: Vec3, why: string, ms?: number): void;
+  /** Keep the chest out of the farm's choice for `ms` (Track RF54: `items`, a full chest's items it had no room for). */
+  refuseChest(p: Vec3, why: string, ms?: number, items?: readonly string[]): void;
   /** The chest's refusal while it holds. */
   chestRefused(p: Vec3): RefusedChest | undefined;
 }
@@ -122,6 +127,8 @@ export class FarmlandMemory implements FarmlandRecord {
               const n = ['x', 'y', 'z', 'until'].map((k) => Number(o[k]));
               if (!n.every(Number.isFinite)) continue;
               const c: RefusedChest = { x: n[0]!, y: n[1]!, z: n[2]!, until: n[3]!, why: typeof o.why === 'string' ? o.why : 'no use' };
+              if (Number.isFinite(Number(o.at)) && o.at !== undefined) c.at = Number(o.at);
+              if (Array.isArray(o.items)) c.items = o.items.filter((x): x is string => typeof x === 'string');
               d.chests.set(key(c), c);
             }
         }
@@ -175,9 +182,10 @@ export class FarmlandMemory implements FarmlandRecord {
     return out;
   }
 
-  refuseChest(p: Vec3, why: string, ms = CHEST_REFUSED_MS): void {
+  refuseChest(p: Vec3, why: string, ms = CHEST_REFUSED_MS, items?: readonly string[]): void {
     const dim = this.dimension();
-    this.data(dim).chests.set(key(p), { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), why, until: this.now() + ms });
+    const now = this.now();
+    this.data(dim).chests.set(key(p), { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z), why, until: now + ms, at: now, ...(items?.length ? { items: [...items] } : {}) });
     this.dirty.add(dim);
   }
 

@@ -89,7 +89,12 @@ seed of the crop that stood there (else it notes the cell once in the log).
   open, is full, or takes nothing), it uses the next nearest one (`farm: not the chest at x y z (no way to it): the next
   deposit goes to another one`; a chest it found no way to is passed over by the runs of the next 24 hours, said in the
   log: `farm: not the chest at x y z (no way to it on an earlier run; tried again in 24 h)`; a full double chest is passed over with its other half: `not the chest at x y z (nor
-  its other half at x y z) (full)`); with none left it goes home to unload.
+  its other half at x y z) (full)`); with none left it goes home to unload. A chest a run found full is passed over by
+  the next runs for the items it had no room for, until the home memory reads it again with room, or for 24 hours
+  (`farm: not the chest at x y z (full when a run opened it 2 h ago, no room for carrot; skipped until it is read with
+  room, or in 22 h)`), and so is a chest the home memory holds full with no room for them (`farm: not the chest at x y
+  z (remembered full when read 3 h ago, no room for carrot)`), each said once a run; a chest found full with no room
+  for carrots is still tried for potatoes.
 - With no chest near, it goes home to unload (`inventory full: unloading at home, back in about 2 min`) and comes
   back; it keeps its bone meal and `seedReserve` (32) of each seed.
 - When it runs out of a seed with empty farmland left, it takes more from its chest, then from the home chests.
