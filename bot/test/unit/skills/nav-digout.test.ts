@@ -260,7 +260,7 @@ describe('Track W2 follower: digging out, closed loop', () => {
   it('lipBuilt: unreachable, the goto says it is trapped (protected rim), nothing dug', async () => {
     const { gen, st } = stationWorld('lipBuilt');
     const run = await drive(gen, st.start, goalOf(st));
-    expect(run.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(run.result).toEqual({ ok: false, reason: 'unreachable', shut: 50 }); // (Track RF60: the pool's 50 places, no way out: shut in)
     expect(run.log).toEqual([]);
     const why = run.skills.status().lastGoto!.why ?? '';
     expect(why).toMatch(/^trapped in water: no swim exit and no step to dig \(stone_bricks: protected or built/);

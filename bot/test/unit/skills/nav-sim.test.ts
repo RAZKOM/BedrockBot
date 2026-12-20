@@ -165,7 +165,7 @@ describe('goto on built terrain (closed loop)', () => {
     closed.fill({ x: 4, y: -61, z: 4 }, { x: 10, y: -61, z: 10 }, 'lava');
     closed.put(7, -61, 7, 'stone');
     const proven = await runGoto(closed, { x: 0.5, y: -60, z: 0.5 }, { type: 'block', p: { x: 7, y: -60, z: 7 } });
-    expect(proven.result).toEqual({ ok: false, reason: 'unreachable' });
+    expect(proven.result).toEqual({ ok: false, reason: 'unreachable', shut: 851 }); // (Track RF60: the walled yard is the start's whole region)
     expect(proven.ticks).toBeLessThan(3);
   });
 

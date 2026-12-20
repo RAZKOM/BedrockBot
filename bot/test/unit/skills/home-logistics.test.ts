@@ -50,7 +50,8 @@ describe('home logistics: scan', () => {
 describe('home logistics: walking distance (Track AN)', () => {
   /** A probe answer: a straight path of `blocks` blocks, or no path. */
   const found = (blocks: number, at: Vec3 = { x: blocks, y: 0, z: 0 }): PathResult => ({ status: 'found', path: Array.from({ length: blocks + 1 }, (_, i) => ({ x: at.x - (blocks - i), y: at.y, z: at.z, feet: at.y, move: 'walk' as const, cost: 1 })), cost: blocks, expanded: blocks, ms: 1, unknown: false, limited: false });
-  const none: PathResult = { status: 'none', path: [{ x: 0, y: 0, z: 0, feet: 0, move: 'start', cost: 0 }], cost: 0, expanded: 50, ms: 1, unknown: false, limited: false };
+  // (Track RF60: a probe from home on open ground is cut by its walk bound, `bounded`: an exhaustive `none` would be a start shut in)
+  const none: PathResult = { status: 'none', path: [{ x: 0, y: 0, z: 0, feet: 0, move: 'start', cost: 0 }], cost: 0, expanded: 50, ms: 1, unknown: false, limited: false, bounded: true };
 
   it('probes first, reads the reachable ones, remembers the unreachable ones for an hour; !chests scan (retry) probes them again; homeChestWalk 0 = radius only', async () => {
     let now = 1_000_000;

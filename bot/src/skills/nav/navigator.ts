@@ -1462,8 +1462,10 @@ export class Navigator {
           if (this.active !== a) return;
           this.active = undefined;
           // Track RF58: a start shut in, said with the failure (the callers end soon instead of trying again)
-          // (Track RF60: by its region, whatever its size; an exhaustive region past SHUT_NODES is said, not judged)
-          const sv = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused ? shutVerdict(report.plans, report.segments) : undefined;
+          // (Track RF60: by its region, whatever its size; an exhaustive region past SHUT_NODES is said, not judged; a walk
+          // refused for a named cause, a drop that would hurt or a door that opens only from the far side, keeps its own why)
+          const named = !r0.ok && ('note' in r0 || 'cause' in r0) && ((r0 as { note?: string }).note !== undefined || (r0 as { cause?: string }).cause !== undefined);
+          const sv = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused && !named ? shutVerdict(report.plans, report.segments) : undefined;
           const shut = sv && 'shut' in sv ? sv.shut : undefined;
           if (sv && 'over' in sv) this.log.info(`goto: ${shutOver(sv.over)}`);
           if (shut !== undefined && a.start) this.shutCell = { x: Math.floor(a.start.x), y: Math.floor(a.start.y), z: Math.floor(a.start.z), places: shut, at: Date.now() };

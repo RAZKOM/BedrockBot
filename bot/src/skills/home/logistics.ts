@@ -2196,7 +2196,8 @@ export class HomeLogistics {
         this.log.info(`chests: ${shutWords(cell, sh)} (probed from where I stand): ${plural(todo.length, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
         return finish();
       };
-      if (pos && !fromBot && todo.length > 0) {
+      // (only with the body away from home's block: at home the probes from home are the body's)
+      if (pos && !fromBot && todo.length > 0 && (Math.hypot(pos.x - homeFrom.x, pos.z - homeFrom.z) > 2 || Math.abs(pos.y - homeFrom.y) > 1)) {
         const byBody = (f: FoundContainer): number => Math.hypot(f.p.x + 0.5 - pos.x, f.p.z + 0.5 - pos.z);
         const first = [...todo].sort((a, b) => byBody(a) - byBody(b))[0]!;
         const rb = await this.d.probe(chestGoal(first.p), pos);

@@ -533,7 +533,11 @@ export class BotSkills implements Skills {
       const rep = this.nav.lastReport;
       if (!rep || rep.skipped?.length || rep.plans.length === 0) return r;
       const note = explainFallRefusal(this.nav, this.falls, locateStart(this.nav.grid, this.loop.state.pos), goal, opts);
-      return note ? { ...r, note: r.note ? `${r.note}; ${note}` : note } : r; // after the cause's words
+      if (!note) return r;
+      // (Track RF60: a drop that would hurt is a way out, refused: no start shut in)
+      const out: Extract<SkillResult, { ok: false }> = { ...r, note: r.note ? `${r.note}; ${note}` : note };
+      delete out.shut;
+      return out; // after the cause's words
     } catch (e) {
       this.log.warn(`fall note: ${e instanceof Error ? e.message : String(e)}`);
       return r;

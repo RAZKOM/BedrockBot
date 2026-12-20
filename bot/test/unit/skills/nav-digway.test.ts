@@ -277,7 +277,7 @@ describe('Track W3 navigator: the levels, closed loop', () => {
     for (const [name, re] of [['lipStone', /^trapped in water: no swim exit and no step to dig \(stone: no tool breaks it in time/], ['lipBuilt', /^trapped in water: no swim exit and no step to dig \(stone_bricks: protected or built/]] as const) {
       const { gen, st } = stationWorld(name);
       const run = await drive(gen, st.start, goalOf(st), { digWay: true });
-      expect(run.result, run.info.join('\n')).toEqual({ ok: false, reason: 'unreachable' });
+      expect(run.result, run.info.join('\n')).toEqual({ ok: false, reason: 'unreachable', shut: 50 }); // (Track RF60: the pool's 50 places, no way out: shut in)
       expect(run.log, name).toEqual([]);
       expect(run.skills.status().lastGoto!.why ?? '', name).toMatch(re);
     }
