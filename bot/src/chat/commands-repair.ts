@@ -35,6 +35,7 @@ import { elytraControlOf } from './commands-elytra.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface RepairCommandExtra {
   /** The shared container tracker (tasks/registry.ts): the anvil's window. */
@@ -263,7 +264,7 @@ export function registerRepairCommands(d: CommandDeps, extra: RepairCommandExtra
       }
       // Track K10: from wherever the bot is: the trip home first when the means or the anvil are there (said with its price)
       void controller.fromAnywhere(ask, (line) => reply(line)).then((r) => {
-        for (const line of repairLines(r)) reply(line, 'quiet');
+        for (const line of repairLines(r)) reply(line, END_LINE);
       });
     },
   });

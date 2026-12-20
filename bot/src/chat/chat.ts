@@ -6,7 +6,7 @@ import { createLogger, type Logger } from '../log.ts';
 import { parseText, type ChatLine } from './text.ts';
 import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from './help.ts';
 import { richHelpReplies } from './help-rich.ts'; // chat style (docs/chat-style.md)
-import { colorize, cutWords, Doc, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
+import { colorize, cutWords, Doc, endLines, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
 import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute, tellCommand, type CommandOutputLike, type RouteStatus, type RouteStyle, type RouteVia } from './route.ts'; // the optional /me, /say, /tellraw routes
 import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type LineTag, type Priority, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
@@ -625,7 +625,9 @@ export class Chat {
    */
   sayKept(message: string, tag: TagLike = 'quiet'): boolean {
     const now = Date.now();
-    const base = toTag(tag) ?? { level: 'quiet' as const };
+    const ended = this.endSplit(message, toTag(tag) ?? { level: 'quiet' as const }); // Track RF53: the chat keeps the short form
+    message = ended.message;
+    const base = ended.tag;
     const prio: Priority = base.priority ?? 'reply';
     const t: LineTag = { ...base, priority: prio };
     const scope = currentScope();
@@ -790,7 +792,9 @@ export class Chat {
    */
   say(message: string, tag?: TagLike): boolean {
     const scope = currentScope();
-    const t = toTag(tag) ?? currentTag();
+    const ended = this.endSplit(message, toTag(tag) ?? currentTag()); // Track RF53: a job's end line (LineTag.end)
+    message = ended.message;
+    const t = ended.tag;
     const level: Level = t?.level ?? (scope !== undefined && this.inRun.includes(scope) ? 'normal' : 'verbose');
     const topic = t?.topic ?? topicOf(scope);
     // `asker` and `own`: the game copy is a whisper to the player who asked, or none (levels.ts LineTag.to); an `own`
@@ -812,6 +816,19 @@ export class Chat {
       }
     }
     return onWire ? sent : true;
+  }
+
+  /**
+   * Track RF53: a job's end line (LineTag.end) past CHAT_END_BYTES: the whole line said at the verbose level first (the
+   * panel and the log; the asker's own copy kept to the asker), and the short form (chat/style.ts chatShort) goes on at
+   * the line's own tag, without the flag. Any other line comes back as it is.
+   */
+  private endSplit<T extends LineTag | undefined>(message: string, t: T): { message: string; tag: T } {
+    if (t?.end === undefined) return { message, tag: t };
+    const { end, ...rest } = t;
+    const e = endLines(message, typeof end === 'string' ? end : undefined);
+    if (e.full !== undefined) this.say(e.full, { level: 'verbose', ...(rest.topic !== undefined ? { topic: rest.topic } : {}), ...(rest.to !== undefined ? { to: rest.to } : {}) });
+    return { message: e.chat, tag: rest as T };
   }
 
   /** Commands a person typed (the game, the console, the panel, Discord): their answer is a reply. */

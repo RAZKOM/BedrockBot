@@ -104,7 +104,7 @@ describe('2: a Silk Touch pickaxe stored at home is seen and taken back (RC40: `
     expect(st.stored).toBe(1);
     expect(st.picks).toBe(1); // (the Silk Touch one is no base for a book)
     expect(silk.silkLine(false, st)).toBe('Silk Touch pickaxe: none carried; 1 in the chests at home (!get silk_touch_pickaxe takes it)');
-    expect(silk.silkLine(true, st)).toBe('Silk Touch pickaxe: carried');
+    expect(silk.silkLine(true, st)).toBe('Silk Touch pickaxe: carried; 1 more in the chests at home'); // Track RF53: the stored one too
     // an unreachable chest's is not counted
     expect(silk.silkStock([rec(1, { diamond_pickaxe: 1 }, { silk: { diamond_pickaxe: 1 }, unreachable: { at: 1, why: 'x' } as never })]).stored).toBe(0);
   });

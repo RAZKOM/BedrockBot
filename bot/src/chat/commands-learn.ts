@@ -10,6 +10,7 @@ import type { Logger } from '../log.ts';
 import { pathLine, PathRecorder, validPathName, type LearnedPath } from '../skills/fly/learn/recorder.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface LearnExtra {
   /** Where the paths go (tests: a temp dir); default <dir of the settings file>/paths, or BEDROCKBOT_PATHS_DIR. */
@@ -57,22 +58,22 @@ export function registerLearnCommands(d: CommandDeps, extra: LearnExtra = {}): v
     const folder = dir();
     const line = pathLine(path);
     if (path.samples.length < 2) {
-      say?.(`learn: ${path.name}: nothing recorded (I never saw ${path.player} move; stay within my view)`, 'quiet');
+      say?.(`learn: ${path.name}: nothing recorded (I never saw ${path.player} move; stay within my view)`, END_LINE);
       return;
     }
     if (!folder) {
-      say?.(`learn: ${line} (not saved: no config directory)`, 'quiet');
+      say?.(`learn: ${line} (not saved: no config directory)`, END_LINE);
       return;
     }
     try {
       mkdirSync(folder, { recursive: true });
       writeFileSync(join(folder, `${path.name}.json`), `${JSON.stringify(path)}\n`, 'utf8');
     } catch (e) {
-      say?.(`learn: could not save ${path.name} (${e instanceof Error ? e.message : String(e)})`, 'quiet');
+      say?.(`learn: could not save ${path.name} (${e instanceof Error ? e.message : String(e)})`, END_LINE);
       return;
     }
     log.info(`learn: saved ${line} (${path.ended})`);
-    say?.(`learn: saved ${line}${why === 'landed' ? ' (you landed)' : why === 'limit' ? ' (10 min limit)' : ''}`, 'quiet');
+    say?.(`learn: saved ${line}${why === 'landed' ? ' (you landed)' : why === 'limit' ? ' (10 min limit)' : ''}`, END_LINE);
   };
 
   chat.register({

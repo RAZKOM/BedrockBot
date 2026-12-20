@@ -26,6 +26,7 @@ import { craftControlOf } from './commands-craft.ts';
 import { obtainControlOf } from './commands-kit.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** The waypoint at the middle (the water cell) of the bot's own farm; its y is the soil's. */
 export const FARM_WAYPOINT = 'farm';
@@ -422,7 +423,7 @@ export function registerFarmNewCommands(d: CommandDeps, extra: { clock?: WorldCl
         (end) => {
           control.last = end;
           log.info(end);
-          reply(end, 'quiet');
+          reply(end, END_LINE);
           // the plot may lie a walk from home (outside the base): back home when nothing else is queued
           if (d.task.home?.get()) void pve.returnHome('farm new', { ifIdle: true, timeoutTicks: 6000 });
         },

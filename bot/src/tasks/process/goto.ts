@@ -25,16 +25,16 @@ export interface ProcessMover {
 }
 
 /**
- * Wrap the skills so every walk reads the live settings (allowBreak, allowPlace, closeDoors, sprint):
+ * Wrap the skills so every walk reads the live settings (allowBreak, allowPlace, sprint):
  * the caller's own options win, except that sprint needs both. Used for every process's walking.
+ * closeDoors and closeTrapdoors are the navigator's own (Navigator.closeDoors, set from the settings in
+ * tasks/registry.ts: Track RF53), so a walk on the bare skills closes behind it as well.
  */
 export function settingsMover<M extends ProcessMover>(skills: M, settings: RuntimeSettings): M {
   const goto = (goal: NavGoal, opts: GotoOptions = {}): Promise<SkillResult> =>
     skills.goto(goal, {
       allowBreak: settings.get('allowBreak'),
       allowPlace: settings.get('allowPlace'),
-      closeDoors: settings.get('closeDoors'),
-      closeTrapdoors: settings.get('closeTrapdoors'),
       ...opts,
       sprint: (opts.sprint ?? true) && settings.get('sprint'),
     });

@@ -43,6 +43,7 @@ import { isNight } from '../tasks/night.ts';
 import { NightProcess } from '../tasks/process/night.ts';
 import { buildNeedOf } from '../tasks/process/build.ts';
 import { sheepForBed } from '../skills/survival/bed-place.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface FoodCommandExtra {
   /** The afk task's Containers (world/containers.ts); without it `!cook` cannot open a furnace. */
@@ -440,7 +441,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
       const leave = d.settings.get('foodLeave');
       reply(`gathering ${n} food items (${herdLine()} within ${FOOD_RADIUS}; ${leave > 0 ? `keeping ${leave} wild of each` : 'wild animals'}${withPens ? ', pens down to 2 of each' : ', pens left alone'})`);
       void food.food(n, withPens).result.then((r) => {
-        reply(foodReply(r, n, leave), 'quiet');
+        reply(foodReply(r, n, leave), END_LINE);
       });
     },
   });
@@ -458,7 +459,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
       const list = [...raw.entries()].map(([k, v]) => `${v} ${k}`).join(', ');
       reply(`cooking ${list}`);
       void food.cook().result.then((r) => {
-        reply(r.reason === 'interrupted' && !r.cook ? 'cook: stopped' : cookReply(r.cook, inventoryFoodPoints(world.inventory.slots)), 'quiet');
+        reply(r.reason === 'interrupted' && !r.cook ? 'cook: stopped' : cookReply(r.cook, inventoryFoodPoints(world.inventory.slots)), END_LINE);
       });
     },
   });
@@ -564,7 +565,7 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
       }
       reply(`breeding ${n} ${kind ?? check.area.kind ?? 'animal'} pair${n === 1 ? '' : 's'}${check.atPen && check.area.pen ? ` in the pen at ${cellText(penCentre(check.area.pen))}` : ''}`);
       void p.result.then((r) => {
-        reply(breedReply(r, n), 'quiet');
+        reply(breedReply(r, n), END_LINE);
       });
     },
   });

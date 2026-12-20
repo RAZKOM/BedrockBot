@@ -32,6 +32,7 @@ import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './com
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { plural } from './style.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface ShearCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the eggs chore runs by day. */
@@ -301,7 +302,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
       const proc = processes.add(new ShearProcess(shearDeps, { radius: p.radius, ...(p.max !== undefined ? { max: p.max } : {}), ...(p.colour ? { colour: p.colour } : {}) }));
       void proc.result.then((r) => {
         lastShear = shearReply(r, shearsNow());
-        if (!told.has(proc)) reply(lastShear, 'quiet');
+        if (!told.has(proc)) reply(lastShear, END_LINE);
       });
       reply(c.targets.length ? `shearing ${plural(n, 'sheep', 'sheep')}${p.colour ? ` (${p.colour.replace(/_/g, ' ')})` : ''} of ${c.targets.length} near${processes.paused ? ' (held: !resume)' : ''}` : `shear: checking (${nearLine(p.radius)})`);
     },
@@ -336,7 +337,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
       const proc = processes.add(new EggsProcess(eggDeps, p.radius));
       void proc.result.then((r) => {
         lastEggs = eggsReply(r, eggCounts(inv.slots).total);
-        if (!told.has(proc)) reply(lastEggs, 'quiet');
+        if (!told.has(proc)) reply(lastEggs, END_LINE);
       });
       reply(`picking up eggs: ${eggLine(lyingByKind(lying)).replace(/^no eggs$/, 'none seen yet')}${processes.paused ? ' (held: !resume)' : ''}`);
     },

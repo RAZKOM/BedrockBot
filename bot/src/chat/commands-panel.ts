@@ -15,6 +15,7 @@ import type { Chat } from './chat.ts';
 import { wireItemOf } from '../skills/place/place.ts';
 import { inventorySlot, isOk, slotInfo } from '../skills/survival/screen.ts';
 import { survivalKitOf } from './commands-survival.ts';
+import { END_LINE, type TagLike } from './levels.ts'; // Track RF53: job end lines
 
 const WINDOW_INVENTORY = 0;
 const WINDOW_OFFHAND = 119;
@@ -89,7 +90,7 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
   // Track RF8 (W2): `!hold <slot | item>` puts a hotbar slot or a carried item in the hand (an item in the main inventory is
   // moved into the hotbar first); it stays there until a job of the bot's picks another item (a tool, a weapon, food, a
   // block, a piece to mend), and the reply says so. `!select` (the panel's Select) is the same command.
-  const hold = (name: string) => ({ args, reply }: { args: readonly string[]; reply: (m: string, tag?: 'quiet') => void }): void => {
+  const hold = (name: string) => ({ args, reply }: { args: readonly string[]; reply: (m: string, tag?: TagLike) => void }): void => {
     const hotbar = d.pve?.hotbar;
     const world = d.world;
     if (!hotbar || !world) {
@@ -116,12 +117,12 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
     const moved = world.inventory.slots[want.slot] ?? null;
     void kit.hotbarWhy(want.slot).then((to) => {
       if (typeof to === 'string') {
-        reply(`hold: the ${moved?.name ?? 'item'} did not come into the hotbar: ${to}`, 'quiet');
+        reply(`hold: the ${moved?.name ?? 'item'} did not come into the hotbar: ${to}`, END_LINE);
         return;
       }
       hotbar.select(to);
       const now = world.inventory.slots[to] ?? null;
-      reply(holdLine(to, moved && now?.name !== moved.name ? moved : now), 'quiet');
+      reply(holdLine(to, moved && now?.name !== moved.name ? moved : now), END_LINE);
     });
   };
   chat.register({
@@ -197,7 +198,7 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
         void kit.requests
           .withScreen(async () => (await clear()) ?? 'ok')
           .then((r) => {
-            reply(r === 'ok' ? `offhand: ${h.name} moved back into the inventory` : `offhand clear: ${typeof r === 'string' ? r : r.reason}`, 'quiet');
+            reply(r === 'ok' ? `offhand: ${h.name} moved back into the inventory` : `offhand clear: ${typeof r === 'string' ? r : r.reason}`, END_LINE);
           });
         return;
       }
@@ -226,7 +227,7 @@ export function registerPanelCommands(d: PanelCommandDeps, kitOf: (task: object)
           return 'ok';
         })
         .then((r) => {
-          reply(r === 'ok' ? `offhand: ${want}` : `offhand ${want}: ${typeof r === 'string' ? r : r.reason}`, 'quiet');
+          reply(r === 'ok' ? `offhand: ${want}` : `offhand ${want}: ${typeof r === 'string' ? r : r.reason}`, END_LINE);
         });
     },
   });

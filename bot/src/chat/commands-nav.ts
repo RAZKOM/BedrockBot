@@ -34,6 +34,7 @@ import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
 import { canEatNow } from '../tasks/danger.ts';
 import { CUT_OUTSIDE, walkLeftWords } from '../tasks/process/goto.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';
 /**
@@ -208,10 +209,10 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       // `besideDig` off: a natural block there is not dug out either (a waypoint on sand or an ore is a place, not a dig order)
       void walk(goal, { timeoutTicks: GOTO_TICKS, explain: true, beside: true, besideDig: false },`walking to ${what}`, now ? { urgent: true } : {}).then((r) => {
         // a note: it ended next to, under or within reach of a cell nobody stands in (gotoReply)
-        if (r.ok) reply(gotoReply(what, r), 'quiet');
-        else if (cutShort(r)) reply(`goto: ${CUT_LINE}`, 'quiet'); // Track RF7: not by the player: said
-        else if (r.cause === 'door' && r.note) reply(`goto: ${r.note}`, 'quiet'); // Track DR2: the iron door's own words
-        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
+        if (r.ok) reply(gotoReply(what, r), END_LINE);
+        else if (cutShort(r)) reply(`goto: ${CUT_LINE}`, END_LINE); // Track RF7: not by the player: said
+        else if (r.cause === 'door' && r.note) reply(`goto: ${r.note}`, END_LINE); // Track DR2: the iron door's own words
+        else if (r.reason !== 'interrupted') reply(`goto: ${r.reason}${r.note ? ` (${r.note})` : ''}`, END_LINE); // note
       });
     },
   };
@@ -238,9 +239,9 @@ export function registerNavChat(chat: Chat, d: NavChatDeps): void {
       reply('going up to the surface');
       void walk({ type: 'surface' }, { timeoutTicks: TOP_TICKS, allowPlace: true }, 'going up to the surface').then((r) => {
         const p = d.position();
-        if (r.ok) reply(`on the surface${p ? ` at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : ''}`, 'quiet');
-        else if (cutShort(r)) reply(`top: ${CUT_LINE}`, 'quiet'); // Track RF7
-        else if (r.reason !== 'interrupted') reply(`top: ${r.reason}`, 'quiet');
+        if (r.ok) reply(`on the surface${p ? ` at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}` : ''}`, END_LINE);
+        else if (cutShort(r)) reply(`top: ${CUT_LINE}`, END_LINE); // Track RF7
+        else if (r.reason !== 'interrupted') reply(`top: ${r.reason}`, END_LINE);
       });
     },
   });
@@ -380,7 +381,7 @@ export function registerFaceCommand(chat: Chat, mob: Mobility, store: WaypointSt
         const d = Math.hypot(f.x - me.x, f.z - me.z);
         said = `facing ${stripFormatting(e.username ?? t.name)} (${compass8(f.x - me.x, f.z - me.z)}, ${Math.round(d)} blocks)`;
       }
-      void mob.skills.lookAt(to).then(() => reply(said, 'quiet'));
+      void mob.skills.lookAt(to).then(() => reply(said, END_LINE));
     },
   });
 }

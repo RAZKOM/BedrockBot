@@ -35,6 +35,7 @@ import { waypointStoreOf } from './commands-nav.ts';
 import { queueFileOf } from './commands-queue.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import type { TagLike } from './levels.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** A preview waits this long for its `!portal yes`. */
 export const PORTAL_PREVIEW_MS = 5 * 60_000;
@@ -353,8 +354,8 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         // Track RF31: the waypoint before goes into the book too, so `!portal status` lists both as the line says
         if (moved) book.note(dim, { x: Math.floor(moved.x), y: Math.floor(moved.y), z: Math.floor(moved.z) }, { waypoint: true });
         const prev = moved ? ` (it was ${fmt(moved)}: !portal status lists both)` : '';
-        reply(`${portalBuildLine(e)}; the ${name} waypoint is this one${prev}`, 'quiet');
-      } else if (e.why !== 'stopped') reply(portalBuildLine(e), 'quiet');
+        reply(`${portalBuildLine(e)}; the ${name} waypoint is this one${prev}`, END_LINE);
+      } else if (e.why !== 'stopped') reply(portalBuildLine(e), END_LINE);
     });
   };
 
@@ -485,7 +486,7 @@ export function wirePortalBuild(d: CommandDeps, extra: { values?: Readonly<Recor
         reply(`getting ${n} obsidian: water poured on still lava (obsidianFromLava), the nearest at ${fmt(sites[0]!.lava)}`);
         void p.result.then((e) => {
           if (e.why === 'stopped') return;
-          reply(lavaObsidianLine(e, n), 'quiet');
+          reply(lavaObsidianLine(e, n), END_LINE);
           // Track RF32: what the lava did not give is mined (RC32: `0/2 got ... could not all be dug`, then nothing)
           if (e.got < n && mine) mine(n - e.got);
         });

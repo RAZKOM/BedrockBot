@@ -51,6 +51,7 @@ import { throwSpots } from '../skills/inventory/thrown.ts';
 import { findFishSpot, Fisher, FISH_ROD, rodSlot, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { PenGateGuard } from '../skills/food/gate.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;
@@ -951,7 +952,7 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     chore.unhold(); // (Track RF19: a typed `!mend` ends a `!mend stop`'s hold)
     const p = nether.start({ want: words[0], minutes });
     reply(`mend: to the Nether for quartz, a stay of up to ${minutes} min`);
-    void p.result.then((r) => reply(r.line, r.refused ? undefined : 'quiet'));
+    void p.result.then((r) => reply(r.line, r.refused ? undefined : END_LINE));
   };
 
   d.chat.register({
@@ -1013,11 +1014,11 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
         .then((r) => {
           // the whole line in the log (the reply may be cut at the chat's limit: the post's reason comes last)
           log.info(`mend: the job's end: ${r.line}${r.went ? `; where the points went: ${r.went}` : ''}`);
-          reply(r.line, 'quiet');
+          reply(r.line, END_LINE);
           // (its own line: the end line can be cut at the chat's limit)
-          if (r.went) reply(`mend: where the points went: ${r.went}`, 'quiet');
+          if (r.went) reply(`mend: where the points went: ${r.went}`, END_LINE);
         })
-        .catch((err: unknown) => reply(`mend: failed (${err instanceof Error ? err.message : String(err)})`, 'quiet'))
+        .catch((err: unknown) => reply(`mend: failed (${err instanceof Error ? err.message : String(err)})`, END_LINE))
         .finally(() => {
           if (job === j) job = undefined;
         });

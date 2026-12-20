@@ -30,6 +30,7 @@ import { QuarryProcess } from '../tasks/process/quarry.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** The running quarry / tunnel process by task (tests). */
 const current = new WeakMap<object, () => QuarryProcess | undefined>();
@@ -110,7 +111,7 @@ export function registerQuarryCommands(d: CommandDeps): void {
     p.note = (m, t) => reply(m, t); // the trip home's start line (normal)
     proc = processes.add(p);
     void p.result.then((s) => {
-      if (s !== 'stopped') reply(quarryEndLine(job, s), 'quiet');
+      if (s !== 'stopped') reply(quarryEndLine(job, s), END_LINE);
       // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05), within the trip's cap
       if (s !== 'stopped' && job.lastError?.startsWith('inventory full') && d.task.home?.get() && !tooFarToUnload(d.pve?.position(), d.task.home.get())) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
     });

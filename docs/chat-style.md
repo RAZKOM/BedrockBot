@@ -179,7 +179,8 @@ The default keeps `!build`'s step lines (they carry no level) on Discord and in 
 4. `quiet` for `sayKept` (a job's end line and a question kept past a busy window);
 5. else `verbose`: an untagged line said later (a job's progress, a chore) is not in the quiet chat.
 
-So a new command needs no tag for its answer or its start line, and **tags its end line `quiet`**. A wrapper of
+So a new command needs no tag for its answer or its start line, and **tags its end line `END_LINE`** (`quiet` with the
+end-line flag, below; `END_ALERT` for a failure that needs the owner). A wrapper of
 `chat.say` takes the tag and passes it on (`(m, tag) => say(m, tag)`); a guard test fails otherwise.
 
 **An end line in the game chat is short** (Track RF52, Realm check 48: an anvil's `made one` line of 151 bytes, a
@@ -192,6 +193,26 @@ chat/commands-get.ts: the take from home, the Silk Touch pickaxe, the ender ches
 commands-kit.ts) say their end so, a failed one at `quiet` with the `alert` priority: a failure an owner's command
 ends with reaches the owner (it went at `normal` before, which a panel command's chat never showed, and the job
 alerts' `reached no one` line was all that got there).
+
+**Every owner command's end line takes that rule** (Track RF53, Realm check 49: `!craft`'s end with a table placed was
+81 bytes, `crafted 1 chest (8 oak_planks used) in 0.9 s; crafting table placed and picked up`, and `!chests scan`'s 96).
+`LineTag.end` marks a job's end line, and `Chat.say` and `sayKept` apply `endLines` to it: past 80 bytes the whole line
+goes at `verbose` first (the panel and the log, an asker-only line kept to the asker) and the chat gets the short form
+at the line's own tag. `end` may be the job's own short words (`{ ...END_LINE, end: scanShort(r) }`: `chests: read 17 of
+19 within 24 blocks, 2 unreachable, in 25 s`). The tags are `END_LINE` (`{ level: 'quiet', end: true }`) and `END_ALERT`
+(the `alert` priority too), in levels.ts; `asEnd(tag)` adds the flag to any tag. Before, only the `!get` jobs, the
+obtain job, the farm and `!unload` had a short form (each its own); the rest sent their end at `quiet` whole. They now
+carry the tag: `!craft`, `!compact`, `!chests scan` and `!chests sort`, `!unload`, `!unload junk`, `!put` (a chest and
+the ender chest), `!smelt`, `!furnace`, `!enchant`, `!repair`, `!mend`, `!mending`, `!shear`, `!eggs`, `!fish`, `!farm`
+(its own short words go in as `end`), `!farm new`, `!mine` (`asEnd` keeps a tag it is given), `!cook`, `!breed`,
+`!food`, `!milk`, `!fly` and its trips, `!goto`, `!top`, `!face`, `!come`, `!kill`, `!eat`, `!equip`, `!drop`, `!hold`,
+`!offhand`, `!trade`, `!rockets`, `!elytra`, `!quarry`, `!explore`, `!portal`, `!portal build`, `!get obsidian` by lava,
+`!light`, `!learn`, `!vault fill` and the re-kit after a death, `!gather`, the stall line of a stuck job, `!recover`,
+and the job alerts' `reached no one` end. Two keep their own rules. `!build`'s end is up to 3 lines of 250 bytes with
+`!build more` for the rest (Track B5), and so is an instant build's (the operator job: its stop line ends with `!build
+resume carries on`): cut at its first `; ` or ` (`, a `stopped at 1234/5000 (25%): out of oak_planks` would lose the
+`out of`. The `!test` lines are the answer the test asked for. Status answers, questions and refusals are not end lines
+and keep every word (`!vault status`, `!stock`, `!chests`).
 
 **Replies to the person who asked.** `replyTo` (`whisper` | `chat`, default `whisper`): a reply to a command a
 player typed in the game is whispered to them; `chat` puts it in the public chat (at the whisper level still).

@@ -32,7 +32,7 @@ import { buildKindsOf } from '../tasks/process/build.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { WorkProcess } from '../tasks/process/recover.ts';
 import { homeAnvil } from '../tasks/process/repair.ts';
-import { ANVIL_IRON, fetchSilkPickaxe, isSilkBook, makeSilkPickaxe, silkAway, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
+import { ANVIL_IRON, fetchSilkPickaxe, isSilkBook, makeSilkPickaxe, silkAway, silkCarriedLine, silkLine, silkResult, silkStock, type SilkDeps, type SilkReport } from '../tasks/process/silk.ts';
 import { silkTable } from './commands-silk-table.ts'; // Track ST1
 import { runVault, setVaultControl, VAULT_FILL_STEPS, VAULT_THREAT, VaultChore, passWords, type VaultWork } from '../tasks/process/vault.ts';
 import { choreThreatOf, fightThreatDeps } from '../tasks/mend-threat.ts';
@@ -56,6 +56,7 @@ import { craftLine } from '../skills/craft/crafter.ts';
 import { CANE, GUNPOWDER, isPlainRocketRecipe, materialCounts, PAPER, recipeFlight, ROCKET_FLIGHT, rocketRecipe } from '../skills/fly/rockets.ts';
 import { planVaultRockets, rocketMakeLine, VAULT_CRAFT_MS, type VaultRocketInput } from '../skills/home/vault-rockets.ts';
 import type { VaultMade } from '../skills/home/vault-ops.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface VaultCommandExtra {
   respawn?: { afterRespawn(hook: RespawnHook): void };
@@ -411,6 +412,9 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
   const getC = getControllerOf(task);
   if (getC)
     getC.silkPickaxe = () => {
+      // Track RF53 (Realm check 49: the start line named the anvil plan though one was carried): carried, the answer alone
+      const have = silkSlot(inv.slots);
+      if (have >= 0) return { have: silkCarriedLine(have) };
       // Track RF52: one recorded only where no walk gets to it: said, nothing made
       const away = silkSlot(inv.slots) < 0 ? silkAway(logistics.records()) : undefined;
       if (away) return { error: away.line };
@@ -571,7 +575,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
     if (!r.ok) return tell(r.why ?? 'the emergency box gave nothing');
     const line = `vault: re-kitted from my emergency box (${plural(items, 'item')}${plan.parts ? `: ${plan.parts.join(', ')}` : ''})${wearing ? `; wearing ${plural(wearing, 'piece')}` : ''}`;
     log.info(`${line}: ${movedWords(r.taken)}`);
-    d.chat.say(line, 'quiet');
+    d.chat.say(line, END_LINE);
   });
 
   // ---- !vault -------------------------------------------------------------------------------------------------------
@@ -635,7 +639,7 @@ export function registerVaultCommands(d: CommandDeps, extra: VaultCommandExtra =
       reply('vault: filling my ender vault from the chests at home');
       void proc.result.then((line) => {
         if (filling === proc) filling = undefined;
-        reply(line ?? 'vault: stopped', 'quiet');
+        reply(line ?? 'vault: stopped', END_LINE);
       });
     },
   });

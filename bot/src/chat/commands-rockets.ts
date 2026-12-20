@@ -22,6 +22,7 @@ import { ROCKETS_THREAT, RocketsController, rocketsReply } from '../tasks/proces
 import { craftControlOf } from './commands-craft.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface RocketCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */
@@ -204,7 +205,7 @@ export function registerRocketCommands(d: CommandDeps, extra: RocketCommandExtra
         return;
       }
       reply(`rockets: ${have} of ${want} carried; getting ${want - have}${processes.paused ? ' (held: !resume)' : ''}`);
-      void controller.rockets(want).result.then((r) => reply(rocketsReply(r), 'quiet'));
+      void controller.rockets(want).result.then((r) => reply(rocketsReply(r), END_LINE));
     },
   });
   return controller;

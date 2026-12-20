@@ -56,6 +56,7 @@ import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type St
 import { PortalProcess } from './process/portal.ts';
 import { RecoverProcess, WorkProcess } from './process/recover.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './process/result.ts';
+import { END_LINE } from '../chat/levels.ts'; // Track RF53: job end lines
 
 /** Items within this many blocks of the spot are picked up (they land within 7). */
 export const RECOVER_RADIUS = DEATH_COLLECT_RADIUS;
@@ -978,7 +979,7 @@ export function registerRecoverCommands(d: CommandDeps): RecoverControl | undefi
     void j.run().then(
       (r) => {
         log.info(`recover: ${r.line}`);
-        reply(r.line, 'quiet');
+        reply(r.line, END_LINE);
         if (job === j) job = undefined;
       },
       () => {

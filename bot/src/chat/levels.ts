@@ -70,7 +70,19 @@ export interface LineTag {
    * brake, a death, a stop by the watchdog, a bot that needs help.
    */
   priority?: Priority;
+  /**
+   * Track RF53: the line is a job's end line (an owner command's last line: `crafted ...`, `chests: ...`, `arrived at ...`).
+   * Past CHAT_END_BYTES (chat/style.ts) the game chat gets its short form (chatShort: `end` when it is a string, the job's
+   * own short words) and the panel and the log the whole line, said first at the verbose level (chat.ts Chat.say,
+   * endLines). Status answers, questions and refusals are not end lines: they keep every word.
+   */
+  end?: true | string;
 }
+
+/** Track RF53: a job's end line at the quiet level (LineTag.end). */
+export const END_LINE: LineTag = Object.freeze({ level: 'quiet', end: true });
+/** Track RF53: a job's end line that needs the owner (a failure): the alert priority. */
+export const END_ALERT: LineTag = Object.freeze({ level: 'quiet', priority: 'alert', end: true });
 
 /**
  * The order lines leave past the rate limit: every waiting `alert` before every waiting `reply`, every reply before every
@@ -86,6 +98,11 @@ export type TagLike = Level | LineTag;
 export function toTag(t: TagLike | undefined): LineTag | undefined {
   if (t === undefined) return undefined;
   return typeof t === 'string' ? { level: t } : t;
+}
+
+/** Track RF53: `t` (default `quiet`) as a job's end line (LineTag.end), its level and priority kept. */
+export function asEnd(t?: TagLike): LineTag {
+  return { ...(toTag(t) ?? { level: 'quiet' }), end: true };
 }
 
 export function isLevel(v: unknown): v is Level {

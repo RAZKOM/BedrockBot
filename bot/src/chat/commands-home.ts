@@ -76,6 +76,7 @@ import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { ENDER_CHEST, ENDER_EYE, ENDER_RECIPE, EnderMemory, EnderOps, enderRefusal, enderStatusLine, sessionWords, watchEnder } from '../skills/home/ender.ts'; // Track EC1
 import { boxSpots } from '../skills/container/stash.ts'; // Track EC1: where the carried ender chest is set down
 import { answerLater } from './scope.ts'; // Track RF35: `!put`'s end line is the panel's answer
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -184,6 +185,21 @@ export function scanLine(r: ScanReport): string {
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
   if (r.failed.length) parts.push(`could not open ${r.failed.map((f) => `${fmtPos(f.p)} (${f.reason})`).join(', ')}`);
+  if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
+  const s = r.ms / 1000;
+  parts.push(`in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`);
+  return parts.join(', ');
+}
+
+/**
+ * Track RF53 (Realm check 49: `!chests scan`'s end line was 96 bytes): the scan's end in the game chat's few words, the
+ * whole `scanLine` in the panel and the log (LineTag.end): `chests: read 17 of 19 within 24 blocks, 2 unreachable, in 25 s`.
+ */
+export function scanShort(r: ScanReport): string {
+  if (r.reason === 'no_home') return scanLine(r);
+  const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable`);
+  if (r.failed.length) parts.push(`${r.failed.length} did not open`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
   const s = r.ms / 1000;
   parts.push(`in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`);
@@ -848,7 +864,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         reply(`unload junk: taking the junk out of ${known} known container${known === 1 ? '' : 's'} and throwing it away${processes.paused ? ' (held: !resume)' : ''}`);
         const p = start({ kind: 'unload', junk: true });
         const back = backFrom(); // a throw picked back up on the way is said, not counted as gone
-        void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(junkCleanLine(lessReturned(r.report, back())), back()) : 'unload junk: stopped', 'quiet'));
+        void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(junkCleanLine(lessReturned(r.report, back())), back()) : 'unload junk: stopped', END_LINE));
         return;
       }
       // Track RF8 (W12): the count includes what the unload empties out of the carried boxes first
@@ -856,14 +872,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       const p = start({ kind: 'unload', all: a === 'all' });
       const back = backFrom();
       void p.result.then((r) => {
-        if (r?.kind !== 'unload') return reply('unload: stopped', 'quiet');
+        if (r?.kind !== 'unload') return reply('unload: stopped', END_LINE);
         // Track RF46 (Realm check 43): the game gets the short line, the panel and the log the whole one too (it was 383
         // characters in the game)
         const rep = lessReturned(r.report, back());
         const short = withReturned(unloadShort(rep), back());
         const full = withReturned(unloadLine(rep), back());
-        reply(short, 'quiet');
-        if (full !== short) reply(full, 'verbose');
+        reply(full, { ...END_LINE, end: short }); // Track RF53: the end-line rule of every job (LineTag.end)
       });
     },
   });
@@ -915,7 +930,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track EC1 (RC34): one line, at the end; a short start line only before a long walk or when held
       if (off > PUT_SAY_WALK || processes.paused) reply(`putting ${what} into the ${b.name.replace(/^minecraft:/, '')} at ${fmtPos(at)}${processes.paused ? ' (held: !resume)' : ` (${Math.round(off)} blocks off)`}`, 'quiet');
       const p = start({ kind: 'put', at, what, pick });
-      endAnswer(p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', 'quiet'))); // Track RF35: the panel's POST /api/cmd waits for it
+      endAnswer(p.result.then((r) => reply(r?.kind === 'put' ? putLine(r.report, what) : 'put: stopped', END_LINE))); // Track RF35: the panel's POST /api/cmd waits for it
     },
   });
 
@@ -986,13 +1001,13 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     );
     // (Track RF35: the end line is the command's answer: the panel's POST /api/cmd waits for it, not only 3 s)
     endAnswer(p.result.then((r) => {
-      if (!r) return reply('put: stopped', 'quiet');
+      if (!r) return reply('put: stopped', END_LINE);
       const got = Object.entries(moved).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`);
       const where = sessionWords(r);
       const short = want - done;
       const why = r.value?.reason ?? r.reason;
       if (!got.length) return reply(`put: nothing went into ${where}${why ? `: ${why}` : ''}`, { level: 'normal', priority: 'alert' });
-      reply(`put: ${got.join(', ')} into ${where}${short > 0 ? `; ${short} did not go in${why ? ` (${why})` : ''}` : ''}`, 'quiet');
+      reply(`put: ${got.join(', ')} into ${where}${short > 0 ? `; ${short} did not go in${why ? ` (${why})` : ''}` : ''}`, END_LINE);
     }));
   };
 
@@ -1032,9 +1047,9 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         // have changed since: the owner's /replaceitem, a hopper), as the help says
         const p = start({ kind: 'scan', force: true, retry: true });
         void p.result.then((r) => {
-          if (r?.kind !== 'scan') return reply('chests: scan stopped', 'quiet');
+          if (r?.kind !== 'scan') return reply('chests: scan stopped', END_LINE);
           for (const q of r.report.pending ?? []) chore.appeared(q); // read by the chore at the next idle moment
-          reply(scanLine(r.report), 'quiet');
+          reply(scanLine(r.report), { ...END_LINE, end: scanShort(r.report) });
         });
         return;
       }
@@ -1045,7 +1060,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         if (building()) return reply(sortLine({ ok: false, reason: 'building', moved: [], left: [], chests: 0, requests: 0, ms: 0 }));
         reply(`chests sort: moving stored stacks so each chest holds one family${processes.paused ? ' (held: !resume)' : ''}`);
         const p = start({ kind: 'sort' });
-        void p.result.then((r) => reply(r?.kind === 'sort' ? sortLine(r.report) : 'chests sort: stopped', 'quiet'));
+        void p.result.then((r) => reply(r?.kind === 'sort' ? sortLine(r.report) : 'chests sort: stopped', END_LINE));
         return;
       }
       if (a === 'unreachable') {

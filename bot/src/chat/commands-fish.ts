@@ -20,6 +20,7 @@ import { COOK_NEAR, fishStatusLast, keptLine, rawFishCount, rawKeptWhy, type Foo
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Vec3 } from '../world/types.ts';
 import { plural } from './style.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** `!fish` looks for open water this far round the bot (blocks). */
 export const FISH_NEAR = 32;
@@ -224,7 +225,7 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
         if (current === j) current = undefined;
         lastJob = j;
         lastLine = j.endLine();
-        if (!told.has(j)) reply(lastLine, 'quiet');
+        if (!told.has(j)) reply(lastLine, END_LINE);
       });
       const walk = Math.round(Math.hypot(near.stand.x + 0.5 - mobility.loop.state.pos.x, near.stand.z + 0.5 - mobility.loop.state.pos.z));
       reply(`fishing ${p.n !== undefined ? plural(p.n, 'catch', 'catches') : `for ${p.minutes} min`} at the water ${walk >= 1 ? `${plural(walk, 'block')} off` : 'here'} (${near.water.x} ${near.water.y} ${near.water.z})${processes.paused ? ' (held: !resume)' : ''}`);

@@ -29,6 +29,7 @@ import type { TagLike } from './levels.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { operatorOf } from './commands-operator.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** Track RF26 (F2): a torch's walk is probed first with this budget (the preview walk's, RF15 probeLeg). */
 export const LIGHT_PROBE_NODES = 40_000;
@@ -193,7 +194,7 @@ export function registerLightCommands(d: CommandDeps, extra: { values?: Readonly
     processes.add(p);
     // Track RF26 (F6): the end line is the job's own (`light: done: ...`), said where the asker sees it (an end line is
     // quiet: at the verbose level a late reply reached no one in the game); a stop says its own line
-    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`, r.by === undefined ? 'quiet' : undefined));
+    void p.outcome.then((r) => reply(r.why ?? `light: ${r.state}`, r.by === undefined ? END_LINE : undefined));
   };
 
   const run = (a: LightArgs, sender: Sender, reply: (line: string, tag?: TagLike) => void): void => {

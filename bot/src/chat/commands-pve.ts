@@ -27,6 +27,7 @@ import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { flyControlOf, type FlyControl } from './commands-fly.ts'; // the elytra flee's entry point
 import { STOP_QUIET_MS } from '../tasks/process/manager.ts'; // `!stop`'s quiet (decision 0012 addendum 2026-12-09)
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface PveCommandDeps {
   follow(name: string, o?: { urgent?: boolean }): string;
@@ -274,9 +275,9 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       }
       reply(`coming to ${name}${eating(t)}`);
       void deps.come(name, now ? { urgent: true } : {}).then((r) => {
-        if (r.ok) reply(`here (${name})`, 'quiet');
-        else if (r.reason === 'not_found') reply(`come: I cannot see ${name}`, 'quiet');
-        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`, 'quiet'); // note
+        if (r.ok) reply(`here (${name})`, END_LINE);
+        else if (r.reason === 'not_found') reply(`come: I cannot see ${name}`, END_LINE);
+        else if (r.reason !== 'interrupted') reply(`come: ${r.reason ?? 'failed'}${r.note ? ` (${r.note})` : ''}`, END_LINE); // note
       });
     },
   });
@@ -358,9 +359,9 @@ export function registerPveCommands(chat: Chat, deps: PveCommandDeps | undefined
       reply(`killing ${n} ${type}${eating(t)}`);
       void deps.kill(type, n, { ...(now ? { urgent: true } : {}), ...(pens ? { pens: true } : {}) }).then((r) => {
         if (r.reason === 'refused_player') reply(KILL_REFUSED, 'quiet');
-        else if (r.reason === 'interrupted') reply(`kill ${r.type}: stopped after ${r.killed}/${r.want}`, 'quiet');
-        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, ${killPenWords(r.type, r.penned) ?? 'no more within 32 blocks'}`, 'quiet');
-        else reply(`kill ${r.type}: ${r.killed}/${r.want} done`, 'quiet');
+        else if (r.reason === 'interrupted') reply(`kill ${r.type}: stopped after ${r.killed}/${r.want}`, END_LINE);
+        else if (r.reason === 'none_left') reply(`kill ${r.type}: ${r.killed}/${r.want}, ${killPenWords(r.type, r.penned) ?? 'no more within 32 blocks'}`, END_LINE);
+        else reply(`kill ${r.type}: ${r.killed}/${r.want} done`, END_LINE);
       });
     },
   });

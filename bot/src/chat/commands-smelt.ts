@@ -37,6 +37,7 @@ import type { ChestRecord } from '../world/cache/chests.ts';
 import { homeControlOf } from './commands-home.ts';
 import { NightProcess } from '../tasks/process/night.ts';
 import { JOB_HOME_AT } from '../tasks/pve.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;
@@ -442,7 +443,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const there = near()[0];
       if (there) return reply(`furnace: one stands at ${fmt(there)} already`);
       reply(`furnace: ${furnacesCarried(world.inventory.slots) > 0 ? 'placing the one I carry' : 'crafting one from 8 cobblestone'}${home() ? ' by home' : ' here'}${processes.paused ? ' (held: !resume)' : ''}`);
-      void control.start('furnace').result.then((r) => reply(furnaceLine(r), 'quiet'));
+      void control.start('furnace').result.then((r) => reply(furnaceLine(r), END_LINE));
     },
   });
 
@@ -461,7 +462,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       const n = Math.min(p.n ?? total, total, MAX_SMELT);
       const from = { ...mobility.loop.state.pos };
       const end = (r: SmeltJobResult): void => {
-        reply(smeltLine(r), 'quiet');
+        reply(smeltLine(r), END_LINE);
         if (smeltWalksHome({ from, end: mobility.loop.state.pos, home: home(), reason: r.reason })) void pve.returnHome('smelt', { ifIdle: true, timeoutTicks: 6000 });
       };
       // Track SM2: more than 8 items: the bot's own cookers, side by side (Track RF37: else why one furnace)

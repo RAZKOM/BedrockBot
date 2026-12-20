@@ -151,6 +151,23 @@ along that axis through the cell's centre sweeps; `toggle` when the toggled stat
 open gate has no box; a door panel swings to the perpendicular edge); else blocked. Only cardinal walks
 enter or leave doorway nodes.
 
+**Closed behind by the setting, for every walk (Track RF53).** A door or gate a walk opens is closed behind it when
+`GotoOptions.closeDoors` is true. A caller that says nothing gets the navigator's own value, `Navigator.closeDoors()`,
+which the session sets from the setting `closeDoors` (tasks/registry.ts, next to `ironDoors` and `digWay`). A floor or
+ceiling trapdoor works the same way: `Navigator.closeTrapdoors()` follows the setting `closeTrapdoors`. The process
+mover (`settingsMover`) no longer adds its own copy, so there is one source. Before, only walks through the process
+mover had the setting: on a Realm check the crafter's walk to a cell for its crafting table (`sk.goto` on the bare
+skills) opened a spruce door and left it open while `closeDoors` was on, and `!goto` closed the same door. About 180
+`goto` calls in some 65 files passed no `closeDoors`. Among them are the crafter's, the farmer's, the miner's, the
+builder's runner, the Nether trip's and the portal's, a chore's walks, the stash, the ender chest, the smelter, the
+supply's boxes, the scanner, the fisher and the hunter. All of them close behind now when the setting is on. A caller's
+own value still wins: a pen job asks for `true` whatever the setting says, and a pen's gate is closed by every walk
+(skills/food/gate.ts). No caller passes `false`. The flee's legs, the fights and the dodges go through the process
+mover and followed the setting before as well; the flee's home leg still asks for `true`. e2e `rf53-home` `door` (a
+room with one closed spruce door, `closeDoors` on, `!craft iron_block 1` with no natural cell inside): before, the
+crafter's walk went out by the door and left it open, as on the Realm; now it is closed behind. Unit
+`test/unit/rf53.test.ts`.
+
 ### Trapdoors
 
 Decision 0048; `grid.ts` `hatch` / `hatchLets` / `isPanel`, `astar.ts` `hatchDown` / `climbUpInto` / `hatchUse`. A
@@ -1399,12 +1416,24 @@ that may not be standable and act on being in it, so an `ok` beside the cell wou
 - the quarry's stair climb (`quarry.ts walkStairs`), whose dig over the tread follows a failed walk;
 - the portal's step in (`portal.ts`), which steers by hand from where the walk ends.
 
-The rest pick their cell with `stand` or a probe, or check the body's position afterwards. `!home go`, the older
-`!goto` handler of `chat/commands.ts` (`commands-nav.ts` takes the name back from it) and the flight's own walks pass
-no `beside` and are strict. The flight's wrapper of `pve.walk` passes the caller's options on, so a `!goto` that flies
-part of the way keeps `beside` for its walks. The flight's glide down after a walk (`commands-fly.ts glideFallback`)
-runs only on a walk that failed with no way, so an `ok` beside the cell takes no glide; a beside goal that cannot be
-reached still ends `unreachable`, and the glide search runs as before.
+The rest pick their cell with `stand` or a probe, or check the body's position afterwards. `!home go`, the older `!goto`
+handler of `chat/commands.ts` (`commands-nav.ts` takes the name back from it) and the flight's own walks pass no
+`beside` and are strict (a low floor aside, below). The flight's wrapper of `pve.walk` passes the caller's options on,
+so a `!goto` that flies part of the way keeps `beside` for its walks. The flight's glide down after a walk
+(`commands-fly.ts glideFallback`) runs only on a walk that failed with no way, so an `ok` beside the cell takes no
+glide; a beside goal that cannot be reached still ends `unreachable`, and the glide search runs as before.
+
+**A low floor for every walk (Track RF53).** The low-floor row of the table above holds for every plain `block` goal,
+`beside` or not (`Navigator.lookLowFloor`): an open goal cell whose own column's node just under it has its feet at most
+`LOW_FLOOR_TOP` (0.5) under the cell's floor is that node. That covers a path block's 0.94, farmland, soul sand and a
+bottom slab's 0.5, with no note. On a Realm check the home point was the cell over a grass path (`!home set` with
+coordinates one up from the path block). The idle walk home ended `no way without a placed block ... (0 cells it could
+be reached from)` after 146 ticks, one block off, while `!goto` to the same point arrived. The walk home
+(`pve.returnHome`), `!home go` and every chore's walk to a block now end on the path. `!home set` with no coordinates
+stores the cell of the feet (`blockOf`: feet 94.94 is cell 94, the path's own node), which every walk reached before as
+well. The strict callers listed above are not affected: their cells have a full block under them, an ore hole's or a
+stair's, with no low floor. e2e `rf53-home` `path` (the home point over a grass path, the walk from 12 blocks off):
+before, `unreachable` at once (`goal cell ... is not standable`); now `ok`, the feet at 0.0625 under the cell.
 
 ### A `!goto` that stands as near as it gets
 

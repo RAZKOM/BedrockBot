@@ -226,7 +226,10 @@ changed nothing` in the overworld with andesite in the ground.
    screen), in this order: a free cell next to the feet on natural ground; a free cell on natural
    ground up to 6 blocks off, one up or down included, walked to by a near way first; a free cell next
    to the feet on a built floor (planks, stone bricks), as the last choice. A table set down is picked
-   up after the craft as before. Nothing of the three: `no_table`.
+   up after the craft as before. Nothing of the three: `no_table`. A door or gate these walks open is
+   closed behind them when the setting `closeDoors` is on, as for every walk (Track RF53). The end line
+   in the game chat stops before `; crafting table placed and picked up` when the whole line passes 80
+   bytes; the panel and the log keep it whole (docs/chat-style.md).
 3. Open the screen (above), then batch by batch while something is wanted and possible: replan on the
    live inventory; **choose the output slot first** (a matching stack with room, else an empty slot,
    counting the slots the fill empties; none -> `inventory_full` before anything moves); fill the grid

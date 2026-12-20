@@ -409,6 +409,14 @@ chest, the vault is the bot's kit that it can reach anywhere.
 The bot picks its carried ender chest up only with a Silk Touch pickaxe; any other pickaxe breaks it into obsidian.
 So one Silk Touch pickaxe is part of its kit: the unload never puts it away, and nothing else stores it.
 
+**One carried already**: `!get silk_touch_pickaxe` answers at once (`get silk_touch_pickaxe: I carry one already (slot
+7)`) and starts nothing. `!vault status` says it carries one and counts the ones in the chests at home too
+(`Silk Touch pickaxe: carried; 1 more in the chests at home`). `!stock silk_touch_pickaxe` counts the pickaxes with Silk
+Touch in the chests it has read, whatever their kind (`silk_touch_pickaxe: 1 diamond_pickaxe in double chest 167 60
+-81`; `!stock silk_touch_diamond_pickaxe` asks for one kind), and `!stock diamond_pickaxe` says which of them have it
+(`diamond_pickaxe: 2 in double chest 330 60 -49, 1 in double chest 327 60 -49 (with Silk Touch) (3 in all)`). It knows
+the enchantments of the loose items a chest held when it read it, not of those inside shulker boxes.
+
 **One already in the chests at home** comes first: `!get silk_touch_pickaxe` takes it back (`getting a
 silk_touch_pickaxe: the one in the chests at home`, then `get silk_touch_pickaxe: took the diamond pickaxe with Silk
 Touch out of the chests at home (slot 4); it picks my ender chest up again`), and `!vault status` names it

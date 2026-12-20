@@ -6,7 +6,7 @@ import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/c
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, type ContainerSnapshot } from '../container/chest.ts';
 import { isSpareChest, type PlanChest } from './unloader.ts';
-import { itemMatches, itemQuery, partnerKeys, stockHits, stockRecords, stockTotals } from './stock.ts'; // decision 0065: shared with the storage index
+import { itemMatches, itemQuery, partnerKeys, stockHits, stockRecords, stockTotals, type StockHit } from './stock.ts'; // decision 0065: shared with the storage index
 import { enderStockPart, type EnderMemory } from './ender.ts'; // Track EC1
 import { chestFamily, declaredFamily, FAMILIES, FAMILY_NAMES, familyStacks, familyOfWords, type Family } from './families.ts';
 
@@ -240,7 +240,9 @@ export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | un
   const total = hits.reduce((a, h) => a + h.n, 0) + (e?.n ?? 0);
   // Track RF45 (Realm check 42): the boxes said with their chest: `10 in boxes in double chest 334 57 -57`; before,
   // `478 in double chest 331 58 -57, 10 in double chest 334 57 -57 (all in boxes)` read as if all 488 were boxed
-  const parts = hits.map((h) => `${h.n} in ${h.boxed > 0 && h.boxed === h.n ? 'boxes in ' : ''}${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 && h.boxed < h.n ? ` (${h.boxed} of them in boxes)` : ''}`);
+  // Track RF53: a Silk Touch query names the kinds (`1 diamond_pickaxe in ...`); a plain one how many have Silk Touch
+  const silkWords = (h: StockHit): string => (h.kinds ? '' : !h.silk ? '' : h.silk === h.n ? (h.n === 1 ? ' (with Silk Touch)' : ' (all with Silk Touch)') : ` (${h.silk} with Silk Touch)`);
+  const parts = hits.map((h) => `${h.n} ${h.kinds ? `${h.kinds.join(' and ')} ` : ''}in ${h.boxed > 0 && h.boxed === h.n ? 'boxes in ' : ''}${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 && h.boxed < h.n ? ` (${h.boxed} of them in boxes)` : ''}${silkWords(h)}`);
   if (e) parts.push(e.text);
   return `${q}: ${parts.join(', ')}${parts.length > 1 ? ` (${total} in all)` : ''}`;
 }

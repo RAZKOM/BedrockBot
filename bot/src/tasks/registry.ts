@@ -84,6 +84,7 @@ import { RESPAWN_HEALTH_MS, RESPAWN_WALK_MAX, respawnFarLine } from './respawn.t
 import { AfterDeath, setAfterDeath } from './after-death.ts'; // Track RF36: the way home, the drops and the re-kit first
 import { setOwnDrops } from '../skills/inventory/owned.ts';
 import { keepsInventory } from '../world/game-rules.ts';
+import { END_ALERT } from '../chat/levels.ts'; // Track RF53: job end lines
 
 const TASKS = new Map<string, TaskDefinition>();
 
@@ -193,7 +194,7 @@ export const afkTask: TaskDefinition = {
           stallMs: () => settings.get('stallMinutes') * 60_000, // decision 0152
           creative: () => isCreativeMode(mob.world.self.gameMode) || isSpectator(mob.world.self.gameMode), // Track B33: in creative the automatic processes rest; Track SC1: in a scan's spectator too
           body: () => ({ pos: mob.loop.state.pos, inv: invChanges }),
-          onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, { level: 'quiet', priority: 'alert' }), // an end line (decision 0151), an alert
+          onStall: (p, why) => void ctx.chat.say(`${p.name.split('-')[0]}: stopped, ${why}`, END_ALERT), // an end line (decision 0151), an alert
         })
       : undefined;
     const afk = new AfkTask(ctx.conn, {
@@ -228,6 +229,8 @@ export const afkTask: TaskDefinition = {
       mob.skills.nav.setDigPenalty(() => settings.get('digPenalty'));
       mob.skills.nav.digWay = () => settings.get('digWay'); // a walk with no plain way digs one (natural blocks, never in the base)
       mob.skills.nav.ironDoors = () => settings.get('ironDoors'); // Track DR1: iron doors with their own button, lever or plate
+      mob.skills.nav.closeDoors = () => settings.get('closeDoors'); // Track RF53: every walk, whoever asks for it (the crafter's, a chore's)
+      mob.skills.nav.closeTrapdoors = () => settings.get('closeTrapdoors');
       mob.skills.throwawayReserve = () => settings.get('throwawayMin'); // decision 0051: the scaffold lends it only until a block is left behind
       // long falls and the water bucket clutch; no clutch water is ever planned inside the base
       mob.skills.falls.settings = () => ({ longFalls: settings.get('longFalls'), fallMargin: settings.get('fallMargin'), clutch: settings.get('clutch'), clutchMaxDrop: settings.get('clutchMaxDrop'), hostileFallHp: settings.get('hostileFallHp'), detourFallHp: settings.get('detourFallHp') }); // hostileFallHp, detourFallHp (F23)

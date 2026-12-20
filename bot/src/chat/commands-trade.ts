@@ -30,6 +30,7 @@ import type { Containers } from '../world/containers.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import type { TagLike } from './levels.ts';
 import { plural } from './style.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** `!trades near` reads the villagers within this many blocks. */
 export const READ_RADIUS = 24;
@@ -408,7 +409,7 @@ export class TradeController {
       const line = r?.line ?? `${job.kind === 'read' ? 'trades' : 'trade'}: stopped`;
       this.last = line;
       if (this.job === entry) this.job = undefined;
-      reply(line, 'quiet');
+      reply(line, END_LINE);
     });
   }
 

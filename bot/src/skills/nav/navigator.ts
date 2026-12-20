@@ -83,6 +83,13 @@ const NEAR_SINGLE = 0.25;
 const DOOR_NEAR = 32;
 /** an open goal cell whose own column's node has its feet less than this under the cell's floor is that node's cell (a path block's top 0.94). */
 const BESIDE_LOW_TOP = 0.5;
+/**
+ * Track RF53: a plain `block` goal (no `beside`: the walk home, a chore's) whose open cell is over a floor this much or less
+ * under the cell's floor (a path block's 0.94, farmland, soul sand, a bottom slab's 0.5) is that floor's node: the body on it
+ * stands where it was asked. Before, such a goal was unreachable (Realm check 49: the walk home to a home point over a grass
+ * path searched 146 ticks and ended one block off, `0 cells it could be reached from`, while `!goto` to it arrived).
+ */
+export const LOW_FLOOR_TOP = 0.5;
 
 /** a cell no move enters: a hazard with no box (portal, end portal, end gateway, fire, cobweb, berry bush, powder snow, wither rose); liquids are not. */
 function noEntry(c: TerrainClass): boolean {
@@ -961,6 +968,14 @@ export class Navigator {
   digWay: () => boolean;
   /** Track DR1: iron doors and trapdoors are passed with their own openers (PathOptions.ironDoors), read at every plan; settable (the session: setting `ironDoors`). */
   ironDoors: () => boolean = () => IRON_DOORS_DEFAULT;
+  /**
+   * Track RF53: a door or gate a walk opens is closed behind it when the walk's options say nothing (GotoOptions.closeDoors), read
+   * at every goto; the session sets it from the setting `closeDoors`, so every walk follows it whoever asks for the walk (the
+   * crafter's walk to its table left a door open on the Realm though the setting was on). A caller's own value wins.
+   */
+  closeDoors: () => boolean = () => false;
+  /** Track RF53: the same for a trapdoor in a floor or ceiling (GotoOptions.closeTrapdoors; the setting `closeTrapdoors`). */
+  closeTrapdoors: () => boolean = () => true;
   /** Track RF29: asked at every fence gate a walk with closeDoors opens and at a pen's by any walk (skills/food/gate.ts PenGateGuard); none: no wait. */
   gateGuard: GateGuard | undefined;
   /** a loaded column's section was re-sent since the last tick: the grid caches are dropped at the top of the next tick. */
@@ -1298,8 +1313,8 @@ export class Navigator {
       sprintJump: options.sprintJump ?? false,
       allowBreak: options.allowBreak ?? false,
       allowPlace: options.allowPlace ?? false,
-      closeDoors: options.closeDoors ?? false,
-      closeTrapdoors: options.closeTrapdoors ?? true,
+      closeDoors: options.closeDoors ?? this.closeDoors(), // Track RF53: the live setting when the caller says nothing
+      closeTrapdoors: options.closeTrapdoors ?? this.closeTrapdoors(),
       avoidFarmlandDrops: options.avoidFarmlandDrops ?? false, // the farmer: no fall onto farmland (Track RF37)
       creepDrops: options.creepDrops ?? false, // Track RF40: the farm's step down lands in the cell planned
       explain: options.explain ?? false,
@@ -1920,6 +1935,20 @@ export class Navigator {
     a.beside = { x: gx, y: gy, z: gz, kind, what, why };
     a.planGoal = goal;
     this.log.info(`goto: the goal's cell ${gx},${gy},${gz} (${what}) cannot be stood on: ${why}; the walk ends ${kind === 'in the air' ? 'under' : 'next to'} it`);
+  }
+
+  /**
+   * Track RF53: a plain `block` goal (no `beside`) whose cell is open and whose column's node just under it has its feet
+   * LOW_FLOOR_TOP or less under the cell's floor (a path block, farmland, soul sand, a bottom slab): that node is the goal
+   * (the same node `!goto`'s rule above walks to). Nothing while the cells are not loaded (asked again at the next plan).
+   */
+  private lookLowFloor(a: Active, gx: number, gy: number, gz: number): void {
+    const c = this.grid.cls(gx, gy, gz);
+    if (!c || c.boxes.length > 0 || c.liquid) return;
+    const f = this.grid.stand(gx, gy - 1, gz);
+    if (f === undefined || Number.isNaN(f) || gy - f > LOW_FLOOR_TOP) return;
+    a.planGoal = { type: 'block', p: { x: gx, y: gy - 1, z: gz } };
+    this.log.info(`goto: the goal's cell ${gx},${gy},${gz} is over ${this.grid.cls(gx, gy - 1, gz)?.name ?? '?'} (feet ${+f.toFixed(4)}): its node`);
   }
 
   /** the end of a walk next to a goal nobody stands in: the report's `beside` and the reply's note. */
@@ -3623,6 +3652,7 @@ export class Navigator {
         const stairs = c?.floor && c.top === 1 && !c.fullCube && this.grid.stand(gx, gy + 1, gz) === gy + 1;
         // next to it (planGoal set) when a player could walk up to it: decided before the first plan, no failure counted
         if (!stairs && a.opts.beside && a.beside === undefined) this.lookBeside(a, gx, gy, gz);
+        else if (!stairs && !a.opts.beside && a.planGoal === a.goal) this.lookLowFloor(a, gx, gy, gz); // Track RF53
         if (stairs) {
           a.planGoal = { type: 'block', p: { x: gx, y: gy + 1, z: gz } };
         } else if (a.beside || a.planGoal !== a.goal) {

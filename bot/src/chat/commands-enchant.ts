@@ -24,6 +24,7 @@ import { waypointStoreOf } from './commands-nav.ts';
 import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
 import { currentScope } from './scope.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 /** Track ST1: the table's enchanter and its one-at-a-time chain, for the Silk Touch rolls (chat/commands-vault.ts). */
 export interface EnchantControl {
@@ -240,7 +241,7 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
         return;
       }
       const proc = processes.add(new EnchantProcess(enchantDeps, { ...p, owner: owner(sender) }, serial));
-      void proc.result.then((r) => reply(r.line, 'quiet'));
+      void proc.result.then((r) => reply(r.line, END_LINE));
     },
   });
 
@@ -264,7 +265,7 @@ export function registerEnchantCommands(d: CommandDeps, extra: EnchantCommandExt
         return;
       }
       const proc = processes.add(new BrewProcess(brewDeps, r, serial));
-      void proc.result.then((x) => reply(x.line, 'quiet'));
+      void proc.result.then((x) => reply(x.line, END_LINE));
     },
   });
 }

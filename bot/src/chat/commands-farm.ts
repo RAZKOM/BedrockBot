@@ -33,7 +33,7 @@ import type { Chat } from './chat.ts';
 import type { ChatLine } from './text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
 import type { TrampleWatch } from '../skills/farm/trample.ts';
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { asEnd, END_LINE, type TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { EXTRA_CROPS, extraKindOf, type ExtraKind } from '../skills/farm/extra.ts'; // Track FD1
 
 /** `!farm new` (chat/commands-farm-new.ts) registers here; `!farm new ...`, `!farm stop` and `!farm status` reach it. */
@@ -150,10 +150,8 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const note = (m: string, t?: TagLike) => (started ? reply(m, t) : early.push(m));
       // Track RF44 (Realm check 41): the game gets the end's short line, the panel and the log the whole one too (the
       // done line of a terraced field was 326 characters in chat)
-      const onEnd = (m: string, full?: string): void => {
-        reply(m, 'quiet');
-        if (full !== undefined && full !== m) reply(full, 'verbose');
-      };
+      // (Track RF53: through the end-line rule of every job, LineTag.end, the farm's short line its short words)
+      const onEnd = (m: string, full?: string): void => reply(full ?? m, { ...END_LINE, end: m });
       reply(c.farm(r, { wait, ...(only ? { only } : {}), onEnd, onNote: note }));
       started = true;
       for (const m of early.splice(0)) reply(m);
@@ -170,8 +168,8 @@ export function registerFarmChat(chat: Chat, c: FarmController | undefined): voi
       const p = parseMineArgs(args); // several kinds
       if ('error' in p) return reply(p.error);
       const first = p.kinds[0]!;
-      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m, t) => reply(m, t ?? 'quiet')));
-      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m, t) => reply(m, t ?? 'quiet'), p.kinds));
+      if (p.kinds.length === 1) return reply(c.mine(first.block, first.count, (m, t) => reply(m, asEnd(t))));
+      reply(c.mine(first.block, p.kinds.reduce((x, k) => x + k.count, 0), (m, t) => reply(m, asEnd(t)), p.kinds));
     },
   });
 }

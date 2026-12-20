@@ -149,8 +149,13 @@ export function noSilkThere(r: ChestRecord): boolean {
  * home`. On the Realm (check 40) the line said `none` while the chest memory held the one the unload had stored.
  */
 export function silkLine(carried: boolean, s: SilkStock): string {
-  if (carried) return 'Silk Touch pickaxe: carried';
   const stored = s.stored ?? 0;
+  // Track RF53 (Realm check 49: `carried` alone, the owner's in a chest at home not counted): the stored ones too
+  if (carried) {
+    const away = s.storedAway ?? 0;
+    const more = [...(stored > 0 ? [`${stored} more in the chests at home`] : []), ...(away > 0 ? [`${away} in a chest at home I cannot reach`] : [])];
+    return `Silk Touch pickaxe: carried${more.length ? `; ${more.join(', ')}` : ''}`;
+  }
   if (stored > 0) return `Silk Touch pickaxe: none carried; ${stored} in the chests at home (!get silk_touch_pickaxe takes ${stored === 1 ? 'it' : 'one'})`;
   // Track RF52: one recorded where no walk gets to it: no other one is made while it lies there
   if ((s.storedAway ?? 0) > 0) return `Silk Touch pickaxe: none carried; ${s.storedAway} in a chest at home I cannot reach (clear the way, then !get silk_touch_pickaxe)`;
@@ -200,6 +205,11 @@ export interface SilkReport {
 }
 
 const HEAD = 'get silk_touch_pickaxe: ';
+
+/** Track RF53: the answer when the bot carries a Silk Touch pickaxe (`!get silk_touch_pickaxe` starts nothing then). */
+export function silkCarriedLine(slot: number): string {
+  return `${HEAD}I carry one already (slot ${slot})`;
+}
 const fmt = (p: Vec3): string => `${p.x} ${p.y} ${p.z}`;
 
 /** Track ST1: the job's options: the plain diamond pickaxe the table's job took out of the chests at home already. */
@@ -211,7 +221,7 @@ export interface SilkOptions {
 /** The refusal before anything moves (undefined: the job may start). */
 export function silkPrecheck(d: Pick<SilkDeps, 'inventory' | 'records' | 'skip' | 'level' | 'anvil' | 'makeAnvil'>, o: SilkOptions = {}): SilkReport | undefined {
   const have = silkSlot(d.inventory.slots);
-  if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
+  if (have >= 0) return { ok: true, line: silkCarriedLine(have), slot: have };
   const s = silkStock(d.records(), d.skip);
   // Track RF52 (Realm check 48): never a new one while the chest memory holds one, a machine's chest or out of reach
   // included (the take-back runs first: fetchSilkPickaxe; on the Realm an owner's book was spent beside the bot's own)
@@ -266,7 +276,7 @@ export function silkAway(records: readonly ChestRecord[]): SilkReport | undefine
  */
 export async function fetchSilkPickaxe(d: Pick<SilkDeps, 'inventory' | 'records' | 'take' | 'log'>, cancelled: () => boolean): Promise<SilkReport | undefined> {
   const have = silkSlot(d.inventory.slots);
-  if (have >= 0) return { ok: true, line: `${HEAD}I carry one already (slot ${have})`, slot: have };
+  if (have >= 0) return { ok: true, line: silkCarriedLine(have), slot: have };
   const read = (): ChestRecord[] => d.records().filter((r) => r.readAt > 0 && silkHeld(r) > 0);
   const recs = read().filter((r) => !r.unreachable);
   if (!recs.length) return silkAway(d.records());

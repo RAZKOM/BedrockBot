@@ -31,7 +31,7 @@ import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { MineProcess } from '../tasks/process/mine.ts';
 import { FarmProcess } from '../tasks/process/farm.ts';
 import type { ChatLine } from './text.ts';
-import type { TagLike } from './levels.ts';
+import { END_LINE, type TagLike } from './levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
 import { cutWords, endLines, plural } from './style.ts';
@@ -233,8 +233,10 @@ export class GetController {
    * pickaxe at an anvil (chat/commands-vault.ts, tasks/process/silk.ts); an error line when no book can be there.
    * Track ST1: with no Silk Touch book at home, Silk Touch at an enchanting table (tasks/process/silk-table.ts): `start`
    * is its plan line (what it makes and what it spends), said before anything moves; `from` the status's words.
+   * Track RF53: `have`, one is carried: the answer, and nothing starts (before: the anvil plan's start line, then `I carry
+   * one already`).
    */
-  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string; short?: string } | undefined>; start?: string; from?: string } | { error: string }) | undefined;
+  silkPickaxe: (() => { process: Process; done: Promise<{ ok: boolean; line: string; short?: string } | undefined>; start?: string; from?: string } | { error: string } | { have: string }) | undefined;
   /** Track BK1: the stock step running (`!get stop`, `!get status`). */
   stockJob: { item: string; n: number; from: string; process: Process; startedAt: number } | undefined;
 
@@ -332,6 +334,7 @@ export class GetController {
   private runSilk(reply: (m: string, tag?: TagLike) => void): void {
     const r = this.silkPickaxe!();
     if ('error' in r) return reply(r.error, { level: 'normal', priority: 'alert' });
+    if ('have' in r) return reply(r.have, END_LINE); // Track RF53: nothing to do, nothing stopped
     this.obtain?.stop();
     this.stopStock();
     this.clearJob();

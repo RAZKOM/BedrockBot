@@ -13,6 +13,7 @@ import { commandRequestPacket } from './route.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { foodLow, healthLow, vitalsOf } from './vitals.ts'; // health and food in words (docs/survival.md)
 import { WOOD_KINDS, woodKindOf } from '../skills/items/catalog.ts'; // Track RF11: `!gather n more oak`
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -232,8 +233,8 @@ function pointCommand(name: string, target: NonNullable<HardeningDeps['home']>, 
       reply(`walking to ${name} ${fmtBlock(p)}`);
       void target.go().then((r) => {
         // interrupted (a newer command, !stop, a death) stays quiet: the newer command's reply or the death line says so
-        if (r.ok) reply(`arrived at ${name}`, 'quiet');
-        else if (r.reason !== 'interrupted') reply(`${name}: ${r.reason ?? 'failed'}`, 'quiet');
+        if (r.ok) reply(`arrived at ${name}`, END_LINE);
+        else if (r.reason !== 'interrupted') reply(`${name}: ${r.reason ?? 'failed'}`, END_LINE);
       });
       return;
     }
@@ -296,7 +297,7 @@ export function registerHardeningCommands(chat: Chat, deps: HardeningDeps): void
           }
           reply(`walking to ${fmtBlock(p)}`);
           void gotoFn(p).then((r) => {
-            reply(r.ok ? `arrived at ${fmtBlock(p)}` : `goto: ${r.reason ?? 'failed'}`, 'quiet');
+            reply(r.ok ? `arrived at ${fmtBlock(p)}` : `goto: ${r.reason ?? 'failed'}`, END_LINE);
           });
         }
       : ({ reply }) => {

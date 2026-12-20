@@ -361,7 +361,7 @@ export function registerJobAlerts(d: CommandDeps): JobAlerts | undefined {
     users: () => processes.userProcesses(),
     scopeOf: (p) => processes.scopeOf(p),
     holders: jobHolders(d.task),
-    sayEnd: (line, scope, topic) => void inScope(scope, () => d.chat.sayKept(line, { level: 'quiet', topic })),
+    sayEnd: (line, scope, topic) => void inScope(scope, () => d.chat.sayKept(line, { level: 'quiet', topic, end: true })), // Track RF53: the end-line rule
     tell,
     reached: (scopes, since) => said.reached(scopes, since),
     inGame: () => d.conn.state === 'spawned',

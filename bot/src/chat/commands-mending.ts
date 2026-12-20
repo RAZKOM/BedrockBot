@@ -27,6 +27,7 @@ import { homeControlOf } from './commands-home.ts';
 import { repairControlOf } from './commands-repair.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { FRESH_MS, known, READ_RADIUS, tradeControllerOf } from './commands-trade.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 const USAGE = 'usage: !mending <item>|slot <0..35>|all [extra] | status | stop';
 
@@ -198,7 +199,7 @@ export function registerMendingCommands(d: CommandDeps): void {
       running = proc;
       void proc.result.then((r) => {
         if (running === proc) running = undefined;
-        reply(r.line, 'quiet');
+        reply(r.line, END_LINE);
       });
     },
   });

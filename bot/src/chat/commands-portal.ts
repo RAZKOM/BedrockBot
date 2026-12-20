@@ -29,6 +29,7 @@ import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { wirePortalBuild, PORTAL_BUILD_USAGE } from './commands-portal-build.ts'; // Track NP1
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export const PORTAL_COMMANDS = ['nether', 'overworld', 'portal'] as const;
 /** Track NP1: `!portal status` lists at most this many portals (pairs) of the book. */
@@ -229,7 +230,7 @@ export function registerPortalCommands(d: CommandDeps, extra: { values?: Readonl
     processes.add(p);
     reply(`going to the ${dimensionName(target)} (portal ${fmt(portalHint(target))})`);
     void p.result.then((r) => {
-      if (r.ok || (r.reason !== 'interrupted' && r.reason !== 'replaced')) reply(portalEndLine(r, target), 'quiet');
+      if (r.ok || (r.reason !== 'interrupted' && r.reason !== 'replaced')) reply(portalEndLine(r, target), END_LINE);
     });
   };
   /** The portal the trip will likely use (waypoint), for the first reply. */

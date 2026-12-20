@@ -25,6 +25,7 @@ import { MilkController, milkReply } from '../tasks/process/milk.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
+import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export interface MilkCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */
@@ -233,7 +234,7 @@ export function registerMilkCommands(d: CommandDeps, extra: MilkCommandExtra = {
         where = look.target ? `; the nearest within ${look.range}: ${candidateLine(look.target)}` : `; none known within ${look.range}${look.nearest ? ` (the nearest I know: ${candidateLine(look.nearest)})` : ''}`;
       }
       reply(`milk: ${c.milk} of ${want} carried, ${c.empty} empty bucket${c.empty === 1 ? '' : 's'}; getting ${want - c.milk}${where}${processes.paused ? ' (held: !resume)' : ''}`);
-      void controller.milk(want, far).result.then((r) => reply(milkReply(r), 'quiet'));
+      void controller.milk(want, far).result.then((r) => reply(milkReply(r), END_LINE));
     },
   });
   return controller;
