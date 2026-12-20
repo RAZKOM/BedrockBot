@@ -396,6 +396,7 @@ export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | '
   const spawn = pts[0]!;
   const to: Vec3[] = [];
   const beyond: Vec3[] = [];
+  let low = spawn.y;
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
@@ -404,6 +405,8 @@ export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | '
       const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n, z: a.z + ((b.z - a.z) * k) / n };
       const h = Math.hypot(p.x - spawn.x, p.z - spawn.z);
       if (h > aim.dist + over) return { to, over: beyond };
+      if (h <= aim.dist) low = Math.min(low, p.y);
+      else if (p.y < low - MISS_DROP) return { to, over: beyond }; // (Track RF63: down past any ground near the line)
       if (grid && arrowStops(grid, p)) return h < aim.dist - BODY_SLACK ? { to, over: beyond, stop: p } : { to, over: beyond };
       if (grid && clear > 0 && h > CLEAR_FROM && h < aim.dist - BODY_SLACK && arrowNear(grid, p, clear)) return { to, over: beyond, stop: p };
       (h <= aim.dist ? to : beyond).push(p);
@@ -412,8 +415,15 @@ export function arrowPath(model: ArrowModel, eye: Vec3, aim: Pick<Aim, 'yaw' | '
   return { to, over: beyond };
 }
 
-/** a miss is followed this many level blocks past the target (who stands there is in the line too). */
-export const OVERSHOOT = 16;
+/**
+ * a miss is followed this many level blocks past the target, or until it meets a block or falls MISS_DROP under its
+ * lowest point so far (who stands there is in the line too). Track RF63: 16 before; a miss at a flying mob comes down
+ * far past that (ARROW_MODEL), and on the Realm a pen about 38 blocks behind such a shot lost a chicken that night (its
+ * cause not in the log): a pen animal anywhere under the miss's path is a bystander.
+ */
+export const OVERSHOOT = 64;
+/** Track RF63: a followed miss ends this far under the lowest point of its path so far (blocks; no grid: no ground). */
+export const MISS_DROP = 8;
 /** a block this close before the aim point is the target's own cell edge (a mob against a wall), not a stop. */
 const BODY_SLACK = 0.6;
 /**
@@ -1188,6 +1198,11 @@ export class BowShooter {
   /** the tick hook: while an episode runs or a shot is in flight. */
   private off: (() => void) | undefined;
   private readonly d: BowDeps;
+  /**
+   * Track RF63: the last arrow loosed (performance.now(), its mob, the aim and the eye): an animal's death line says a shot
+   * of the bot's own in the seconds before (Realm check 59: a pen chicken died with a missed arrow at a phantom in flight).
+   */
+  lastShot: { at: number; target: bigint; yaw: number; pitch: number; from: Vec3 } | undefined;
 
   constructor(d: BowDeps) {
     this.d = d;
@@ -1381,6 +1396,7 @@ export class BowShooter {
     }
     ep.shots++;
     this.stats.shots++;
+    this.lastShot = { at: performance.now(), target: e.runtimeId, yaw: sent.yaw, pitch: sent.pitch, from: { ...eye } };
     const band = bandOf(aim.dist);
     (this.stats.byRange[band] ??= { shots: 0, hits: 0 }).shots++;
     this.pending.push({ target: e.runtimeId, hurts: st?.hurts ?? 0, until: this.tickNo + Math.ceil(aim.ticks) + RELEASE_LAG + HIT_WINDOW, band });

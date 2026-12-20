@@ -374,7 +374,7 @@ export class SurvivalKit {
         const own = t.has(e.runtimeId);
         const line = mine ? pickupLine(e, own) : undefined;
         if (line) {
-          if (pickupLevel(own, deps.skills.status?.().running === 'collect', this.jobNow?.()) === 'debug') this.log.debug(line);
+          if (pickupLevel(own, deps.skills.status?.().running === 'collect', this.jobNow?.(), e.item?.name) === 'debug') this.log.debug(line);
           else this.log.info(line);
         }
         t.taken(e.runtimeId, mine, e.item); // a throw picked back up (Track RF12, W10: or another item, counted apart)

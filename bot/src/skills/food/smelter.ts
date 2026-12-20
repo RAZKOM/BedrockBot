@@ -85,6 +85,11 @@ export interface SmelterDeps {
    * when the bot is at home; else none.
    */
   homeCookers?(): ReadonlyMap<string, number> | undefined;
+  /**
+   * Track RF63: `n` of `kind` put back into the home chests (the cookers a split took out of them, picked up after it); how
+   * many went in. Realm check 59: the 2 furnaces a `!cook` took from the home stock stayed carried.
+   */
+  putBack?(kind: string, n: number, cancelled: () => boolean): Promise<number>;
   log?: Logger;
 }
 
@@ -143,10 +148,30 @@ function trimStock(stock: readonly SmelterStock[], kinds: readonly SmelterKind[]
 
 export interface SmelterPickUp {
   picked: number;
+  /** Track RF63: of them put back into the home chests they came out of. */
+  back?: number;
   /** kept standing (`smelterKeep`). */
   kept: number;
   /** left standing, with why. */
   left: string[];
+}
+
+/**
+ * Track RF63: the carried slots with `fuel` added as stacks (the fuel a take out of the home chests will bring), for a plan
+ * made before the take.
+ */
+export function withFuel(slots: readonly (ItemStack | null)[], fuel: ReadonlyMap<string, number> | undefined): readonly (ItemStack | null)[] {
+  if (!fuel?.size) return slots;
+  // (in the first 36: the fuel plan reads the main inventory only; a free slot first, else the last slot that is no fuel)
+  const out = slots.slice(0, 36);
+  while (out.length < 36) out.push(null);
+  for (const [name, count] of fuel) {
+    if (count <= 0) continue;
+    let i = out.findIndex((x) => !x || x.count <= 0);
+    if (i < 0) i = out.findLastIndex((x) => !/^(coal|charcoal|coal_block)$|_planks$|_log$/.test(x?.name ?? ''));
+    if (i >= 0) out[i] = { name, count, networkId: 0, metadata: 0 };
+  }
+  return out;
 }
 
 /** `4 of my own furnaces (16 each)`. */
@@ -159,6 +184,8 @@ export class Smelter {
   private readonly log: Logger;
   /** the cookers a split set down and no split has picked up yet (a stopped one's: the next split picks them up). */
   private readonly setDown = new Map<string, SplitCooker>();
+  /** Track RF63: the cookers of each kind taken out of the home chests for the split under way (put back after it). */
+  private readonly fromHome = new Map<string, number>();
 
   constructor(d: SmelterDeps) {
     this.d = d;
@@ -214,7 +241,7 @@ export class Smelter {
    * Track RF37: the split, or why there is none (a few words for the start line; none for 8 items or fewer, where one
    * furnace is the rule).
    */
-  planWhy(inputs: ReadonlyMap<string, number>, n: number): { plan?: SmelterPlan; why?: string } {
+  planWhy(inputs: ReadonlyMap<string, number>, n: number, o: { fuel?: ReadonlyMap<string, number> } = {}): { plan?: SmelterPlan; why?: string } {
     const max = Math.min(this.d.cookers(), SPLIT_MAX);
     const names = [...inputs.keys()];
     if (n < SPLIT_MIN || names.length === 0) return {};
@@ -255,7 +282,9 @@ export class Smelter {
       if (why) this.log.info(`smelter: one furnace for ${n} items: ${why}`);
       return why ? { why } : { why: 'one cooker only' };
     }
-    const { shares, m } = chooseShares(n, all.map((c) => cookerWeight(c.block)), slots, (x) => this.d.needed?.(x) ?? 0);
+    // (Track RF63: the fuel a take out of the home chests will bring counts: the `!cook` start line planned one furnace
+    // before its fuel take, then split over 2)
+    const { shares, m } = chooseShares(n, all.map((c) => cookerWeight(c.block)), withFuel(slots, o.fuel), (x) => this.d.needed?.(x) ?? 0);
     if (m < 2) {
       this.log.info(`smelter: the fuel carried covers no split of ${n} items: one furnace`);
       return { why: 'the fuel I carry covers one furnace only' };
@@ -347,7 +376,10 @@ export class Smelter {
     for (const st of stock) {
       if (st.fetch <= 0) continue;
       if (cancelled()) return out;
+      const had = carriedOf(this.d.slots(), st.kind);
       const got = await this.d.fetch?.(st.kind, st.fetch, cancelled);
+      const took = Math.max(0, carriedOf(this.d.slots(), st.kind) - had);
+      if (took > 0) this.fromHome.set(st.kind, (this.fromHome.get(st.kind) ?? 0) + took); // (Track RF63: put back after)
       this.log.info(`smelter: ${st.fetch} ${st.kind} out of the chests at home: ${got ? 'taken' : 'not all came'}`);
     }
     if (cancelled()) return out;
@@ -460,6 +492,7 @@ export class Smelter {
   async pickUp(list: readonly SplitCooker[], holds: readonly { p: Vec3; what: string }[], cancelled: () => boolean): Promise<SmelterPickUp> {
     const res: SmelterPickUp = { picked: 0, kept: 0, left: [] };
     if (this.d.keep()) {
+      this.fromHome.clear(); // (kept standing: the bot's smelter now)
       res.kept = list.filter((c) => bare(this.d.blockAt(c.p)?.name ?? '') === c.block).length;
       for (const c of list) this.setDown.delete(fmt(c.p)); // (the bot's smelter now: kept)
       return res;
@@ -511,6 +544,16 @@ export class Smelter {
       else res.left.push(`the ${words}: dug, the drop not picked up`);
     }
     if (res.picked || res.left.length) this.log.info(`smelter: picked up ${res.picked}${res.left.length ? `; left: ${res.left.join('; ')}` : ''}`);
+    // Track RF63: the cookers taken out of the home chests for this split go back there (as many as are carried now)
+    for (const [kind, n] of [...this.fromHome]) {
+      if (cancelled()) break;
+      const k = Math.min(n, carriedOf(this.d.slots(), kind));
+      this.fromHome.delete(kind);
+      if (k <= 0 || !this.d.putBack) continue;
+      const put = await this.d.putBack(kind, k, cancelled);
+      if (put > 0) res.back = (res.back ?? 0) + put;
+      this.log.info(`smelter: ${put} of ${k} ${kind} put back into the chests at home`);
+    }
     return res;
   }
 }

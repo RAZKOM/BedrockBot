@@ -548,6 +548,6 @@ describe('Track RF62 (9): shorter or truer lines', () => {
 
   it('the pen step\'s block is pressed for after its dig, kept as litter only when it is not picked up', () => {
     const s = src('skills/food/cross.ts');
-    expect(s).toMatch(/const picked = dug && !cancelled\(\) \? await pressForDrop\(d, start, item, cancelled\) : false;/);
+    expect(s).toMatch(/const picked = dug && !cancelled\(\) \? await pressForDrop\(d, start, item, cancelled(, before)?\) : false;/); // (Track RF63: the drop by its entity)
   });
 });

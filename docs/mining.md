@@ -148,9 +148,16 @@ by block (`[cells: 41 dirt, 9 stone]`), not the drops.
 **A shovel first.** A box with 16 or more dirt, sand, gravel or other shovel cells and no usable shovel carried (one
 worn down to `toolWearLimit` does not count) gets one before the first dig: at home the best plain shovel out of the
 home chests (netherite, diamond, iron, stone), else an iron shovel crafted from what is carried, else a stone one. The
-start line says `a shovel first for its 54 dirt and sand cells`, the step its line (`quarry: took an iron_shovel out of
-the chests at home for the 54 dirt and sand cells`); with none to be had the log says so and the quarry digs them by
-hand.
+start line says where it comes from, decided before the line is said (`a shovel first for its 54 dirt and sand cells (an
+iron_shovel from the chests at home)`), the step its line (`quarry: took an iron_shovel out of the chests at home for
+the 54 dirt and sand cells`). With none to be had the start line says the cells are dug by hand and why (`its 71 dirt
+and sand cells by hand (home out of reach; no stick to craft a stone one)`), and the game chat's end line ends `dirt by
+hand`. While 16 or more such cells are left, between two layers the bot crafts one as soon as what the box gave makes
+it possible (a tree's logs for the sticks, the stone's cobblestone): `quarry: crafted a stone_shovel from what the
+quarry dug for the 40 dirt and sand cells left`.
+
+The game chat's end line is a short form that fits the chat: `quarry 5x3x5: 73 dug in 99 s (46 dirt, 25 grass_block, 2
+stone); dirt by hand`, fewer kinds of cell when it is long; the whole line goes to the panel and the log.
 
 The dug stone is the produce: it is kept. `!set quarryKeepStone off` drops stone, cobblestone, deepslate and dirt when
 the inventory is full instead.

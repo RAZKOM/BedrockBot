@@ -21,7 +21,7 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { trailGoto } from '../skills/mine/trail.ts';
 import { splitNow } from '../tasks/process/readiness.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
-import { plural } from './style.ts';
+import { CHAT_END_BYTES, plural, wireSize } from './style.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
 
 export const MIN_EXPLORE_RADIUS = 16;
@@ -44,6 +44,13 @@ export function exploreCacheOf(cache: unknown): ExploreCache | undefined {
 export function exploreEndLine(e: Explorer, state: ExploreState): string {
   if (state === 'failed') return `${e.summary()}; failed: ${e.lastError ?? 'no reason'}`; // (Track RF54: the chat's short form keeps a `; failed: ` why)
   return e.summary();
+}
+
+/** Track RF63: the end line's game-chat form (Explorer.short; a failure keeps its why when it fits). */
+export function exploreShort(e: Explorer, state: ExploreState): string {
+  const base = e.short(state, CHAT_END_BYTES, wireSize);
+  const why = state === 'failed' ? `; failed: ${e.lastError ?? 'no reason'}` : '';
+  return why && wireSize(base + why) <= CHAT_END_BYTES ? base + why : base;
 }
 
 export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
@@ -177,7 +184,7 @@ export function registerExploreCommands(d: CommandDeps): Explorer | undefined {
       const p = new ExploreProcess(explorer, { centre, radius }, { needed: () => pve.prepNeeded(undefined), prepare: (alive, phase) => pve.prepare(alive, phase) });
       current = processes.add(p);
       void p.result.then((s) => {
-        if (s !== 'stopped') reply(exploreEndLine(explorer, s), END_LINE);
+        if (s !== 'stopped') reply(exploreEndLine(explorer, s), { ...END_LINE, end: exploreShort(explorer, s) });
       });
       const c = `${Math.floor(centre.x)} ${Math.floor(centre.y)} ${Math.floor(centre.z)}`;
       return reply(`exploring r=${radius} around ${home ? 'home' : 'here'} (${c})${trip.prep ? ', eating first' : ''}${processes.paused ? ' (held: !resume)' : ''}`);

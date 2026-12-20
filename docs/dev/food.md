@@ -140,6 +140,14 @@ the chores and jobs near home walk home (the home-return process, when a home is
   Realm `!cook` set a furnace down inside the owner's house by it, left it standing, used none of the 14 furnaces in
   the home chests and none of the 744 coal there. Farther than `JOB_HOME_MAX` (256) from home `!cook` (`FoodJob`
   `away`) cooks in a cooker within `COOK_NEAR` of the bot and sets nothing down.
+- **The plan with the fuel it takes, the stock put back** (Track RF63; commands-smelt.ts `homeFuelTake`, `plannedFuel`,
+  `putBack`; smelter.ts `planWhy(inputs, n, { fuel })`, `withFuel`, `SmelterDeps.putBack`, `SmelterPickUp.back`):
+  every start line's plan (`!cook`, `!smelt`, the take from home) counts the coal and charcoal the job takes out of the
+  home chests before its cookers are chosen (`fetchFuel`'s rule), so the line says the split it runs (on the Realm
+  `!cook` said one furnace and about 2 min, then split over 2 in 80 s). The cookers a split took out of the home
+  chests (`Smelter.fromHome`, by kind) go back after its pick-up into the read home chest holding the most of that
+  kind (no machine's chest, no shulker box block), as many as are carried then; a split kept standing (`smelterKeep`)
+  keeps them. The fish job's end line counts the cook after it (`FishJob.cookMs`).
 - **Others' cookers are no search** (Track RF62, cook.ts `CookOptions.skipForeign`, `nearWalk`, `COOK_FOREIGN_MAX`):
   a cook passes over the cookers it saw holding another's things, opens at most 2 such in a run before it leaves the
   rest alone (`cook: 2 cookers here hold things that are not mine: the other 5 left alone`), and walks to a cooker
@@ -535,9 +543,16 @@ pen job out, and each job's end line named a wrong cause. `leavePen(PenCrossDeps
    back off the block and digs it. A failed place is followed by the next not yet tried (`STEP_TRIES` 3 at most, one
    `STEP_WAIT_TICKS` wait shared; no block left, a stop or a block left standing end the tries); the end line names
    each cause (`the step over the fence failed at 3 places (place, hop, place)`). The block dug from the far side drops
-   there, beyond the pickup reach (1.425 to the item's middle) of the body across the fence: it is remembered
-   (`noteLitter`, per world, 16 at most) and picked up (`pickLitter`, `PenCrossDeps.pickup`) when `leavePen` or
-   `enterPen` ends on that side.
+   there, at the edge of the pickup reach (1.425 to the item's middle, on each level axis) of the body across the
+   fence: the body presses against the fence towards it (`pressForDrop`, `PRESS_TICKS` 12), which picks it up when it
+   lies in the cell's half by the fence. Track RF63: the drop is told by its entity (`StepDeps.entities`: the new item
+   entity of the block's kind within `DROP_CELL` 0.75 of the cell's middle, waited for `DROP_WAIT_TICKS` 6); picked up
+   means that entity gone, not one more of the kind carried (on the Realm the step in's drop, lying where the step out
+   landed, came in during the press and the step out's own stayed in the pen with a `picked up` line). One not picked
+   up is remembered (`noteLitter`, per world, 16 at most) and picked up (`pickLitter`, `PenCrossDeps.pickup`) when
+   `leavePen` or `enterPen` ends on that side, and by `leavePen` before it leaves when the bot is inside: a step's drop
+   inside the pen from an earlier visit goes out with the job. A drop in the far half of a cell inside the pen cannot
+   be reached from outside; it waits for the next visit.
 4. The step aside: `sideCells` inside the pen 3 or more from every gate, nearest first, the first the probe reaches
    (`probe`: probePath, `PEN_PROBE_NODES` 4000, `PEN_PROBE_MS` 200, `PEN_PROBE_WAY` 16, no hurting fall), walked with
    `maxWay` 16 and 120 ticks; the crowd waited for once more, the walk out only when it is clear.

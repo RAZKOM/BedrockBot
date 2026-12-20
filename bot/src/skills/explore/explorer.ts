@@ -64,6 +64,13 @@ export interface ExploreStats {
   forests: number;
   /** Herd marks gained. */
   herds: number;
+  /** Track RF63: the cell the bot stood in at the start, when in the area (seen already: 1, else 0). */
+  stood: number;
+  /**
+   * Track RF63: what the cache remembers in the whole area at the end, cached before or by this run (Realm check 59: `0
+   * containers` said with 17 chests within 10 blocks, cached before).
+   */
+  area?: { columns: number; ores: number; containers: number };
   /** Cells in visiting order (cx, cz) and the ms from the start each was reached. */
   path: { cx: number; cz: number; ms: number; gain: number }[];
 }
@@ -195,13 +202,50 @@ export class Explorer {
     st.herds = Math.max(0, (cache.herds?.size ?? 0) - this.herdsAtStart);
   }
 
+  /** Track RF63: the marks the cache keeps in the area's columns, whoever cached them (ExploreStats.area). */
+  areaTally(): void {
+    const cache = this.d.cache();
+    if (!cache) return;
+    const m: MarkCounts = { ores: 0, containers: 0, logs: [] };
+    let columns = 0;
+    for (const c of this.cells) {
+      if (!cache.known(c.cx, c.cz)) continue;
+      columns++;
+      const s = cache.summary(c.cx, c.cz);
+      if (s) countMarks(s.markList(), m, () => false);
+    }
+    this.stats.area = { columns, ores: m.ores, containers: m.containers };
+  }
+
+  /**
+   * Track RF63 (Realm check 59: the game chat had `explore r=32: 0 cells visited`, cut at the first ` (`): the end in the
+   * game chat's few words, the cells accounted and what the area holds: `explore r=32: 0 of 14 cells visited, 13 seen, 1
+   * stood in; area: 17 containers`; the fullest form that fits `max` bytes by `size`.
+   */
+  short(state: string, max: number, size: (s: string) => number): string {
+    const s = this.stats;
+    const head = `explore r=${this.opts?.radius ?? '?'}${state === 'done' ? '' : ` (${state})`}: ${s.visited} of ${s.cells} cells visited`;
+    const rest = (seen: string): string => [s.covered ? `${s.covered} ${seen}` : '', s.stood ? `${s.stood} stood in` : '', s.water + s.lava ? `${s.water + s.lava} over water or lava` : '', s.unreachable ? `${s.unreachable} unreachable` : ''].filter(Boolean).join(', ');
+    const lefts = [rest('seen already'), rest('seen')].map((l) => head + (l ? `, ${l}` : ''));
+    const areas = s.area ? [`area: ${s.area.containers} containers, ${s.area.ores} ores`, `area: ${s.area.containers} containers`] : [''];
+    const news = s.newColumns ? `${s.newColumns} new chunks` : '';
+    const forms: string[] = [];
+    for (const l of lefts) forms.push([l, news, areas[0]].filter(Boolean).join('; '));
+    for (const a of areas) for (const l of lefts) forms.push([l, a].filter(Boolean).join('; '));
+    forms.push([head, areas.at(-1)].filter(Boolean).join('; '), head);
+    return forms.find((f) => size(f) <= max) ?? forms[forms.length - 1]!;
+  }
+
   summary(): string {
     const s = this.stats;
     const ms = (s.finishedAt ?? this.now()) - (s.startedAt ?? this.now());
     // (Track RF62, Realm check 58: `!explore 128` said `0 cells visited` and `!explore 256` `11 cells visited` of 805 with no word
     // that the rest were seen already: from the cells visited or cached before)
     const skipped = [s.covered ? `${s.covered} of ${s.cells} seen already (cached before or seen from the cells visited)` : '', s.water ? `${s.water} over water` : '', s.lava ? `${s.lava} over lava` : '', s.unreachable ? `${s.unreachable} unreachable` : ''].filter(Boolean).join(', ');
-    return `explore r=${this.opts?.radius ?? '?'}: ${s.visited} cells visited${skipped ? ` (${skipped})` : ''}, ${s.newColumns} new chunks cached; remembered there: ${s.ores} ores, ${s.forests} forests, ${s.herds} herds, ${s.containers} containers; ${fmtTime(ms)}`;
+    // (Track RF63: the cell stood in counted, and the area's own marks, cached before or now)
+    const stood = s.stood ? `${s.stood} stood in at the start` : '';
+    const area = s.area?.columns ? `; in the area's ${s.area.columns} cached chunks: ${s.area.ores} ores, ${s.area.containers} containers` : '';
+    return `explore r=${this.opts?.radius ?? '?'}: ${s.visited} cells visited${skipped || stood ? ` (${[skipped, stood].filter(Boolean).join(', ')})` : ''}, ${s.newColumns} new chunks cached; remembered there: ${s.ores} ores, ${s.forests} forests, ${s.herds} herds, ${s.containers} containers${area}; ${fmtTime(ms)}`;
   }
 
   status(): Record<string, unknown> {
@@ -216,6 +260,7 @@ export class Explorer {
     if (gen !== this.gen && state !== 'stopped') return this.state;
     this.tally();
     this.stats.forests = logClusters(this.marks.logs, this.opts?.centre ?? { x: 0, y: 0, z: 0 }).filter((c) => c.logs.length >= 3).length;
+    this.areaTally();
     this.state = state;
     this.stats.finishedAt = this.now();
     this.log.info(`${this.summary()} (${state}${this.lastError ? `: ${this.lastError}` : ''})`);
@@ -230,6 +275,8 @@ export class Explorer {
     // where the bot stands is seen already
     const hc = here ? cellOf(here) : startCell;
     this.frontier.visited.add(cellKey(hc.cx, hc.cz));
+    // (Track RF63: counted, so the cells add up: visited, seen already, skipped, and this one)
+    if (this.cells.some((c) => c.cx === hc.cx && c.cz === hc.cz)) this.stats.stood = 1;
     while (gen === this.gen) {
       if (this.paused) {
         this.state = 'paused';
@@ -328,6 +375,8 @@ function newStats(): ExploreStats {
     logs: 0,
     forests: 0,
     herds: 0,
+    stood: 0,
+    area: { columns: 0, ores: 0, containers: 0 },
     path: [],
   };
 }

@@ -200,6 +200,8 @@ export class FishJob {
    * Realm a job that searched 33 s for a way to its stand ended `0 catches in 0 s`).
    */
   walkMs = 0;
+  /** Track RF63: the cook after the casts (ms): the end line's time has it (Realm check 59: 1.1 min said, 1 min 55 s taken). */
+  cookMs = 0;
   private readonly cookAfter: boolean;
   /** `n` counts the fish only (the food chore: junk and treasure do not feed). */
   private readonly fishOnly: boolean;
@@ -239,7 +241,9 @@ export class FishJob {
     }
     if (this.phase === 'cook') {
       if (d.cook && [...counts(d.inventory.slots).keys()].some((n) => n === 'cod' || n === 'salmon')) {
+        const t0 = now();
         this.cooked = await d.cook(cancelled);
+        this.cookMs += now() - t0;
         if (cancelled()) return false;
       }
       this.phase = 'done';
@@ -407,7 +411,8 @@ export class FishJob {
   endLine(): string {
     const s = this.stats;
     // Track RF62: the job's own time, the walks to its stands with the casts (`0 catches in 0 s` after 33 s of walking)
-    const ms = this.fishedMs + this.walkMs;
+    // (Track RF63: and the cook after them, its share said with what it cooked)
+    const ms = this.fishedMs + this.walkMs + this.cookMs;
     const min = ms / 60_000;
     const avg = s.catchMs.length ? s.catchMs.reduce((a, b) => a + b, 0) / s.catchMs.length / 1000 : undefined;
     const kinds = (['treasure', 'junk'] as const).filter((k) => s.kinds[k] > 0).map((k) => `${s.kinds[k]} ${k}`);
@@ -416,7 +421,7 @@ export class FishJob {
     if (kinds.length) parts.push([`of them ${kinds.join(', ')}`, 3]);
     if (avg !== undefined) parts.push([`a catch every ${Math.round(avg)} s`, 1]);
     if (s.mended > 0) parts.push([`the rod got ${plural(s.mended, 'use')} back by Mending`, 2]);
-    if (this.cooked) parts.push([this.cooked, 0]);
+    if (this.cooked) parts.push([`${this.cooked}${this.cookMs >= 1000 ? ` (${Math.round(this.cookMs / 1000)} s of it)` : ''}`, 0]);
     const head = `fish: ${this.why || 'stopped'}: `;
     const line = (): string => head + parts.map(([t]) => t).join('; ');
     for (let drop = 1; drop <= 3 && line().length > FISH_LINE_MAX; drop++) {

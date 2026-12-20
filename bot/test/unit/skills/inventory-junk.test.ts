@@ -250,7 +250,7 @@ describe('the unload never stores junk', () => {
 
   it('no fill or box step packs junk; the chore trigger counts the junk slots', () => {
     const slots = Array.from({ length: 28 }, (_, i) => s(i, 'rotten_flesh', 64));
-    const p = planUnload([...slots, s(30, 'undyed_shulker_box', 1, { boxUsed: 0 }), s(31, 'undyed_shulker_box', 1, { boxUsed: 0 })], [chest({ key: 'e', contents: { rotten_flesh: 64 } })]);
+    const p = planUnload([...slots, s(30, 'undyed_shulker_box', 1, { boxUsed: 0 }), s(31, 'undyed_shulker_box', 1, { boxUsed: 0 })], [chest({ key: 'e', contents: { rotten_flesh: 32 } })]); // (Track RF63: under a stack: no stock of the owner's)
     expect(p.steps).toEqual([]);
     expect(p.moves.filter((m) => m.name === 'rotten_flesh')).toEqual([]);
     expect(p.junk).toHaveLength(28);

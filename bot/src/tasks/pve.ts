@@ -36,7 +36,7 @@ import { RuntimeSettings } from '../config/settings.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { events } from '../events/bus.ts'; // decision 0059: combat.flee
 import { bladeScore, CombatController, FIGHT_WALK, strikeDamage, type CombatLoop, type CombatMover, type FightOptions, type FightResult } from '../skills/combat/combat.ts';
-import { ARCHER_TYPES, bareType, bodyHitNote, classify, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches } from '../skills/combat/hostiles.ts';
+import { ARCHER_TYPES, bareType, bodyHitNote, classify, damageCauseWords, entityFeet, isFlying, isPlayerEntity, MobTracker, poisonLeft, RANGED_TYPES, typeMatches, type MobState } from '../skills/combat/hostiles.ts';
 import * as targeting from '../skills/combat/targeting.ts'; // reachability-aware targeting, creeper rank
 import { MOVED, PathReach, probeNavOf } from '../skills/combat/pathReach.ts'; // path-reachable guard targets
 import { HOME_WAY_PROBING, PENDING_NEAR, WAIT_MAX_MS } from './mend-threat.ts'; // Track RF45: the chore gate's probe rules (Track RF59: the quiet wait)
@@ -620,6 +620,39 @@ export const JOB_HOME_MAX = 256;
 export function homeTooFarLine(far: number, max: number, flight?: string): string {
   return `home is ${plural(Math.round(far), 'block')} off, too far to walk (more than ${max})${flight ? `; no flight (${flight})` : ''}: staying here; !home go walks there`;
 }
+
+/** Track RF63: an animal's death this far from the bot (blocks) or nearer has a line. */
+export const ANIMAL_DEATH_R = 48;
+/** Track RF63: a hurt, a shot or a strike this recent (ms) is named in an animal's death line. */
+export const ANIMAL_DEATH_MS = 6000;
+/** Track RF63: the hostiles within this of a dead animal (blocks) are named in its line. */
+export const ANIMAL_DEATH_NEAR = 24;
+
+/** Track RF63: what the bot knows of an animal's death (noteAnimalDeath). */
+export interface AnimalDeath {
+  type: string;
+  rid: bigint;
+  at: Vec3;
+  /** ms since its last hurt, and the server's cause of it (entity_event hurt_animation data). */
+  hurtAgo?: number;
+  cause?: number;
+  /** the nearest hostile (blocks from the animal). */
+  nearest?: { type: string; rid: bigint; d: number };
+  /** the bot's own act in the seconds before, in words (`my fight's target`, `my arrow at phantom #12 1.2 s before`). */
+  mine?: string;
+}
+
+/**
+ * Track RF63 (Realm check 59: a pen chicken died at night and no line said how): `animal: chicken #139630 died at 20261
+ * 95 -455 (hurt 0.4 s before: projectile; skeleton #139742 9.1 off; my arrow at phantom #139698 1.2 s before)`.
+ */
+export function animalDeathLine(a: AnimalDeath): string {
+  const parts: string[] = [];
+  if (a.hurtAgo !== undefined) parts.push(`hurt ${(a.hurtAgo / 1000).toFixed(1)} s before${a.cause !== undefined ? `: ${damageCauseWords(a.cause)}` : ''}`);
+  parts.push(a.nearest ? `${bareType(a.nearest.type)} #${a.nearest.rid} ${a.nearest.d.toFixed(1)} off` : `no hostile within ${ANIMAL_DEATH_NEAR}`);
+  parts.push(a.mine ?? 'no strike or arrow of mine');
+  return `animal: ${bareType(a.type)} #${a.rid} died at ${Math.floor(a.at.x)} ${Math.floor(a.at.y)} ${Math.floor(a.at.z)} (${parts.join('; ')})`;
+}
 /** `jobHome`: looked at every this many ticks. */
 const JOB_HOME_EVERY = 20;
 /** `followHome`: home is ahead when every archer and witch is this much farther from it than the bot (blocks, level). */
@@ -1197,6 +1230,9 @@ export class PveController {
     // (Track RF14, W5: the movement log's health line says the server's cause of a hurt when it gave one)
     deps.skills.setHurtCause?.(() => this.mobs.takeSelfHurt());
     this.unsubs.push(() => deps.skills.setHurtCause?.(undefined));
+    // Track RF63 (Realm check 59): an animal's death near the bot has a line with what the bot knows of its cause (a pen
+    // chicken died and nothing in the log said how)
+    this.unsubs.push(this.mobs.onDeath((rid, st) => this.noteAnimalDeath(rid, st)));
     this.unsubs.push(loop.onBeforeStep(() => this.noteFlyers())); // Track BW4: a phantom's dive
     this.unsubs.push(loop.onBeforeStep(() => this.fleeProcess.shellGuard())); // Track RF33: a shell the body left is left behind
     this.unsubs.push(loop.onBeforeStep(() => this.idleBlock())); // the shield while idle
@@ -2087,6 +2123,34 @@ export class PveController {
       bd = d;
     }
     return best;
+  }
+
+  /**
+   * Track RF63: a passive animal's death within ANIMAL_DEATH_R logged with what the bot knows of it (animalDeathLine): its
+   * last hurt and the cause the server gave, the nearest hostile, and the bot's own fight, strike or arrow in the seconds
+   * before. One of the bot's own kills (a `!kill`, a food hunt: its fight's target) at debug.
+   */
+  private noteAnimalDeath(rid: bigint, st: MobState): void {
+    const e = this.d.world.entities.get(rid);
+    if (!e || classify(e.type) !== 'passive') return;
+    const at = entityFeet(e);
+    const me = this.position();
+    if (dist(at, me) > ANIMAL_DEATH_R) return;
+    const now = performance.now();
+    let nearest: AnimalDeath['nearest'];
+    for (const m of this.d.world.entities.values()) {
+      if (m.runtimeId === rid || !this.isThreat(m) || this.mobs.get(m.runtimeId)?.dead) continue;
+      const d = dist(entityFeet(m), at);
+      if (d <= ANIMAL_DEATH_NEAR && (!nearest || d < nearest.d)) nearest = { type: m.type, rid: m.runtimeId, d };
+    }
+    const target = this.combat.target?.runtimeId === rid;
+    const shot = this.bow.lastShot && now - this.bow.lastShot.at <= ANIMAL_DEATH_MS ? this.bow.lastShot : undefined;
+    const shotAt = shot ? this.d.world.entities.get(shot.target) : undefined;
+    const mine = target ? "my fight's target" : shot ? `my arrow at ${shotAt ? `${bareType(shotAt.type)} ` : ''}#${shot.target} ${((now - shot.at) / 1000).toFixed(1)} s before` : undefined;
+    const hurtAgo = st.lastHurtAt !== undefined && now - st.lastHurtAt <= ANIMAL_DEATH_MS ? now - st.lastHurtAt : undefined;
+    const line = animalDeathLine({ type: e.type, rid, at, ...(hurtAgo !== undefined ? { hurtAgo, ...(st.lastHurtData !== undefined ? { cause: st.lastHurtData } : {}) } : {}), ...(nearest ? { nearest } : {}), ...(mine ? { mine } : {}) });
+    if (target) this.log.debug(line);
+    else this.log.info(line);
   }
 
   /** a live threat within r other than `except` (the one just killed: it is listed for its death animation). */
@@ -4654,7 +4718,7 @@ class GuardProcess extends BaseProcess {
   readonly name = 'guard';
   readonly kind = 'auto' as const;
   protected override persistent = true;
-  private ep: { e: EntityInfo; type: string; inPlace: boolean; phase: 'fight' | 'collect' | 'hold'; work?: boolean } | undefined;
+  private ep: { e: EntityInfo; type: string; inPlace: boolean; phase: 'fight' | 'collect' | 'hold'; work?: boolean; since?: number } | undefined;
   private pick: { e: EntityInfo; inPlace: boolean; work?: boolean; hold?: boolean } | undefined;
   /** `workGuard`: fights started for a job at work with guard off. */
   workFights = 0;
@@ -4780,6 +4844,7 @@ class GuardProcess extends BaseProcess {
       // and a spider at 2 with no fight, a live-kit mixed-8 death with the reflex off)
       if (r.ok && !inPlace && !(c.dropsBlocked?.(e) ?? c.otherThreatWithin(c.position(), 16, e.runtimeId))) { // Track RF10 (W5): the orb walk's rule when wired
         ep.phase = 'collect';
+        (ep as { since?: number }).since = c.processes.lastSeq; // (Track RF63: a command given from now on goes first)
         await c.collectAfterFight(held); // not the junk (and the junk the fight and the walk picked up thrown away again)
         if (t !== this.token) return;
       }
@@ -4807,6 +4872,16 @@ class GuardProcess extends BaseProcess {
   /** `workGuard`: a fight for the work on an archer ends when a second archer comes within range. */
   tick(): void {
     const ep = this.ep;
+    // Track RF63 (Realm check 59: `!breed` began 10.5 s after it was said, the guard's walk to a kill's drops held it):
+    // an owner command given while the guard collects a fight's drops goes first (the drops are no fight)
+    if (ep?.phase === 'collect' && ep.since !== undefined && !this.c.processes.paused) {
+      const cmd = this.c.processes.userSince(ep.since)[0];
+      if (cmd) {
+        this.c.log.info(`guard: the walk to the drops of ${bareType(ep.type)} #${ep.e.runtimeId} ends: ${cmd.name} was asked for`);
+        this.cancelEpisode();
+        return;
+      }
+    }
     if (!ep?.work || ep.phase !== 'fight' || !DUEL_ARCHERS.has(bareType(ep.type))) return;
     const n = this.c.workArchers(this.c.position());
     if (n <= WORK_ARCHERS_MAX) return;

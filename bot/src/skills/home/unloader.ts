@@ -223,6 +223,11 @@ export interface PlanOptions {
    */
   holdCount?: ReadonlyMap<string, number>;
   /**
+   * Track RF63: an item of the junk list the chests hold a stack's worth of (JUNK_STOCKED) is a stock of the owner's: stored,
+   * not thrown. Default on; off for `!unload junk` (it empties the junk out of the chests on purpose).
+   */
+  stockedKept?: boolean;
+  /**
    * Track RF46: empty boxes kept past the stash step's one (taken at home for a tidy step the deposits leave due at a far
    * chest; logistics.ts spareFirst): kept, not put back into the chest of spares.
    */
@@ -666,7 +671,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     for (const sl of slots) for (const [k, v] of Object.entries(sl.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
     plan.junk = junkOf(
       slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
-      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear || opts.ownedGear ? { keep: new Set([...(opts.keepGear ?? []), ...(opts.ownedGear ?? [])]) } : {}), stored, boxed },
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear || opts.ownedGear ? { keep: new Set([...(opts.keepGear ?? []), ...(opts.ownedGear ?? [])]) } : {}), stored, boxed, stockedKept: opts.stockedKept !== false },
     );
     for (const j of plan.junk) {
       const s = slots.find((x) => x.slot === j.slot);

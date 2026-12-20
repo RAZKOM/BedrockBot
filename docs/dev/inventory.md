@@ -310,7 +310,9 @@ thrown away. So:
   (Track RF10, `pickupLevel`): an own throw back always, whatever runs (a throw that came back is a fault to see); a
   pickup with no job or during a walk (`goto`, `come`, `follow`, `fly`, `bring`, `portal`, `surface`: a walk picks up
   nothing on purpose); DEBUG while a collect runs or during a job that picks up as its work (mining, farming, building:
-  their own lines count it). No chat line.
+  their own lines count it). No chat line. Track RF63 (`JOB_OWN_PICKUPS`): a job whose own pickups are few kinds
+  (`eggs`: eggs, `shear`: wool, `light`: torches, `breed`, `milk`, `explore`: none) logs any other pickup at INFO (on
+  the Realm 2 feathers and a raw chicken came in on `!eggs` with no line).
 
 ## The junk rule
 

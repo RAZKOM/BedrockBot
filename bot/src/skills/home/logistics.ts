@@ -978,8 +978,11 @@ export class HomeLogistics {
       ...this.junkOpts(), // Track B12
       ...(this.d.gearKeep ? { keepGear: this.d.gearKeep() } : {}), // decision 0166: never spare
       ...this.ownedOpt(), // Track RF36: the bot's own gear is never mob junk
+      ...(this.cleaningJunk ? { stockedKept: false } : {}), // Track RF63: `!unload junk` throws the stocked junk too
     });
   }
+  /** Track RF63: `!unload junk` runs (the unload's plan throws the junk the chests stock too). */
+  private cleaningJunk = false;
 
   /**
    * Track B16 (decision 0145): while a build exists, the unload's `build` option: the carried boxes that are its stow room
@@ -1240,7 +1243,14 @@ export class HomeLogistics {
 
   /** Unload at home (see the file comment). */
   unload(cancelled: () => boolean, opts: { all?: boolean; junk?: boolean; hold?: readonly string[] } = {}): Promise<UnloadReport> {
-    if (opts.junk) return this.heldReport('unload junk') ?? this.serial(() => this.doCleanJunk(cancelled), cancelled); // Track B12: `!unload junk`
+    if (opts.junk) return this.heldReport('unload junk') ?? this.serial(async () => {
+      this.cleaningJunk = true;
+      try {
+        return await this.doCleanJunk(cancelled);
+      } finally {
+        this.cleaningJunk = false;
+      }
+    }, cancelled); // Track B12: `!unload junk`
     // `hold`: a job's own items stay through this unload (skills/home/trip.ts: a tunnel's torches)
     const hold = opts.hold?.length ? new Set(opts.hold) : undefined;
     return (

@@ -449,11 +449,29 @@ export const WALK_JOBS: ReadonlySet<string> = new Set(['goto', 'come', 'follow',
  * collect runs (its end line counts what it gained) or a job that picks up its own work runs (a mine, a gather, a build:
  * every block would be a line); a walk picks nothing up on purpose, so a pickup on a walk is told.
  */
-export function pickupLevel(own: boolean, collecting: boolean, job: string | undefined): 'info' | 'debug' {
+export function pickupLevel(own: boolean, collecting: boolean, job: string | undefined, item?: string): 'info' | 'debug' {
   if (own) return 'info';
   if (collecting) return 'debug';
-  return job === undefined || WALK_JOBS.has(job) ? 'info' : 'debug';
+  if (job === undefined || WALK_JOBS.has(job)) return 'info';
+  // Track RF63: a job whose own pickups are of a few kinds tells any other (Realm check 59: 2 feathers and a raw chicken
+  // came in on `!eggs` with no line)
+  const mine = JOB_OWN_PICKUPS[job];
+  return mine && item !== undefined && !mine(bare(item)) ? 'info' : 'debug';
 }
+
+/**
+ * Track RF63: the jobs whose own pickups are of a few kinds (the eggs, the wool, the torches the light job takes back);
+ * a pickup of anything else during one is unlooked for and logged at info. Jobs not listed (a mine, a farm, a build) pick
+ * up their own work of many kinds: debug as before.
+ */
+export const JOB_OWN_PICKUPS: Readonly<Record<string, (name: string) => boolean>> = {
+  eggs: (n) => n === 'egg',
+  shear: (n) => n.endsWith('_wool') || n === 'wool',
+  breed: () => false,
+  milk: () => false,
+  light: (n) => n === 'torch',
+  explore: () => false,
+};
 
 /** An item actor at `p` spawned at the body standing at `feet` (unknown feet: yes). */
 function spawnedAt(p: Vec3, feet: Vec3 | undefined): boolean {

@@ -59,7 +59,17 @@ What guard leaves alone:
   them for 30 seconds and looks again);
 - flying mobs it cannot reach (a phantom high up is struck only when it swoops in);
 - while the bot is walking somewhere for you (`!come`, `!goto`, a job), mobs more than a few blocks off its way
-  (`guardWhileWalking`).
+  (`guardWhileWalking`). Not an archer shooting at it during a pen job (`!eggs`, `!shear`, `!breed`, `!milk`): its
+  arrows that miss the bot fly into the pen, so it is fought as when the bot is idle.
+
+After a fight the walk to the drops gives way to a command you give meanwhile: the command starts at once
+(`guard: the walk to the drops of zombie #12 ends: breed was asked for`).
+
+**An animal's death near the bot** (within 48 blocks) has a log line with what the bot knows of it: its last hurt and
+the cause the server gave, the nearest hostile, and the bot's own arrow or fight in the seconds before (`animal: chicken
+#30 died at 20261 95 -455 (hurt 0.4 s before: projectile; skeleton #42 9.1 off; no strike or arrow of mine)`). An
+animal the bot kills itself (a hunt, `!kill`) is a debug line. A pen job says every pickup that is not its own (a
+feather on `!eggs`) in the log.
 
 How it fights: the best sword or axe in the hotbar (it moves one in from the inventory when the hotbar has none, even with
 a full inventory); it sprints at archers; it hits a creeper and backs off until the fuse goes out, then hits again; below 10
@@ -204,7 +214,8 @@ for the sword; with guard off it shoots only at a mob that goes for it.
 
 It never shoots with a player within 2 blocks of the arrow's way, or a pet, villager, iron golem, animal or calm neutral
 mob within a block of it, or an armour stand, a painting, an item frame, a minecart or a boat in the way, also past the
-target where a miss flies on, and never through a block or close past a block's edge (an arrow that grazes the edge of a
+target where a miss flies on (followed until it comes down, up to 64 blocks past the target: a miss at a flying mob
+lands far behind it, in a pen as like as not), and never through a block or close past a block's edge (an arrow that grazes the edge of a
 mob's pillar sticks in it). A mob it found no clear shot at for 2 seconds is left to the sword for 10 seconds. When
 something is in the way it says so in the log, in plain words (`not shot, an armour stand in the line`, `a villager in
 the line`).

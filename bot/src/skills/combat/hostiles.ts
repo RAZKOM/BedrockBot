@@ -559,6 +559,8 @@ export class MobTracker {
   private readonly now: () => number;
   private readonly unsubs: (() => void)[] = [];
   private readonly hitFns = new Set<HitListener>();
+  /** Track RF63: listeners of an entity's death_animation (any entity but the bot: a pen animal's death is logged). */
+  private readonly deathFns = new Set<(rid: bigint, st: MobState) => void>();
 
   constructor(source: MobPacketSource, opts: MobTrackerOptions) {
     this.o = opts;
@@ -607,7 +609,10 @@ export class MobTracker {
           st.lastHurtData = typeof p.data === 'number' ? p.data : undefined;
           st.hurts++;
         } else if (p.event_id === 'death_animation') {
+          const first = !st.dead;
           st.dead = true;
+          // (Track RF63: a death the listeners hear of once, with the mob's last hurt)
+          if (first) for (const fn of [...this.deathFns]) fn(rid, st);
         } else if (p.event_id === 'arm_swing') {
           st.lastSwingAt = this.now(); // the attacker of the hit that comes with it
         }
@@ -659,6 +664,14 @@ export class MobTracker {
     this.hitFns.add(fn);
     return () => {
       this.hitFns.delete(fn);
+    };
+  }
+
+  /** Track RF63: called once when an entity (not the bot) shows its death animation, with its state (the last hurt). */
+  onDeath(fn: (rid: bigint, st: MobState) => void): () => void {
+    this.deathFns.add(fn);
+    return () => {
+      this.deathFns.delete(fn);
     };
   }
 

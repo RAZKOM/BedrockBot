@@ -230,7 +230,7 @@ describe('Track RF58 (3, 4): `!chests scan` from a start shut in', () => {
     expect(r.shutIn).toEqual({ at: { x: 40, y: -3, z: 0 }, places: 1 });
     expect(r.failed[0]!.reason).toBe('goto: unreachable from 40 -3 0 (shut in)');
     expect(lines.filter((l) => l.includes('shut in'))).toEqual(['chests: I am shut in at 40 -3 0: no way out without digging: 3 containers left for a scan from elsewhere, none marked by this scan' /* (Track RF60) */]);
-    expect(scanShort(r)).toMatch(/^chests: read 0 of 4 within \d+ blocks, I am shut in at 40 -3 0: no way out without digging, 3 read later, in /);
+    expect(scanShort(r)).toMatch(/^chests: shut in at 40 -3 0: read 0 of 4, 3 left, in / /* (Track RF63: the why first) */);
     expect(scanLine(r)).toMatch(/I am shut in at 40 -3 0: no way out without digging/);
     expect(scanLine(r)).not.toMatch(/could not open/);
     expect(reprobeLine(r)).toBe('I am shut in at 40 -3 0: no way out without digging');

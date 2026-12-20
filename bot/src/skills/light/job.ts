@@ -169,9 +169,27 @@ export function spotWalk(from: Vec3 | undefined, p: Vec3, probe: ProbeVerdict | 
   return { ...LIGHT_WALK, timeoutTicks: Math.min(SPOT_TICKS_MAX, SPOT_TICKS_SLACK + way * SPOT_TICKS_A_BLOCK), maxWay: way, maxWalk: Math.ceil(way * SPOT_WALK_FACTOR), partialUnder: SPOT_UNDER };
 }
 
+/**
+ * Track RF63: of the cells a torch was clicked into, those holding one now (a torch or a wall torch); a cell not loaded
+ * counts as its click said.
+ */
+export function placedByWorld(tried: readonly { p: Vec3; ok: boolean }[], nameAt: (p: Vec3) => string | undefined): number {
+  let n = 0;
+  for (const t of tried) {
+    const name = nameAt(t.p);
+    if (name === undefined ? t.ok : /^(minecraft:)?(wall_)?torch$/.test(name)) n++;
+  }
+  return n;
+}
+
 export class LightJob {
   /** Torches placed by this job (all rounds, all resumes). */
   placed = 0;
+  /**
+   * Track RF63: every cell a torch was clicked into, and whether the click said so; the end counts them by the world
+   * (Realm check 59: a place the bow interrupted went in on the server and the line said 2 of 3).
+   */
+  private readonly tried = new Map<string, { p: Vec3; ok: boolean }>();
   planned: number | undefined;
   darkBefore: number | undefined;
   /** The last plan's numbers (for status). */
@@ -319,6 +337,7 @@ export class LightJob {
         const sup = d.blockAt(s.support);
         if (!sup || AIR.test(sup.name)) continue; // its support gone: planned again from the world as it is
         const res = await d.place(s.p, { item: 'torch', face: s.face, jump: false, sneak: true });
+        this.tried.set(key(s.p), { p: s.p, ok: res.ok || this.tried.get(key(s.p))?.ok === true });
         if (cancelled()) break;
         if (res.ok) {
           placedNow++;
@@ -341,6 +360,7 @@ export class LightJob {
       }
     }
     const after = cancelled() ? undefined : await this.planSeen(cancelled);
+    this.placed = placedByWorld([...this.tried.values()], (q) => d.blockAt(q)?.name); // (Track RF63)
     const end: LightEnd = {
       placed: this.placed,
       planned: this.planned,

@@ -31,6 +31,7 @@ import { restockFromBoxes } from '../skills/supply/supply.ts';
 import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { CHAT_END_BYTES, cutWords, wireSize } from './style.ts'; // Track RF63: the game chat's end line
 import { blockMining, toolOf } from '../data/mining.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../world/types.ts';
 import { makeToolOk } from '../skills/survival/tools.ts';
@@ -99,6 +100,41 @@ export function quarryEndLine(job: QuarryJob, state: string): string {
   return `${job.summary()}${state === 'done' ? ' done' : ''} in ${secs} s${items ? ` [cells: ${items}]` : ''}${job.stats.torches ? `, ${job.stats.torches} torches` : ''}${why}${climb}`;
 }
 
+/**
+ * Track RF63 (Realm check 59: the game chat had `... done in 99 s [cells: 46 dirt...]`): the end line's game-chat form,
+ * the first that fits CHAT_END_BYTES: `quarry 5x3x5: 73 dug in 99 s (46 dirt, 25 grass_block, 2 stone); dirt by hand`,
+ * fewer kinds of cell, then none; a failure keeps its why (`; blocked: ...`). `hand`: the dirt and sand dug with no shovel.
+ */
+export function quarryShort(job: QuarryJob, state: string, hand = false): string {
+  const secs = job.stats.startedAt !== undefined ? ((Date.now() - job.stats.startedAt) / 1000).toFixed(0) : '0';
+  const kinds = Object.entries(job.stats.dugBy).sort((a, b) => b[1] - a[1]);
+  const head = `${job.spec.label}: ${job.stats.dug} dug${state === 'done' ? '' : ` (${state})`} in ${secs} s`;
+  const why = state === 'done' ? '' : job.lastError ? `; ${job.lastError}` : '';
+  const tail = hand ? '; dirt by hand' : '';
+  const forms: string[] = [];
+  for (let k = Math.min(kinds.length, 4); k >= 0; k--) {
+    const cells = k ? ` (${kinds.slice(0, k).map(([n, c]) => `${c} ${n}`).join(', ')})` : '';
+    forms.push(`${head}${cells}${why}${tail}`, `${head}${cells}${why}`);
+  }
+  return forms.find((f) => wireSize(f) <= CHAT_END_BYTES) ?? cutWords(`${head}${why}`, CHAT_END_BYTES, wireSize);
+}
+
+/** Track RF63: where the quarry's shovel comes from (decided before the start line), or why none is to be had. */
+export type ShovelSource = { from: 'home' | 'craft'; kind: string } | { why: string };
+/** Track RF63: the home chests' part of the why: no home set, out of reach, or no plain shovel in them. */
+export type ShovelHome = 'none' | 'far' | 'empty';
+
+/**
+ * Track RF63: why no shovel is to be had, for the start line: `home out of reach; no stick to craft a stone one` (the log
+ * said `none at home in reach, no iron or cobblestone and sticks to craft one` and the chat nothing). `home` undefined:
+ * the chests not asked.
+ */
+export function noShovelWhy(home: ShovelHome | undefined, missing: readonly string[]): string {
+  const h = home === 'far' ? 'home out of reach' : home === 'empty' ? 'no plain shovel in the chests at home' : home === 'none' ? 'no home set' : undefined;
+  const m = missing.length ? `no ${[...new Set(missing)].join(' or ')} to craft a stone one` : 'none to craft';
+  return h ? `${h}; ${m}` : m;
+}
+
 export function registerQuarryCommands(d: CommandDeps): void {
   const { processes, mobility: mob, skills, world } = d;
   if (!processes || !mob || !skills || !world) {
@@ -161,10 +197,27 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const toolOk = makeToolOk(() => d.settings.get('toolWearLimit'), () => d.settings.get('mendAt'));
     const cells = quarryCells(spec.box, (q) => world.blockAt(q));
     const shovelled = hasShovel(world.inventory.slots, toolOk);
-    if (cells.shovel >= QUARRY_SHOVEL_MIN && !shovelled) p.prep = (cancelled) => shovelStep(cells.shovel, toolOk, cancelled);
+    // Track RF63 (Realm check 59): where the shovel comes from is decided before the start line (it said `a shovel first`
+    // in the same millisecond the step found none to be had); with none, why the dirt is dug by hand
+    const src = cells.shovel >= QUARRY_SHOVEL_MIN && !shovelled ? shovelSource(toolOk) : undefined;
+    if (src && !('why' in src)) p.prep = (cancelled) => shovelStep(cells.shovel, toolOk, cancelled, src);
+    const byHand = src && 'why' in src ? src.why : undefined;
+    // Track RF63: a box whose own digging gives what a shovel is crafted from (a tree's logs, the stone's cobblestone): one
+    // crafted between two layers while enough dirt and sand cells are left for it to pay
+    if (cells.shovel >= QUARRY_SHOVEL_MIN) {
+      job.between = async (cancelled) => {
+        if (hasShovel(world.inventory.slots, toolOk)) return;
+        const left = quarryCells(spec.box, (q) => world.blockAt(q)).shovel;
+        if (left < QUARRY_SHOVEL_MIN) return;
+        const s = shovelSource(toolOk, false);
+        if ('why' in s) return;
+        const line = await shovelStep(left, toolOk, cancelled, s, true);
+        if (line) p.note?.(line, 'normal');
+      };
+    }
     proc = processes.add(p);
     void p.result.then((s) => {
-      if (s !== 'stopped') reply(quarryEndLine(job, s), END_LINE);
+      if (s !== 'stopped') reply(quarryEndLine(job, s), { ...END_LINE, end: quarryShort(job, s, cells.shovel >= QUARRY_SHOVEL_MIN && !hasShovel(world.inventory.slots, toolOk)) });
       // a full inventory: go home and unload rather than idle at the pit (Realm death 2026-11-05), within the trip's cap
       if (s !== 'stopped' && job.lastError?.startsWith('inventory full') && d.task.home?.get() && !tooFarToUnload(d.pve?.position(), d.task.home.get())) void d.pve?.returnHome(`${spec.kind}: inventory full`, { ifIdle: true, timeoutTicks: 6000 });
     });
@@ -174,43 +227,70 @@ export function registerQuarryCommands(d: CommandDeps): void {
     const dir = spec.dir ?? spec.tunnel?.dir;
     const hint = dir ? directionHint(dir[0], dir[1], { asker: askerFacts(mob, sender), from: mob.position(), waypoints: waypointStoreOf(d.task)?.list() ?? [] }) : undefined;
     const facing = spec.dir ? ` going ${dirName(spec.dir)}${hint ? ` (${hint})` : ''}` : dir && hint ? ` (${dirName(dir)} is ${hint.replace(/^to your /, 'on your ').replace(/ of you$/, '')})` : '';
-    // (Track RF62: the estimate, and the shovel step said)
-    const shovelWords = p.prep ? `; a shovel first for its ${cells.shovel} dirt and sand cells` : '';
+    // (Track RF62: the estimate, and the shovel step said; Track RF63: what the step will do, decided before it is said)
+    const shovelWords = p.prep ? `; a shovel first for its ${cells.shovel} dirt and sand cells (${src && 'from' in src ? (src.from === 'home' ? `${anOf(src.kind)} from the chests at home` : `${anOf(src.kind)} crafted`) : 'one'})` : byHand ? `; its ${cells.shovel} dirt and sand cells by hand (${byHand})` : '';
     reply(`${spec.label}${facing}: ${fmtCell(b.min)} to ${fmtCell(b.max)}, ${spec.slices.length} ${spec.kind === 'quarry' ? 'layers' : 'blocks'}${stairs}, ${quarryEta(cells, shovelled || !!p.prep)}${shovelWords}${processes.paused ? ' (held: !resume)' : ''}`);
   };
   /**
-   * Track RF62: the shovel step: a plain shovel with uses left out of the home chests (at home; the best kind first), else
-   * one crafted from what is carried (iron, then stone; the sticks by the chain); its line, or why there is none.
+   * Track RF63: where a usable shovel can come from now (the plan only, nothing moved): a plain one in the home chests (at
+   * home; the best kind first), else one crafted from what is carried (iron, then stone; the sticks and the table by the
+   * chain), else why none (`home out of reach; no stick to craft a stone one`). `home` false: the chests not asked (the
+   * mid-job craft).
    */
-  const shovelStep = async (n: number, toolOk: (st: ItemStack) => boolean, cancelled: () => boolean): Promise<string | undefined> => {
+  const shovelSource = (toolOk: (st: ItemStack) => boolean, home = true): ShovelSource => {
     const hc = homeControlOf(d.task);
-    const sp = supplyOf(d.task);
-    if (hc && sp && d.task.home?.get() && hc.logistics.inReach().inReach) {
-      const recs = hc.logistics.records();
-      for (const kind of SHOVELS_HOME) {
-        const there = recs.reduce((a, r) => a + (r.unreachable ? 0 : Math.max(0, (r.contents[kind] ?? 0) - (r.enchanted?.[kind] ?? 0))), 0);
-        if (there <= 0) continue;
-        await sp.ensure(kind, sp.loose(kind) + 1, { cancelled, home: true, boxes: false, pick: gearPick(kind, toolOk, []) });
-        if (cancelled()) return undefined;
-        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: took ${anOf(kind)} out of the chests at home for the ${n} dirt and sand cells`;
+    let homeWhy: ShovelHome = 'none';
+    if (home && hc && d.task.home?.get()) {
+      if (!hc.logistics.inReach().inReach) homeWhy = 'far';
+      else {
+        const recs = hc.logistics.records();
+        for (const kind of SHOVELS_HOME) {
+          const there = recs.reduce((a, r) => a + (r.unreachable ? 0 : Math.max(0, (r.contents[kind] ?? 0) - (r.enchanted?.[kind] ?? 0))), 0);
+          if (there > 0) return { from: 'home', kind };
+        }
+        homeWhy = 'empty';
       }
     }
     const cc = craftControlOf(d.task);
+    let missing: string[] = [];
     if (cc) {
+      const slots = world.inventory.slots;
       for (const kind of SHOVELS_CRAFT) {
-        const slots = world.inventory.slots;
         const plan = planChain(cc.recipes, [{ item: kind, n: carried(slots, kind) + 1 }], slots, cc.chainOptions());
-        if (plan.missing.length > 0) continue;
-        for (const step of plan.steps) {
+        if (plan.missing.length === 0) return { from: 'craft', kind };
+        if (kind === 'stone_shovel') missing = plan.missing.map((m) => m.item);
+      }
+    }
+    return { why: noShovelWhy(home ? homeWhy : undefined, missing) };
+  };
+  /**
+   * Track RF62: the shovel step: the shovel `src` names taken out of the home chests or crafted; its line, or why none
+   * came (said too: Track RF63). `mid`: the craft between two layers (the line says so).
+   */
+  const shovelStep = async (n: number, toolOk: (st: ItemStack) => boolean, cancelled: () => boolean, src: Exclude<ShovelSource, { why: string }>, mid = false): Promise<string | undefined> => {
+    if (src.from === 'home') {
+      const sp = supplyOf(d.task);
+      if (sp) {
+        await sp.ensure(src.kind, sp.loose(src.kind) + 1, { cancelled, home: true, boxes: false, pick: gearPick(src.kind, toolOk, []) });
+        if (cancelled()) return undefined;
+        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: took ${anOf(src.kind)} out of the chests at home for the ${n} dirt and sand cells`;
+      }
+    } else {
+      const cc = craftControlOf(d.task);
+      if (cc) {
+        const slots = world.inventory.slots;
+        const plan = planChain(cc.recipes, [{ item: src.kind, n: carried(slots, src.kind) + 1 }], slots, cc.chainOptions());
+        for (const step of plan.missing.length ? [] : plan.steps) {
           const r = await cc.crafter.craft(step.item, step.n, cancelled);
           if (cancelled()) return undefined;
           if (r.crafted < step.n) break;
         }
-        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: crafted ${anOf(kind)} for the ${n} dirt and sand cells`;
+        if (hasShovel(world.inventory.slots, toolOk)) return `quarry: crafted ${anOf(src.kind)}${mid ? ' from what the quarry dug' : ''} for the ${n} dirt and sand cells${mid ? ' left' : ''}`;
       }
     }
-    log.info(`quarry: no usable shovel to be had (none at home in reach, no iron or cobblestone and sticks to craft one): ${n} dirt and sand cells dug by hand`);
-    return undefined;
+    const why = `quarry: no ${src.from === 'home' ? `${src.kind} came out of the chests at home` : `${src.kind} was crafted`}: the ${n} dirt and sand cells by hand`;
+    log.info(why);
+    return mid ? undefined : why;
   };
 
   const command = (kind: QuarryKind) => ({ reply, args, sender }: { reply: (m: string, tag?: TagLike) => void; args: string[]; sender: { kind: string; name?: string } }) => {

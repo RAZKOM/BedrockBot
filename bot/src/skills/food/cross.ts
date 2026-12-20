@@ -259,6 +259,11 @@ export interface StepDeps {
     waitTicks(n: number): Promise<void>;
   };
   inventory: { readonly slots: readonly (ItemStack | null)[] };
+  /**
+   * Track RF63: the entities in view: the step's own drop is told by its entity (Realm check 59: the press stopped when
+   * the step in's cobblestone, lying where the body landed, was picked up, and the step out's stayed in the pen).
+   */
+  entities?(): Iterable<EntityInfo>;
   log?: Logger;
   /** One line to the owner (a block the step could not dig again). */
   tell?(line: string): void;
@@ -327,10 +332,11 @@ export async function stepOver(d: StepDeps, s: StepSpot, dir: 'out' | 'in', canc
     await d.mover.goto({ type: 'block', p: back }, { timeoutTicks: 200 });
     return { ok: false, reason: cancelled() ? 'interrupted' : 'hop', left: !(await digBack(d, start, item, log)), ticks };
   }
+  const before = new Set([...(d.entities?.() ?? [])].map((e) => e.runtimeId)); // (Track RF63: the drop is a new entity)
   const dug = await digBack(d, start, item, log);
   // Track RF62 (Realm check 58): the drop lies across the fence, at the pickup's edge from a body pressed to the post: pressed
   // there a few ticks it is often picked up at once (on the Realm the step out's cobblestone stayed in the owner's pen)
-  const picked = dug && !cancelled() ? await pressForDrop(d, start, item, cancelled) : false;
+  const picked = dug && !cancelled() ? await pressForDrop(d, start, item, cancelled, before) : false;
   if (picked) log.info(`pen: the ${item} of the step at ${cellText(start)} picked up across the fence`);
   if (dug && !picked) noteLitter(d.world, item, start);
   if (!dug) d.tell?.(`pen: the ${item} I stood on to step over the fence at ${cellText(s.fence)} is still there: dig it at ${cellText(start)}`);
@@ -415,20 +421,40 @@ export const PRESS_TICKS = 12;
  * Track RF62: the body pressed against the fence towards the step's cell `cell` (sneaking: no fall off an edge) for at most
  * PRESS_TICKS, until one more `item` is carried; true when it was picked up.
  */
-async function pressForDrop(d: StepDeps, cell: Vec3, item: string, cancelled: () => boolean): Promise<boolean> {
+async function pressForDrop(d: StepDeps, cell: Vec3, item: string, cancelled: () => boolean, seen: ReadonlySet<bigint> = new Set()): Promise<boolean> {
   const count = (): number => d.inventory.slots.slice(0, 36).reduce((a, st) => a + (st && bare(st.name) === bare(item) ? st.count : 0), 0);
   const before = count();
-  const target = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+  // Track RF63: the drop is the new item entity of `item` in the step's cell; picked up = that entity gone and one more
+  // carried (another stack of the item picked up on the way is no proof: on the Realm the step in's drop ended the press)
+  const mine = (): EntityInfo | undefined => {
+    if (!d.entities) return undefined;
+    for (const e of d.entities()) {
+      if (seen.has(e.runtimeId) || !e.item || bare(e.item.name) !== bare(item)) continue;
+      if (Math.abs(e.pos.x - (cell.x + 0.5)) <= DROP_CELL && Math.abs(e.pos.z - (cell.z + 0.5)) <= DROP_CELL && Math.abs(e.pos.y - cell.y) <= 1.5) return e;
+    }
+    return undefined;
+  };
+  let drop: EntityInfo | undefined;
+  for (let t = 0; t < DROP_WAIT_TICKS && d.entities && !drop && !cancelled(); t++) {
+    drop = mine();
+    if (!drop) await d.loop.waitTicks(1);
+  }
+  const gone = (): boolean => (drop ? ![...d.entities!()].some((e) => e.runtimeId === drop.runtimeId) : count() > before);
   for (let t = 0; t < PRESS_TICKS && !cancelled(); t++) {
-    if (count() > before) break;
+    if (gone()) break;
     const p = d.loop.state.pos;
-    const look = lookAngles({ x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, target);
+    const at = drop ? ([...d.entities!()].find((e) => e.runtimeId === drop.runtimeId)?.pos ?? drop.pos) : { x: cell.x + 0.5, y: cell.y, z: cell.z + 0.5 };
+    const look = lookAngles({ x: p.x, y: p.y + EYE_HEIGHT, z: p.z }, { x: at.x, y: at.y + 0.5, z: at.z });
     d.loop.setCommand({ yaw: look.yaw, pitch: 0, forward: 1, strafe: 0, jump: false, sprint: false, sneak: true });
     await d.loop.waitTicks(1);
   }
   d.loop.release();
-  return count() > before;
+  return drop ? gone() && count() > before : count() > before;
 }
+/** Track RF63: the step's drop is an item entity this near its cell's middle (blocks, each level axis). */
+const DROP_CELL = 0.75;
+/** Track RF63: ticks the press waits for the drop's entity to show. */
+const DROP_WAIT_TICKS = 6;
 
 /** The step's block at `p` dug again (twice at most); true when it is gone. */
 async function digBack(d: StepDeps, p: Vec3, item: string, log: Logger): Promise<boolean> {
@@ -650,7 +676,7 @@ async function step(d: PenCrossDeps, pen: Pen, dir: 'out' | 'in', cancelled: () 
   if (!d.step) return { ok: false, why: 'no step' };
   const item = stepBlock(d.step.inventory.slots);
   if (!item) return { ok: false, why: 'no dirt (or stone and a pickaxe) to step over the fence on' };
-  const sd: StepDeps = { world: d.world, mover: d.mover, ...d.step, ...(d.log ? { log: d.log } : {}), ...(d.tell ? { tell: (l: string) => d.tell?.(l) } : {}) };
+  const sd: StepDeps = { world: d.world, mover: d.mover, ...d.step, ...(d.entities ? { entities: () => d.entities!() } : {}), ...(d.log ? { log: d.log } : {}), ...(d.tell ? { tell: (l: string) => d.tell?.(l) } : {}) };
   const tried = new Set<string>();
   const fails: string[] = [];
   const fresh = (): StepSpot[] => stepSpots(d.world, pen, penAnimalsAt(d, pen), d.position(), dir).filter((s) => !tried.has(cellText(s.fence)));
@@ -698,6 +724,9 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
   const log = d.log ?? silentLogger;
   const me = d.position();
   if (!inPenOrRim(pen, me) || cancelled()) return { ok: true, walked: false, closed: 0 };
+  // Track RF63 (Realm check 59: a step's cobblestone left in the pen): an earlier step's drop lying in here is picked up
+  // before the job leaves
+  if (insidePen(pen, me)) await pickLitter(d, pen, cancelled);
   const gates = penGates(d.world, pen);
   const exit = penExit(pen, me, gates.map((g) => g.p));
   const walkOut = (o: GotoOptions = {}): Promise<SkillResult> => d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true, ...o });

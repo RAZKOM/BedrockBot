@@ -143,7 +143,7 @@ describe('Track RF61 (2): a start an iron door shuts in says the door', () => {
     expect(r.shutIn).toEqual({ at: { x: 40, y: -3, z: 0 }, places: 1, door: DOOR_WORDS });
     expect(lines.filter((l) => l.includes('shut in'))).toEqual([`chests: I am shut in at 40 -3 0: ${DOOR_WORDS} (probed from where I stand): 2 containers left for a scan from elsewhere, none marked by this scan`]);
     expect(scanLine(r)).toContain(`I am shut in at 40 -3 0: ${DOOR_WORDS}`);
-    expect(scanShort(r)).toContain(`I am shut in at 40 -3 0: ${DOOR_WORDS}`);
+    expect(scanShort(r)).toMatch(/^chests: shut in by the iron door at 0 -60 5: read 0 of 2, 2 left, in / /* (Track RF63: the why first) */);
   });
 
   it("the scan's walk and the get's take from the cell: the goto's `shutDoor` said, the take ends shut (before: `no chest with glass reached`, then `!mine sand`)", async () => {

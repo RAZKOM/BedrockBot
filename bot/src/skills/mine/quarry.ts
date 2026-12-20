@@ -532,6 +532,11 @@ export class QuarryJob {
   total = 0;
   /** The runner's collects take only these items (QuarryProcess: no stone with quarryKeepStone off); undefined = all. */
   take: ((name: string) => boolean) | undefined;
+  /**
+   * Track RF63: a step between two slices (the command's mid-job shovel: one crafted from what the box gave, while enough
+   * dirt and sand cells are left); `cancelled` is true once the job paused or ended.
+   */
+  between: ((cancelled: () => boolean) => Promise<void>) | undefined;
   private readonly h: QuarryHost;
   private readonly log: Logger;
   private readonly keep: Set<string>;
@@ -863,6 +868,10 @@ export class QuarryJob {
         if (r !== 'ok') return await this.leave(e, r.end, r.why);
         this.index++;
         this.stats.slicesDone = this.index;
+        if (this.between && this.index < this.spec.slices.length) {
+          await this.between(() => !this.alive(e));
+          if (!this.alive(e)) return;
+        }
       }
       await this.leave(e, 'done');
     } catch (err) {

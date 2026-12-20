@@ -299,7 +299,22 @@ neighbour. The rules (`targeting.pickThreat`, `skills/combat/pathReach.ts`, `Com
   blocks in a straight line is not probed). Everything else is left alone until the walk ends (the walk's own mob avoidance
   keeps the distance); a mob that is reachable but more than 6 path blocks off is not ignored, only left. `reach`: within
   reach only. `all`: as without a walk (the `guardReach` rule). Creepers count as melee threats here (a creeper walking up
-  during a walk is worse than a zombie).
+  during a walk is worse than a zombie). Track RF63 (targeting.ts `penArcher`, `PEN_JOBS`, `PEN_ARCHER_MS` 10 s): while a
+  pen job runs (`eggs`, `shear`, `breed`, `milk`, not held by `!pause`), an archer that hit the bot in the last 10 s or
+  targets it is not restrained (the `guardReach` rule): on the Realm a skeleton about 10 off hit the bot twice inside the
+  pen during `!eggs`, left alone by the 6-block rule, and a pen chicken died that night.
+- **A command before the drops** (Track RF63, GuardProcess `tick`, ProcessManager `lastSeq`, `userSince`): the walk to a
+  fight's drops (phase `collect`) ends when a user process was added since it began (`guard: the walk to the drops of
+  ... ends: breed was asked for`); on the Realm `!breed` began 10.5 s after it was said, held by an 18-block walk to
+  drops. A fight itself is never cut short this way.
+- **An animal's death** (Track RF63, MobTracker `onDeath` (once a mob, with its `MobState`), PveController
+  `noteAnimalDeath`, `animalDeathLine`, `ANIMAL_DEATH_R` 48, `ANIMAL_DEATH_MS` 6 s, `ANIMAL_DEATH_NEAR` 24, BowShooter
+  `lastShot`): a passive animal's `death_animation` within 48 of the bot is logged at info with its last hurt within 6 s
+  and the server's cause (`damageCauseWords`: 3 is a projectile), the nearest hostile within 24 of it, and the bot's own
+  fight target or last arrow within 6 s; the bot's own fight target at debug. Pickups (skills/inventory/thrown.ts
+  `pickupLevel`, `JOB_OWN_PICKUPS`): during `eggs`, `shear`, `breed`, `milk`, `light` or `explore` a pickup of anything
+  but the job's own (eggs, wool, torches) is at info: on the Realm 2 feathers and a raw chicken came in on `!eggs` with
+  no line.
 - **Fast failure in the fight**: an approach goto that ends `unreachable` ends the fight at once
   (`FightOptions.approachTries`, default 1; it was 3 gotos, each with the navigator's own 3 failed plans), and a stall
   watchdog (`FightOptions.stallTicks`, default 60, 0 = off) ends the target `unreachable` when the bot neither got 0.5
@@ -481,8 +496,11 @@ where it gets there (`arrive`); an arc that only just gets that far, over the bo
 6.1 to 10.7 at 3 in air), so a shot with water on its way is taken only within `WATER_REACH` and `WATER_MIN_SPEED`
 (`wetShot`); the shooter waits on such an aim and ends `no_line` (`the water slows the arrow`) after 2 s.
 
-**The line of fire.** `arrowPath` follows the arc in steps of at most 0.25 to the point and `OVERSHOOT` 16 blocks on (a
-miss flies on), ending where a block's collision box stops it (`arrowStops`: any box, slabs, fences, glass and leaves
+**The line of fire.** `arrowPath` follows the arc in steps of at most 0.25 to the point and on past it (a miss flies on)
+until it is `OVERSHOOT` 64 level blocks past the point or `MISS_DROP` 8 under the lowest point of its path before the
+target (Track RF63: 16 blocks on before; a miss at a phantom 16 off a little over the eye comes down about 40 blocks
+out, and on the Realm a pen about 38 blocks behind such a shot lost a chicken that night, its cause not in the log),
+ending where a block's collision box stops it (`arrowStops`: any box, slabs, fences, glass and leaves
 too); a box before the point (more than 0.6 before it: a mob with its back to a wall is no stop) is no line. Before the
 point the path also keeps `ARROW_CLEAR` 0.15 from every collision box in the cells round it (`arrowNear`; Track BW3: the
 point's own cell alone let a path 0.04 over a pillar's top edge through, and the bot missed a zombie on that pillar 3

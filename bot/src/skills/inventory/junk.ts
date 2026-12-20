@@ -119,6 +119,12 @@ export interface JunkOptions {
   protect?: Iterable<string>;
   /** What the home chests hold by name (the capped items' counts; a bow there keeps arrows). */
   stored?: Readonly<Record<string, number>>;
+  /**
+   * Track RF63 (Realm check 59: the home unload threw a string away as junk with 704 string in the home chests): an item
+   * of the name junk list that `stored` holds JUNK_STOCKED of or more is a stock of the owner's: stored, not junk (the
+   * home unload's plan; `!unload junk` and the pickups judge as before).
+   */
+  stockedKept?: boolean;
   arrowKeep?: number;
   membraneKeep?: number;
   /** Items that count as what the bot has but are never junk themselves (the inventory, when a chest's stacks are judged). */
@@ -377,6 +383,18 @@ function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readon
   return Math.max(0, cap - stored);
 }
 
+/** Track RF63: the home chests hold a stack's worth of an item or more: a stock of the owner's, never thrown as junk. */
+export const JUNK_STOCKED = 64;
+
+/** Track RF63: `stored` (the home chests by name) holds JUNK_STOCKED of `name` or more. */
+export function homeStocks(name: string, stored: Readonly<Record<string, number>> | undefined): boolean {
+  if (!stored) return false;
+  const n = bare(name);
+  let c = 0;
+  for (const [k, v] of Object.entries(stored)) if (bare(k) === n) c += v;
+  return c >= JUNK_STOCKED;
+}
+
 /**
  * What of `items` is junk (see the file comment), in slot order per kind: the name junk and the mob gear whole, the
  * capped items' surplus from the smallest stacks of the main inventory first (the hotbar's last). Pure.
@@ -384,6 +402,7 @@ function capOf(name: string, keepsBow: boolean, opts: JunkOptions, items: readon
 export function junkOf(items: readonly JunkItem[], opts: JunkOptions = {}): JunkPick[] {
   const names = new Set((opts.junk ?? DEFAULT_JUNK).map(bare));
   if (opts.bowGear) names.delete('arrow'); // the bow's kit, also when the junk list names it (Track BK2)
+  if (opts.stockedKept) for (const n of [...names]) if (homeStocks(n, opts.stored) && !CAPPED.includes(n)) names.delete(n); // (Track RF63)
   const protect = new Set([...(opts.protect ?? [])].map(bare));
   const gear = mobGearJunk(items, opts);
   const out: JunkPick[] = [];

@@ -416,6 +416,11 @@ keeps 208.
 held above, so the idle unload leaves a cook its fuel. On a Realm (check 58) the chore stored the coal a cook was about
 to burn and the cook said `no fuel` with 744 coal at home.
 
+**A stock of the owner's is no junk** (Track RF63; skills/inventory/junk.ts `JunkOptions.stockedKept`, `homeStocks`,
+`JUNK_STOCKED` 64; unloader.ts `planUnload`): in the unload's plan an item of the name junk list that the home chests
+(`stored`) hold 64 or more of is stored like loot, not thrown (on the Realm the unload threw a given string away with
+704 string at home). `!unload junk`, the chest junk and the pickups judge as before.
+
 **Junk thrown outdoors** (Track RF62; chat/commands-home.ts `throwJunk`; skills/inventory/thrown.ts `underBuiltRoof`,
 `outdoorSpot`, `OUTDOOR_STEPS` 32): a throw under a built block (`isBuiltBlock`) within 8 over the feet walks first to
 the nearest cell by `WalkFlood` with no built roof over it nor over the cells 2 off it (no breaking, placing or

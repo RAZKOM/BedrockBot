@@ -71,7 +71,7 @@ import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 import { isAnvil } from '../skills/items/anvil.ts';
 import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
-import { plural } from './style.ts';
+import { CHAT_END_BYTES, plural, wireSize } from './style.ts';
 import type { TagLike } from './levels.ts'; // Track EC1
 import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
@@ -215,7 +215,8 @@ export function scanLine(r: ScanReport): string {
   if (r.reason === 'no_home') return 'chests: no home set (!home set)';
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.walk !== undefined) parts.push(`${r.reachable ?? 0} reachable within ${r.walk} path blocks`);
-  parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: the home chore reads them next)` : ''}`);
+  // (Track RF63: shut in, the rest wait for a scan from elsewhere: the chore reads none from here)
+  parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: ${r.shutIn ? 'left for a scan from elsewhere' : 'the home chore reads them next'})` : ''}`);
   if (r.unreachable?.length) parts.push(`${r.unreachable.length} ${unreachableWord(r)}${unreachableFrom(r.unreachable, r.at)}`); // (Track RF58: from where; Track RF59: the nearest two named)
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
@@ -237,8 +238,8 @@ export function scanLine(r: ScanReport): string {
  */
 export function scanShort(r: ScanReport): string {
   if (r.reason === 'no_home') return scanLine(r);
+  if (r.shutIn) return scanShutShort(r);
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
-  if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places, r.shutIn.door)); // (Track RF58)
   if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
   if (r.unreachable?.length) parts.push(`${r.unreachable.length} ${unreachableWord(r)}${unreachableFrom(r.unreachable, r.at, 1)}`); // (Track RF59: the nearest one named)
   const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
@@ -247,6 +248,27 @@ export function scanShort(r: ScanReport): string {
   const s = r.ms / 1000;
   parts.push(`in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`);
   return parts.join(', ');
+}
+
+/**
+ * Track RF63 (Realm check 59: `chests: read 0 of 19 within 24 blocks, I am shut in at x y z: the...`): a scan shut in says
+ * the why first, by RF61's forms (shutGetShort): `chests: shut in by the iron door at x y z: read 0 of 19, 19 left, in 1.2
+ * s`, then the cell alone, then the bare words, the counts dropped first; the first that fits CHAT_END_BYTES.
+ */
+export function scanShutShort(r: ScanReport): string {
+  const sh = r.shutIn!;
+  const s = r.ms / 1000;
+  const time = `in ${s >= 10 ? Math.round(s) : s.toFixed(1)} s`;
+  const at = `${Math.floor(sh.at.x)} ${Math.floor(sh.at.y)} ${Math.floor(sh.at.z)}`;
+  const door = sh.door ? /the iron door at (-?\d+ -?\d+ -?\d+)/.exec(sh.door)?.[1] : undefined;
+  const whys = [shutWords(sh.at, 1, sh.door), ...(door ? [`shut in by the iron door at ${door}`] : []), `shut in at ${at}`, 'shut in'];
+  // the counts the whole line has, fewest first when it is long: the ones left, the marks kept from earlier
+  const left = r.pending?.length ? `${r.pending.length} left` : '';
+  const marks = r.unreachable?.length ? `${r.unreachable.length} marked earlier` : '';
+  const counts = [[left, marks], [left], []].map((c) => c.filter(Boolean));
+  const forms: string[] = [];
+  for (const w of whys) for (const c of counts) forms.push(`chests: ${w}: ${[`read ${r.read.length} of ${r.found}`, ...c, time].join(', ')}`);
+  return forms.find((f) => wireSize(f) <= CHAT_END_BYTES) ?? forms[forms.length - 1]!;
 }
 
 export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): HomeControl | undefined {

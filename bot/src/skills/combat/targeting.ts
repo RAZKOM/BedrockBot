@@ -345,6 +345,20 @@ export function userWalking(h: Pick<TargetingHost, 'processes'>): boolean {
   return h.processes.userProcesses().some((p) => p.name !== 'kill');
 }
 
+/** Track RF63: the jobs that work among a pen's animals (skills/food: the eggs, the shears, the feed, the bucket). */
+export const PEN_JOBS: ReadonlySet<string> = new Set(['eggs', 'shear', 'breed', 'milk']);
+/** Track RF63: an archer that hit the bot within this (ms) during a pen job is fought (penArcher). */
+export const PEN_ARCHER_MS = 10_000;
+
+/**
+ * Track RF63: a pen job runs (not held by !pause) and `e` is an archer that hit the bot within PEN_ARCHER_MS or targets it:
+ * guard fights it as with no walk under way.
+ */
+export function penArcher(h: Pick<TargetingHost, 'processes' | 'mobs'>, e: EntityInfo): boolean {
+  if (h.processes.paused || !h.processes.userProcesses().some((p) => PEN_JOBS.has(p.name))) return false;
+  return isArcher(e, h.mobs) && (h.mobs.hitUsWithin(e.runtimeId, PEN_ARCHER_MS) || h.mobs.targetsUs(e.runtimeId));
+}
+
 /** Melee threat, creeper, or an archer that targets the bot: what guard engages near a walk. */
 export function walkThreat(e: EntityInfo, mobs: MobTracker): boolean {
   if (isCreeper(e.type) || isMelee(e, mobs)) return true;
@@ -392,7 +406,10 @@ function blockedLine(grid: GridLike, a: Vec3, b: Vec3): boolean {
 function pathGate(h: TargetingHost, c: Candidate, me: Vec3, walking: boolean): 'yes' | 'no' | 'pending' {
   const pr = h.pathReach;
   const rule = h.guardWhileWalking ?? 'all';
-  const restrained = walking && rule !== 'all';
+  // Track RF63: an archer shooting at the bot while a pen job works among the animals is fought as with no walk: its misses
+  // fly into the pen (Realm check 59: a skeleton 10 off hit the bot twice inside the pen during `!eggs`, held back by the
+  // walk rule, and a pen chicken died)
+  const restrained = walking && rule !== 'all' && !penArcher(h, c.e);
   let limit: number;
   if (restrained) {
     if (rule === 'reach' || !walkThreat(c.e, h.mobs)) return 'no';

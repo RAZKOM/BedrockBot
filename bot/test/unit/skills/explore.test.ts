@@ -183,7 +183,7 @@ describe('Explorer on a fake world', () => {
       seen.add(cellKey(p.cx, p.cz));
     }
     expect(adjacent / s.path.length).toBeGreaterThan(0.8);
-    expect(e.summary()).toMatch(/^explore r=64: \d+ cells visited( \(.*\))?, \d+ new chunks cached; remembered there: \d+ ores, \d+ forests, 0 herds, 0 containers; \d+ s$/);
+    expect(e.summary()).toMatch(/^explore r=64: \d+ cells visited( \(.*\))?, \d+ new chunks cached; remembered there: \d+ ores, \d+ forests, 0 herds, 0 containers(; in the area's \d+ cached chunks: \d+ ores, \d+ containers)?; \d+ s$/);
   });
 
   it('skips an unreachable cell, and fails after 10 failed walks in a row', async () => {

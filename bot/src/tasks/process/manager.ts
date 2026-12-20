@@ -253,6 +253,16 @@ export class ProcessManager {
     return this.entries.filter((e) => e.p.kind === 'user').map((e) => e.p);
   }
 
+  /** Track RF63: the number the next process added gets; a user process added since `n` has its own above it (userSince). */
+  get lastSeq(): number {
+    return this.seq;
+  }
+
+  /** Track RF63: the user processes added after the one numbered `n` (lastSeq at that time), not ended. */
+  userSince(n: number): Process[] {
+    return this.entries.filter((e) => e.p.kind === 'user' && e.seq > n && !e.p.done).map((e) => e.p);
+  }
+
   /**
    * Track BW4: the processes that lost the body and still want it back (paused, not `!pause`'s held commands): a walk guard's
    * fight stopped waits here (the bow's rule counts it as a job: tasks/pve.ts bowJob).

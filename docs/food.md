@@ -48,7 +48,9 @@ kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a
   carried 64 points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. A smoker it carries or
   finds in the home chests goes down for food before a furnace; more than 8 items are split over up to `smeltCookers`
   cookers of its own (smokers first, as `!smelt` splits). A cooker of its own already standing near home is used and
-  left standing.
+  left standing. The start line's plan counts the coal the cook takes out of the home chests first, so it says the
+  split it runs; cookers it took out of the home chests go back into the chest they came from after the cook
+  (`picked up 2 (2 back in the chests at home)`), one carried before stays carried.
 - `!breed cow 1`: `breeding 1 cow pair`, then `breed: fed 1/1 cow pair, 1 baby so far, 2 wheat used`. A calf comes
   about 3 s after the second feed.
 - `!breed cow 2` with three grown cows and a calf in the pen: `breed: fed 1/2 cow pairs, 1 baby so far, 2 wheat used;
@@ -243,7 +245,8 @@ raw fish is carried any more its promise to cook them at home reads `none left r
   digging, nearest first, until none left can be nearer. A stand no such walk reaches (a cell walled in by fences or
   trapdoors, a planter, a ledge) is passed over and left for the session (the log names it). When the walk to the
   chosen stand fails anyway, the next stand is tried, up to 3 a job. The end line's time counts the walks and the
-  looks with the casts.
+  looks with the casts, and the cook after them, whose share is said with what it cooked (`cooked 4 cooked_cod (51 s
+  of it)`).
 - **The bite**: the server sends the hook entity's `fish_hook_hook` event when a fish takes the hook (its
   `fish_hook_bubble`, `fish_hook_tease` and `fish_hook_position` events come before it as the fish swims up). The bot
   reels in on that event, not on the hook's motion or a sound. A cast with no bite in 60 s is reeled in and cast again.

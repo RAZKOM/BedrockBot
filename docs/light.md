@@ -29,8 +29,9 @@ light: !light yes places them; !light no drops it
 With too few torches carried it says what the coal or charcoal and sticks it carries make (`7 torches (...); 0 carried,
 8 can be crafted from what I carry`).
 
-The end line starts with how it ended (`done`, `partly done`, `failed`), then says what it placed, in how long, and
-any spot still dark with why:
+The end line starts with how it ended (`done`, `partly done`, `failed`), then says what it placed (counted in the world
+at the end: a torch whose click a fight interrupted and the server placed counts, one no longer there does not), in
+how long, and any spot still dark with why:
 
 ```
 light: done: 12 round me (340 64 -58): placed 7 torches in 48 s, no dark spawn spot left

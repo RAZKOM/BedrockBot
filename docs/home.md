@@ -148,7 +148,8 @@ a walk from home reaches. Marks made from one spot nearer than that are tried ag
 probed from where the bot stands, and when a way reaches it all of them are read (the bot climbed out of the trench it
 marked them from, or the room was opened). A bot shut in where no walk leads out without digging (a pocket, a pit, a closed room of
 any size) marks nothing at all: the scan walks once, says `I am shut in at x y z: no way out without
-digging` and leaves the rest for later; the unreachable lines say where they were judged from (`3 unreachable from x
+digging` and leaves the rest for a scan from elsewhere (`19 pending: left for a scan from elsewhere`); in the game chat
+the why comes first (`chests: shut in by the iron door at x y z: read 0 of 19, in 1.2 s`); the unreachable lines say where they were judged from (`3 unreachable from x
 y z`; marks from several spots name the nearest one or two, `19 unreachable from x y z and 1 more place`). The home
 chore does not scan again while the bot still stands where a scan found it shut in; once it moves, it does. A chest on
 a pillar or on top of a 3-high stack is read from the floor.
@@ -227,7 +228,9 @@ The bot never stores junk: rotten flesh, string, spider eyes, poisonous potatoes
 that are no better than its own, arrows beyond 64 and phantom membranes beyond 8 (what the chests hold counts). It
 throws them away at the end of an unload, never under a roof of a build: with a built block over it (8 up) it first
 walks to the nearest open cell by walk (no roof over it nor 2 blocks round it, 32 steps at most) and throws from
-there; with none it keeps the junk and says why. What junk is: [inventory.md](inventory.md) "Junk".
+there; with none it keeps the junk and says why. What junk is: [inventory.md](inventory.md) "Junk". An item of the
+junk list that the home chests hold 64 or more of (string kept for wool or bows, say) is a stock of yours: the unload
+stores it with the rest instead of throwing it away. `!unload junk` still throws such items out of the chests.
 
 Chests filled by hand, or before this rule, may hold junk. `!unload junk` throws away the junk the bot carries, then
 visits each chest whose contents name junk, takes it out and throws it away. Shulker boxes in the chests are not

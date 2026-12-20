@@ -225,7 +225,7 @@ describe('Track RF60 (2): a start is shut in by its region, whatever its size', 
     expect(r.unreachable).toEqual([]);
     for (const k of all) expect(h.memory.get({ x: Number(k.split(',')[0]), y: 0, z: 0 })?.unreachable).toBeUndefined();
     expect(lines.filter((l) => l.includes('shut in'))).toEqual(['chests: I am shut in at 40 -3 0: no way out without digging (49 places to stand) (probed from where I stand): 4 containers left for a scan from elsewhere, none marked by this scan']);
-    expect(scanShort(r)).toMatch(/^chests: read 0 of 4 within \d+ blocks, I am shut in at 40 -3 0: no way out without digging \(49 places to stand\), 4 read later, in /);
+    expect(scanShort(r)).toMatch(/^chests: shut in at 40 -3 0: read 0 of 4, 4 left, in / /* (Track RF63: the why first) */);
   });
 
   it('the body free to walk: the scan goes on as before (one probe more)', async () => {
@@ -350,7 +350,7 @@ describe('Track RF60 (5): the lows', () => {
 
   it('Realm 2026-12-20: a scan from a shut start counts the marks kept from earlier as such, as its log does (before: log `none marked`, chat `3 unreachable from ...`)', () => {
     const r: ScanReport = { ok: true, found: 19, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 2000, radius: 24, pending: [], shutIn: { at: { x: 20216, y: 91, z: -488 }, places: 1 }, unreachable: [1, 2, 3].map((x) => ({ p: { x, y: 0, z: 0 }, kind: 'chest', reason: 'goto: unreachable', from: { x: 20216, y: 91, z: -488 } })) };
-    expect(scanShort(r)).toBe('chests: read 0 of 19 within 24 blocks, I am shut in at 20216 91 -488: no way out without digging, 3 marked unreachable earlier from 20216 91 -488, in 2.0 s');
+    expect(scanShort(r)).toBe('chests: shut in at 20216 91 -488: read 0 of 19, 3 marked earlier, in 2.0 s'); // (Track RF63: the why first)
     expect(scanLine(r)).toMatch(/3 marked unreachable earlier from 20216 91 -488/);
     expect(src('skills/home/logistics.ts')).toMatch(/none marked by this scan\$\{rep\.unreachable!\.length \? ` \(\$\{rep\.unreachable!\.length\} kept from earlier\)`/);
   });

@@ -53,7 +53,7 @@ Junk is what the bot throws away instead of carrying or storing it:
 
 | What | Junk | Kept |
 |---|---|---|
-| drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants |
+| drops | rotten flesh, poisonous potatoes, string, spider eyes | bones and gunpowder; anything a running job wants; at the home unload, one the home chests hold 64 or more of (your stock) |
 | mob gear | bows, crossbows, and wooden, stone, copper, golden and iron swords and leather, chainmail, copper, golden and iron armour, worn or not, that the bot picked up from the ground (a mob's drop) | a piece with any enchantment; every piece of the bot's own: what it carried when it started, took out of a chest or its vault, crafted, or picked up again from its own death drops or its own throws; a piece its vault's emergency box lacks (a helmet while the box has none); a piece better than everything the bot owns for that use (worn, carried, in its boxes, in the home chests); one bow when none is carried, boxed or stored; a player's things fetched by `!recover` |
 | arrows | all of them with no bow; beyond 64 with one; none with `mobBow` on | up to 64, counting the home chests |
 | phantom membranes | beyond 8, and only when the bot owns no elytra | all of them while it owns an elytra (worn, carried, boxed or at home): the unload stores them; else 8, counting the home chests (two elytra repairs) |
