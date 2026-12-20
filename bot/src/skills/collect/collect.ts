@@ -112,8 +112,81 @@ export interface CollectOptions {
    * Track RF38: a walk to an item that ends `unreachable` gives up, for the rest of the call, every other item on the
    * same floor level as seen from the body's level (the farmer: a terrace one down that no walk without a drop onto
    * farmland reaches; on the Realm 26 such walks in one call, about 0.3 s each, and 114 in 88 s). Default false.
+   * Track RF51: a `LevelWays` the caller keeps across its calls (the farmer's drop sweep and its collects share one):
+   * the pairs it holds are passed over from the start, near where they were learnt, and the call's own go into it.
    */
-  levelSkip?: boolean;
+  levelSkip?: boolean | LevelWays;
+  /**
+   * Track RF51: the plain walks take no fall that hurts (GotoOptions.hurtFalls false): the farmer's pickups. A walk that
+   * found no way planned once more with such falls (`no way without a fall that hurts; planning with it`), 2 ticks.
+   */
+  hurtFalls?: false;
+}
+
+/**
+ * Track RF51: an item actor rests this far over the floor it lies on (on a full block's top 0.125 over it; on farmland,
+ * whose top is 0.9375 of its cell, 0.0625 into the cell over it).
+ */
+export const ITEM_REST = 0.125;
+
+/**
+ * Track RF51 (Realm check 47), docs/dev/farming.md "Terraced fields": the level of a floor, the feet's height rounded. A
+ * body on farmland (its feet 0.9375 into the farmland's cell) and one on a full block a cell higher (its feet at the
+ * next cell's 0) stand on one level, as do the items lying there. Before (Track RF38), the floor of the y: an item on a
+ * full block one terrace down had the level of a body on farmland one terrace up, and a collect walked to it after
+ * the walk to an item on that terrace's farmland had ended `unreachable` (on the Realm 22:43:25, two walks in 0.3 s).
+ */
+export function floorLevel(feetY: number): number {
+  return Math.round(feetY);
+}
+
+/** Track RF51: the level of the floor an item lying at `itemY` rests on (`floorLevel`). */
+export function itemLevel(itemY: number): number {
+  return floorLevel(itemY - ITEM_REST);
+}
+
+/** Track RF51: a level pair learnt counts within this many blocks (on the level) of where the body stood. */
+export const LEVEL_NEAR = 8;
+/** Track RF51: places kept for one level pair at most (the oldest out first). */
+const LEVEL_PLACES = 32;
+
+/**
+ * Track RF51 (Realm check 47), docs/dev/farming.md "Terraced fields": the levels no walk reached from the body's level,
+ * with where the body stood when a walk ended `unreachable`. The farmer keeps one for its drop sweeps and its collects
+ * (cleared when the body's level changes): on the Realm each sweep's walk one terrace down ended `unreachable`, and
+ * the collect right after it walked to a drop on that terrace again, 35 walks in a run of 15 min. A pair holds only
+ * within `near` blocks of a place it was learnt at: from farther along a terrace a way down may be within a walk's bound.
+ */
+export class LevelWays {
+  private readonly no = new Map<string, Vec3[]>();
+  readonly near: number;
+  constructor(near = LEVEL_NEAR) {
+    this.near = near;
+  }
+
+  /** No walk from the body with its feet at `from` to level `to`: one ended `unreachable` within `near` of it. */
+  shut(from: Vec3, to: number): boolean {
+    const at = this.no.get(`${floorLevel(from.y)}>${to}`);
+    return !!at?.some((p) => Math.hypot(p.x - from.x, p.z - from.z) <= this.near);
+  }
+
+  /** A walk from `from` to level `to` (another level than the body's) ended `unreachable`. */
+  note(from: Vec3, to: number): void {
+    const level = floorLevel(from.y);
+    if (level === to) return;
+    const k = `${level}>${to}`;
+    const at = this.no.get(k) ?? this.no.set(k, []).get(k)!;
+    at.push({ x: from.x, y: from.y, z: from.z });
+    if (at.length > LEVEL_PLACES) at.shift();
+  }
+
+  clear(): void {
+    this.no.clear();
+  }
+
+  get size(): number {
+    return this.no.size;
+  }
 }
 
 /** An item given up on is walked to again once it lies this far (blocks, on any axis) from where it lay. */
@@ -191,12 +264,14 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
   if (missed && missed.size > MISSED_KEEP) for (const id of [...missed.keys()]) if (!deps.entities().has(id)) missed.delete(id);
   /** Items left lying as before (given up on in an earlier call and not moved since). */
   const leftAsBefore = new Set<bigint>();
-  /** Track RF38 (levelSkip): body level > item floor level pairs a walk found no way between; items passed over on them. */
-  const noLevel = new Set<string>();
+  /**
+   * Track RF38 (levelSkip): body level > item floor level pairs a walk found no way between in this call (wherever the
+   * body stands); items passed over on them. Track RF51: by `floorLevel` / `itemLevel`, and the caller's `LevelWays`
+   * too (near where it learnt each pair).
+   */
+  const noLevel = new LevelWays(Infinity);
+  const shared = opts.levelSkip instanceof LevelWays ? opts.levelSkip : undefined;
   let levelSkipped = 0;
-  // the item's floor level: the feet cell of a body on the floor it lies on (an item rests about 0.125 over it: on farmland,
-  // whose top is 0.9375, its own cell is one higher)
-  const levelKey = (body: Vec3, item: Vec3) => `${Math.floor(body.y + 1e-6)}>${Math.floor(item.y - 0.1)}`;
   const stillMissed = (e: EntityInfo): boolean => {
     const m = missed?.get(e.runtimeId);
     if (!m) return false;
@@ -268,7 +343,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // left in a wall or a ceiling) or on top of it. A 3D `near` goal sent the bot 16 blocks around a cave for a
     // diamond 1 block away (Realm, 2026-10-30: 3 of 7 diamonds left in their holes).
     const cell = { x: Math.floor(e.pos.x), y: Math.floor(e.pos.y + 0.01), z: Math.floor(e.pos.z) };
-    if (opts.levelSkip && noLevel.has(levelKey(pos, e.pos))) {
+    if (opts.levelSkip && (noLevel.shut(pos, itemLevel(e.pos.y)) || shared?.shut(pos, itemLevel(e.pos.y)))) {
       giveUp(e);
       levelSkipped++;
       continue;
@@ -291,7 +366,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     const goal: NavGoal = n >= 2 ? near : { type: 'any', goals: [near, { type: 'getToBlock', p: cell, reach: 1.6, face: false, low: 2, high: 0 }] };
     // decision 0127: a pickup is worth a short way only (nearWay): an item no such way reaches ends
     // `unreachable` in a few ticks (then the hard walk, or the next item) instead of whole-world searches until the timeout
-    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}), ...(opts.closeDoors ? { closeDoors: true } : {}), ...(opts.digWay === false ? { digWay: false } : {}), ...(opts.gateWait !== undefined ? { gateWait: opts.gateWait } : {}) });
+    const g = await deps.goto(goal, { timeoutTicks: Math.max(20, Math.min(400, timeoutTicks - ticks)), maxWay: nearWay(pos, e.pos), ...(opts.avoidFarmlandDrops ? { avoidFarmlandDrops: true } : {}), ...(opts.closeDoors ? { closeDoors: true } : {}), ...(opts.digWay === false ? { digWay: false } : {}), ...(opts.hurtFalls === false ? { hurtFalls: false } : {}), ...(opts.gateWait !== undefined ? { gateWait: opts.gateWait } : {}) });
     if (!g.ok && g.reason === 'interrupted') return result({ ok: false, reason: 'interrupted' });
     const perWalk = Math.min(opts.hardTicks ?? 300, Math.max(120, timeoutTicks)); // a pillar of 4 takes about 60 ticks plus the walk
     const hardOk =
@@ -332,7 +407,10 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
       // e.g. on top of leaves: the next approach is the same search on the same ground, so it is given up at once (a
       // caller that keeps `missed` walks to it again once it moved: the leaves under it decayed)
       giveUp(e);
-      if (opts.levelSkip && Math.floor(pos.y + 1e-6) !== Math.floor(e.pos.y - 0.1)) noLevel.add(levelKey(pos, e.pos));
+      if (opts.levelSkip) {
+        noLevel.note(pos, itemLevel(e.pos.y));
+        shared?.note(pos, itemLevel(e.pos.y));
+      }
       log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} unreachable: left where it lies`);
       continue;
     }

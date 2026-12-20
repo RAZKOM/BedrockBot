@@ -72,6 +72,7 @@ import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box 
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { cutWords, plural, wireSize } from '../../chat/style.ts';
+import { exchangeFor } from '../container/exchange.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either
 import { CAPPED, chestJunk, dropOrders, isMobGear, junkCandidate, junkLine, type JunkItem } from '../inventory/junk.ts'; // Track B12
 
@@ -2425,11 +2426,17 @@ export class HomeLogistics {
     if (!c?.move) return;
     const main = this.boxes.freeSlots().filter((i) => i >= 9);
     if (main.length < 2) return; // one for the stack moved out, one for the box
-    const plan = this.plan(false, undefined, { on: false }); // without the steps: a stack a fill or box step takes is movable too
-    const movable = new Set(plan.moves.map((m) => m.slot).concat(plan.overflow.map((o) => o.slot)));
-    const h = [...Array(9).keys()].find((i) => movable.has(i) && !isShulkerBox(inv[i]?.name ?? '')) ?? [8, 7, 6, 5, 4, 3, 2, 1, 0].find((i) => !!inv[i] && !isShulkerBox(inv[i].name));
+    const h = this.hotbarOut();
     if (h === undefined) return;
     await c.move({ window: 0, slot: h }, { window: 0, slot: main[0]! }, inv[h]!.count);
+  }
+
+  /** The hotbar stack to move out for a box: one the unload stores first, else the last kept one (no box). */
+  private hotbarOut(): number | undefined {
+    const inv = this.d.inventory.slots;
+    const plan = this.plan(false, undefined, { on: false }); // without the steps: a stack a fill or box step takes is movable too
+    const movable = new Set(plan.moves.map((m) => m.slot).concat(plan.overflow.map((o) => o.slot)));
+    return [...Array(9).keys()].find((i) => movable.has(i) && !isShulkerBox(inv[i]?.name ?? '')) ?? [8, 7, 6, 5, 4, 3, 2, 1, 0].find((i) => !!inv[i] && !isShulkerBox(inv[i].name));
   }
 
   /** Take an empty box from the box chest, fill it next to the bot, break it, pick it up, store it. */
@@ -2558,7 +2565,16 @@ export class HomeLogistics {
     const empty = () => [...Array(9).keys()].find((i) => (this.d.inventory.slots[i]?.count ?? 0) <= 0);
     if (empty() === undefined) await this.freeHotbarSlot();
     const to = empty();
-    if (to === undefined) return slot;
+    if (to === undefined) {
+      // Track RF51: no free slot to move a hotbar stack into (the box taken before the walk filled the last one): the
+      // box and a hotbar stack change places by one swap request (the survival kit's exchange, container/exchange.ts)
+      const swap = exchangeFor(this.d.inventory);
+      const h = swap ? this.hotbarOut() : undefined;
+      if (!swap || h === undefined) return slot;
+      const r = await swap(slot, h);
+      if (r.ok) this.log.info(`unload: the box in slot ${slot} swapped with the hotbar's ${this.d.inventory.slots[slot]?.name ?? 'stack'} (slot ${h}): no free slot to move it through`);
+      return r.ok ? h : slot;
+    }
     const r = await c.move({ window: 0, slot }, { window: 0, slot: to }, 1);
     return r.ok ? to : slot;
   }
@@ -2594,9 +2610,14 @@ export class HomeLogistics {
    * RF49: `still`, asked with the chest open before the take: why the box is not wanted any more (the inventory of that
    * moment), then nothing is taken.
    */
-  private async takeSpare(from: { pos: Vec3; kind: string }, rep: UnloadReport, cancelled: () => boolean, still?: () => string | undefined): Promise<number | string> {
+  /**
+   * Take one empty box from `from` (a slot of the inventory, or why not). Track RF51 `mainOk` (the box taken before a
+   * deposit's walk, `spareFirst`): with the hotbar full the box goes into a free main slot; the deposit frees slots, and
+   * the box step moves it into the hotbar at the chest before its takes (`hotbarWhileOpen`).
+   */
+  private async takeSpare(from: { pos: Vec3; kind: string }, rep: UnloadReport, cancelled: () => boolean, still?: () => string | undefined, mainOk = false): Promise<number | string> {
     if (this.boxes.freeSlots().length === 0) return 'no free inventory slot for a box';
-    if (!this.hotbarRoom()) return NO_HOTBAR_SLOT; // (Track RF44: before the walk)
+    if (!mainOk && !this.hotbarRoom()) return NO_HOTBAR_SLOT; // (Track RF44: before the walk)
     const v = await this.visit(from.pos, from.kind, cancelled);
     if (!v.ok) return v.reason;
     rep.chests++;
@@ -2618,7 +2639,7 @@ export class HomeLogistics {
       await this.freeHotbarSlot();
       // Track RF5: a box is placed from the hotbar only (boxing.ts placesExactly): with every hotbar slot holding what
       // the bot keeps, a spare taken now could never be placed and stayed carried (the live unload took one so)
-      if (this.d.inventory.slots.slice(0, 9).every((s) => !!s && s.count > 0)) {
+      if (!mainOk && this.d.inventory.slots.slice(0, 9).every((s) => !!s && s.count > 0)) {
         this.remember(from.pos, v.record.kind, v.view);
         return NO_HOTBAR_SLOT;
       }
@@ -2631,6 +2652,15 @@ export class HomeLogistics {
     } finally {
       await this.d.skills.closeContainer(v.view);
     }
+  }
+
+  /** Track RF51: inventory slots the planned deposits empty (a stack moved whole). */
+  private depositFrees(): number {
+    const by = new Map<number, number>();
+    for (const m of this.plan(false, undefined, { on: false }).moves) by.set(m.slot, (by.get(m.slot) ?? 0) + m.count);
+    let n = 0;
+    for (const [slot, count] of by) if (count >= (this.d.inventory.slots[slot]?.count ?? 0)) n++;
+    return n;
   }
 
   /** Track RF46: `n` of `item` out of the inventory's loose stacks, the fullest first (a tidy step's take the box did not hold). */
@@ -2840,9 +2870,16 @@ export class HomeLogistics {
       const v = await this.visit(target.pos, target.kind, cancelled);
       if (!v.ok) return v.reason;
       rep.chests++;
-      const room = this.boxes.freeSlots().length;
+      let room: number;
       let got = 0;
       try {
+        // Track RF51: a box carried in the main inventory (taken before the walk with the hotbar full) goes into the
+        // hotbar before the takes fill the room a hotbar stack needs to move out
+        if (box >= 9) {
+          box = await this.hotbarWhileOpen(box);
+          this.stepBox = box;
+        }
+        room = this.boxes.freeSlots().length;
         const loose = v.view.slots
           .map((st, i) => ({ st, i }))
           .filter((x) => !!x.st && x.st.count > 0 && x.st.name === step.item && (!fullOnly || x.st.count >= maxStackOf(step.item)))
@@ -2993,19 +3030,30 @@ export class HomeLogistics {
       // Track RF49 (Realm check 45): the reason worked out again at the chest, from the inventory of that moment (on the
       // Realm the carrots were gone by then and the line still said `its deposit leaves 27 full stacks of carrot to box`)
       let now = due;
-      const r = await this.takeSpare(src, rep, cancelled, () => {
-        const again = this.tidyAfter();
-        if (again?.chest !== due.chest || again.item !== due.item) return `the deposit no longer leaves 27 full stacks of ${due.item} to box there`;
-        now = again;
-        return undefined;
-      });
+      // Track RF51 (Realm check 47): a full hotbar takes the box into a main slot when the deposit frees 2 slots or more
+      // (one for a hotbar stack moved out at the chest, one the box leaves); before, no box was taken (`no free hotbar
+      // slot ...`) and after the deposit at the far chest the bot walked back to the chest of spares and out again
+      const freed = this.depositFrees();
+      const mainOk = !this.hotbarRoom() && freed >= 2;
+      const r = await this.takeSpare(
+        src,
+        rep,
+        cancelled,
+        () => {
+          const again = this.tidyAfter();
+          if (again?.chest !== due.chest || again.item !== due.item) return `the deposit no longer leaves 27 full stacks of ${due.item} to box there`;
+          now = again;
+          return undefined;
+        },
+        mainOk,
+      );
       if (cancelled()) return 'interrupted';
       if (typeof r === 'string') {
         this.log.info(`unload: no box taken before the walk to ${at}: ${r}`);
         return undefined;
       }
       this.tidySpares++;
-      this.log.info(`unload: took an empty box from ${src.pos.x} ${src.pos.y} ${src.pos.z} before the walk to ${at} (${plural(Math.round(far), 'block')} on): its deposit leaves 27 full stacks of ${now.item} to box`);
+      this.log.info(`unload: took an empty box from ${src.pos.x} ${src.pos.y} ${src.pos.z} before the walk to ${at} (${plural(Math.round(far), 'block')} on): its deposit leaves 27 full stacks of ${now.item} to box${r >= 9 ? `; into the main inventory (the hotbar is full; the deposit frees ${plural(freed, 'slot')})` : ''}`);
     }
     return undefined;
   }

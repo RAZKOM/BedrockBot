@@ -574,7 +574,18 @@ of dumping it all loose into the item's chest.
   of it at least n / 63 of them fill; partial stacks never count). Before, it added the moves in whole stacks. A Realm
   unload forecast 27 full stacks of carrot at a field's chest, took the box first and found no tidy step after the
   deposit: the record the tidy planned on after the deposit was the window as it opened (`remember` below), so the box
-  went back to the chest of spares.
+  went back to the chest of spares. Track RF51: with the hotbar full (a farm's trip home with a full inventory) the box
+  could not be taken (`hotbarRoom` wants a free hotbar slot or 2 free main slots), so the trip walked out to the far
+  chest, back to the chest of spares and out again (on the Realm about 150 blocks more, 35 s of a 92 s trip). Now, when
+  the deposit frees 2 or more slots (`depositFrees`: the stacks the plan moves whole), the box is taken into any free
+  slot of the main inventory (`takeSpare`'s `mainOk`; `unload: took an empty box ... into the main inventory (the
+  hotbar is full; the deposit frees 12 slots)`), and the box step moves it into the hotbar at the far chest, with the
+  window open, before its takes fill the room a hotbar stack needs to move out (`hotbarWhileOpen`). With a box carried
+  the plan may fill it from the inventory first (a fill step) while no slot is free to move a hotbar stack through: then
+  the box and a hotbar stack the unload stores change places by one swap request (the survival kit's exchange,
+  container/exchange.ts; `unload: the box in slot 35 swapped with the hotbar's carrot (slot 1): no free slot to move it
+  through`). Before the swap a run on bds-home said `fill a box of carrot: the box is not in the hotbar` and carried the
+  box back to the chest of spares.
 - **Boxes owed back** (Track RF49, `sparesOwed`, `owedSpares`, `PlanOptions.returnSpares`): a box taken for a tidy step
   that did not come (the deposit fit loose, the items left another way, the run cut short) is owed back to the chest of
   spares when the unload or tidy ends (`unload: the empty box taken for a tidy step that did not come goes back to the
@@ -1144,6 +1155,7 @@ the containers are emptied and the area cleared at the end.
 | `bot/test/unit/bk1.test.ts`, `bk1-get-chore.test.ts`, `bot/test/e2e/home-bowkit.test.ts` | Track BK1: the bow's kit from home on fakes and on bds-home |
 | `bot/test/unit/rf42.test.ts`, `bot/test/e2e/home-rf42.test.ts` | Track RF42: the Silk Touch pickaxe kept and taken back, `!get` from home first, the vault chore over penned mobs, `only enchanted at home`, on fakes and on bds-home |
 | `bot/test/unit/rf49.test.ts`, `bot/test/e2e/rf49-bites.test.ts` | Track RF49: a bite during a box step (the eater held, the dig again after a bite, a box left standing said with what it holds), the spare's reason at the chest and the boxes owed back, on fakes; on bds-home the box case (a bite forced into the box's dig) |
+| `bot/test/unit/rf51.test.ts`, `bot/test/e2e/rf51-hotbar.test.ts` (`RF51_RUNS`, `RF51_BEFORE=1`) | Track RF51: the box before the walk with a full hotbar and one main slot free: taken into the main inventory, moved into the hotbar at the far chest, 27 stacks boxed there and no walk back to the chest of spares (46 blocks along the line against 126); a fill step with no slot free swaps the box into the hotbar; with no slot free nothing taken first. On bds-home: a full chest of spares 3 off home, a far chest of 14 stacks 40 off, the bot with a pickaxe and 34 stacks of carrot, `!unload`: 3 of 3 the box taken first, swapped into the hotbar and filled with 1 728 carrots stored in the far chest, 15.5 s and 43 blocks a run (on d2b658d4 `no free hotbar slot`, out to the far chest and back to the spares 3 of 3, 22.6 s and 82 blocks) |
 | `bot/test/unit/rf50.test.ts`, `bot/test/e2e/rf50.test.ts` | Track RF50: the forecast's full stacks (`depositFullStacks`) and the box taken first with the record read from the window as it is; `planBring`'s `extract`, a `!get` out of a box at its chest, the box back with its contents in the record; on bds-home `forecast` (a far chest of 14 full stacks: the box taken first, 27 boxed there) and `getback` (`!get carrot 900` out of a box of 1 728, the box back in its chest, the record and `!stock` true) |
 | `bot/test/unit/bk2.test.ts`, `bot/test/e2e/home-bowkit-worn.test.ts` | Track BK2: arrows never junk with `mobBow` on, a bow that is not worn first, the kit where the chests are in reach, the Mending hand off the bow, the phantom's take-up; the kit and the unload with worn and spent bows on bds-home |
 

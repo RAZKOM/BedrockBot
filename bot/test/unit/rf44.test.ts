@@ -17,7 +17,7 @@ import { wireSize } from '../../src/chat/style.ts';
 import { planChain } from '../../src/skills/craft/chain.ts';
 import { isShulkerBox } from '../../src/skills/container/chest.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../src/skills/craft/recipes.ts';
-import { FarmTask, lostFarmlandAt, surplusMoves, FARM_SHORT_BYTES } from '../../src/skills/farm/farmer.ts';
+import { FarmTask, lostFarmlandAt, surplusMoves, FARM_CHAT_BYTES, FARM_SHORT_BYTES } from '../../src/skills/farm/farmer.ts';
 import { planUnload, type PlanChest } from '../../src/skills/home/unloader.ts';
 import { homeIngredients } from '../../src/skills/items/obtain.ts';
 import { EatController, SETTLE_QUIET, steadySlot, type EatLoop } from '../../src/skills/survival/eat.ts';
@@ -221,7 +221,8 @@ describe('RF44 2: the end line in chat, the end stash to the item', () => {
     expect(await f.start({ center: { x: 3.5, y: -60, z: 3.5 }, radius: 5, follow: true, route: true, maxRounds: 50, say: (m) => s.said.push(m) })).toBe('done');
     const line = f.endLine();
     expect(wireSize(line)).toBeLessThanOrEqual(FARM_SHORT_BYTES);
-    expect(f.endShort()).toBe(line);
+    // (Track RF51: the whole line only up to FARM_CHAT_BYTES; this one, about 125 bytes, goes as its head and the counts)
+    expect(f.endShort()).toBe(wireSize(line) <= FARM_CHAT_BYTES ? line : 'farm: done: 36 farmland, none empty; 36 harvested, 36 planted');
     // the Realm's: a terraced field's line of 326 characters
     f.endLine = () => `${line}; ${'1 step down onto farmland on a terrace, 2 trampled and tilled again, 3 ripened during the run; '.repeat(3)}`;
     const short = f.endShort();

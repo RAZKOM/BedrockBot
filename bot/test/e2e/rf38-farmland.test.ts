@@ -20,136 +20,34 @@
 //            no-hoe line and T1 said left), the end line counts the landings mended; each step lands on the cell its
 //            line names (before: a cell past the one planned, 1.11 past the edge, every time).
 // RF38_BEFORE=1: a run of the base source (the notes say `before`). Env: HOME_* (home-truth.ts), RF38_ONLY=a,b.
-import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FarmProcess } from '../../src/tasks/process/farm.ts';
 import type { BlockInfo, Vec3 } from '../../src/world/types.ts';
 import { E2E_VERSION } from './env.ts';
-import { clearAreaHome, E2E, HOME_CONTAINER, homeCmd, prepareServer, privateArea, startHomeBot, teleport, truthLoaded, until, type HomeBot } from './home-truth.ts';
+import { clearAreaHome, E2E, homeCmd, prepareServer, privateArea, startHomeBot, teleport, truthLoaded, until, type HomeBot } from './home-truth.ts';
+import { FMIN, TerraceField, Z0, Z1 } from './terrace-field.ts';
 
 const BEFORE = process.env.RF38_BEFORE === '1';
 const skip = (k: string): boolean => process.env.RF38_ONLY !== undefined && !process.env.RF38_ONLY.split(',').includes(k);
 
-interface Slice {
-  size: Vec3;
-  palette: [name: string, states: string][];
-  rows: number[][];
-}
-const field = JSON.parse(readFileSync(new URL('../unit/fixtures/terrace-field.json', import.meta.url), 'utf8')) as Slice;
-/** the fixture's own min corner (Realm coordinates). */
-const FMIN = { x: 357, y: 65, z: -50 };
-/** the terraces: soil y and x range (fixture coordinates); rows z -48..-31. */
-const TERRACES = [
-  { y: 68, x0: 358, x1: 364 },
-  { y: 69, x0: 365, x1: 371 },
-] as const;
-const Z0 = -48;
-const Z1 = -31;
-
-/** console lines written to the server's stdin in one exec (rf37-smelt-home.test.ts). */
-function consoleLines(lines: string[]): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const p = spawn('docker', ['exec', '-i', HOME_CONTAINER, 'sh', '-c', 'proc=$(find /proc -mindepth 2 -maxdepth 2 -name exe -lname "/data/bedrock_server-*" -printf "%h" -quit); [ -n "$proc" ] && cat > "$proc/fd/0"']);
-    let err = '';
-    p.stderr.on('data', (d: Buffer) => (err += d.toString()));
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`console lines failed (${code}): ${err}`))));
-    p.stdin.end(lines.join('\n') + '\n');
-  });
-}
-
-/** the fixture's block states as console states (`"hanging"=1` is a boolean there). */
-const consoleStates = (s: string): string => (s ? ` [${s.replace(/"hanging"=1/, '"hanging"=true').replace(/"hanging"=0/, '"hanging"=false')}]` : '');
-
 describe.skipIf(!E2E)("@bds Track RF38: the Realm check's terraced field and farmland on every walk (bds-home)", () => {
   const area = privateArea();
-  /** world = fixture + D. */
+  /** world = fixture + D (the field: terrace-field.ts). */
   const D = { x: area.x - 8 - FMIN.x, y: -63 - FMIN.y, z: area.z - 10 - FMIN.z };
-  const at = (x: number, y: number, z: number): Vec3 => ({ x: x + D.x, y: y + D.y, z: z + D.z });
+  const tf = new TerraceField(D);
+  const at = tf.at;
   const notes: string[] = [];
   let bot: HomeBot | undefined;
-
-  /** the fixture's cells, every dirt cell of the terraces with air over it tilled and planted (ripe carrots). */
-  function cells(): Map<string, [string, string]> {
-    const out = new Map<string, [string, string]>();
-    let r = 0;
-    for (let y = 0; y < field.size.y; y++)
-      for (let z = 0; z < field.size.z; z++) {
-        const row = field.rows[r++]!;
-        let x = 0;
-        for (let i = 0; i < row.length; i += 2) {
-          const [name, states] = field.palette[row[i]!]!;
-          for (let k = 0; k < row[i + 1]!; k++, x++) out.set(`${FMIN.x + x},${FMIN.y + y},${FMIN.z + z}`, [name, states]);
-        }
-      }
-    for (const t of TERRACES)
-      for (let x = t.x0; x <= t.x1; x++)
-        for (let z = Z0; z <= Z1; z++) {
-          if (out.get(`${x},${t.y},${z}`)?.[0] !== 'dirt' || out.get(`${x},${t.y + 1},${z}`)?.[0] !== 'air') continue;
-          out.set(`${x},${t.y},${z}`, ['farmland', '"moisturized_amount"=7']);
-          out.set(`${x},${t.y + 1},${z}`, ['carrots', '"growth"=7']);
-        }
-    return out;
-  }
-  const FIELD = cells();
-
-  /** the build: a stone wall round the box 9 over its floor, the box cleared, then a fill per run of a block along x. */
-  function buildLines(): string[] {
-    const lo = at(FMIN.x, FMIN.y, FMIN.z);
-    const hi = at(FMIN.x + field.size.x - 1, FMIN.y + field.size.y - 1, FMIN.z + field.size.z - 1);
-    const out = [`fill ${lo.x - 1} ${lo.y} ${lo.z - 1} ${hi.x + 1} ${lo.y + 9} ${hi.z + 1} stone`, `fill ${lo.x} ${lo.y} ${lo.z} ${hi.x} ${hi.y} ${hi.z} air`];
-    for (let y = FMIN.y; y < FMIN.y + field.size.y; y++)
-      for (let z = FMIN.z; z < FMIN.z + field.size.z; z++) {
-        let x = FMIN.x;
-        while (x < FMIN.x + field.size.x) {
-          const c = FIELD.get(`${x},${y},${z}`)!;
-          let n = 1;
-          while (x + n < FMIN.x + field.size.x && FIELD.get(`${x + n},${y},${z}`)!.join('|') === c.join('|')) n++;
-          const p = at(x, y, z);
-          if (c[0] !== 'air') out.push(`fill ${p.x} ${p.y} ${p.z} ${p.x + n - 1} ${p.y} ${p.z} ${c[0]}${consoleStates(c[1])}`);
-          x += n;
-        }
-      }
-    return out;
-  }
-
-  /** the cells the bot's model does not show as the build has them, with the setblock that fixes each. */
-  function differing(b: HomeBot): { text: string; line: string }[] {
-    const w = b.built.mobility!.world;
-    const bad: { text: string; line: string }[] = [];
-    for (const [k, [name, states]] of FIELD) {
-      const [x, y, z] = k.split(',').map(Number) as [number, number, number];
-      const p = at(x, y, z);
-      const got = w.blockAt(p)?.name;
-      if (got !== name && !(got === 'dirt' && name === 'grass_block')) bad.push({ text: `${x} ${y} ${z} ${got} != ${name}`, line: `setblock ${p.x} ${p.y} ${p.z} ${name}${consoleStates(states)}` });
-    }
-    return bad;
-  }
-
-  async function sendAll(b: HomeBot, lines: string[]): Promise<void> {
-    for (let i = 0; i < lines.length; i += 200) await consoleLines(lines.slice(i, i + 200));
-    await b.truth.cmd('ping', [], 30_000 + lines.length * 100);
-  }
-
+  const buildLines = (): string[] => tf.buildLines();
+  const differing = (b: HomeBot) => tf.differing(b);
+  const sendAll = (b: HomeBot, lines: string[]): Promise<void> => tf.sendAll(b, lines);
   interface Crops {
     soil: (string | null)[];
     crop: (string | null)[];
     growth: number[];
   }
-  /** each terrace's soil and crops now (truth), as fixture cells. */
-  async function terraces(b: HomeBot): Promise<{ p: Vec3; soil: string; crop: string | null; growth: number }[]> {
-    const out: { p: Vec3; soil: string; crop: string | null; growth: number }[] = [];
-    for (const t of TERRACES) {
-      const o = at(t.x0, t.y, Z0);
-      const w = t.x1 - t.x0 + 1;
-      const r = await truthLoaded<Crops>(b.truth, 'crops', [o.x, o.y, o.z, w, Z1 - Z0 + 1]);
-      for (let i = 0; i < r.soil.length; i++) out.push({ p: { x: t.x0 + (i % w), y: t.y, z: Z0 + Math.floor(i / w) }, soil: (r.soil[i] ?? 'air').replace(/^minecraft:/, ''), crop: r.crop[i]?.replace(/^minecraft:/, '') ?? null, growth: r.growth[i] ?? -1 });
-    }
-    return out;
-  }
-  /** the field cells: fixture cells farmland in the build. */
-  const FARMLAND = [...FIELD].filter(([, [n]]) => n === 'farmland').map(([k]) => k);
+  const terraces = (b: HomeBot) => tf.terraces(b);
+  const FARMLAND = tf.farmland;
 
   /**
    * Watch a walk: the landings of a fall over 0.75 (the block under the feet) and every farmland of the terraces turned to
@@ -212,7 +110,7 @@ describe.skipIf(!E2E)("@bds Track RF38: the Realm check's terraced field and far
     bot = b;
     b.settings.set('autoUnload', 'off');
     b.settings.set('autoFood', 'off');
-    const lo = at(FMIN.x, FMIN.y, FMIN.z);
+    const { lo } = tf.box();
     await teleport(b, { x: lo.x + 8.5, y: -60, z: lo.z - 4.5 }); // north of the box, on the flat ground: its chunks in view
     await clearAreaHome(b.truth, { x: area.x, z: area.z }, 20, 16);
     await sendAll(b, buildLines());

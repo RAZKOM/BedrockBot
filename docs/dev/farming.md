@@ -418,6 +418,17 @@ Rows of farmland one block apart on a slope (a large sloping carrot field on the
   ends unreachable, the other items of that level are passed over in the same collect (`, 12 passed over on a level no
   walk reached`), and the farm keeps the drops it gave up (`missed`) across its collects until the body's level
   changes. With a hoe the last sweep steps down to them (above);
+- **one memory for the levels** (Track RF51): a Realm run on a terraced field still logged 35 `goto unreachable
+  without a segment`, 33 of them walks to drops one terrace down: the drop sweep walked to a level, then the collect
+  right after it walked to the same level again (each with a memory of its own, keyed differently), and each walk was
+  planned two or three times (plain, then digging the terrace up to 12 blocks, then with the falls that hurt), about
+  9 s a run. Levels are now heights (`floorLevel`, `itemLevel` in `collect.ts`: the floor under the feet, an item's
+  floor 0.125 under it), so a body on farmland and a drop on a full block one terrace down are not one level any more
+  (the drop's level had been the body's for 0.0625 of height); the farm keeps one `LevelWays` for its sweeps and
+  collects (cleared when the body's level changes) and a level pair learnt `unreachable` within 8 blocks (`LEVEL_NEAR`)
+  of the body is passed over by both; and the sweep's and the pickups' walks pass `digWay: false` and `hurtFalls:
+  false` (one plan each: a drop is never worth a dig or a fall that hurts). A drop under a block at head height (no
+  room to stand by it) still costs one walk;
 - **a hoe repairs trampling** (the owner's call: one broken farmland is no blocker): every farmland block seen in the
   run is remembered; one that is `dirt` or `grass_block` with air above later was trampled (`TRAMPLED_SOILS`: on the
   Realm one of the two cells trampled read `grass_block` after, and the end check, which looked for `dirt`, said
@@ -587,7 +598,15 @@ greedy choice alike:
   (`isSunk`; a water hole 2 deep leaves the feet 2 below) only serves cells no stand at the field's level reaches, and
   only when a plan from it back to the bot's place exists and drops onto no farmland;
 - more than 24 blocks (`FARM_FAR`) from the nearest work (back from a take at home, after a flee), the bot walks to the
-  field first (a `near` goal, nothing dug) and plans the stands from there.
+  field first (a `near` goal, nothing dug) and plans the stands from there;
+- **another stand before the long bound** (Track RF51): the route scores stands by the farmland they stand on, so a
+  stand on a field's rim (a machine's wall by the field, no farmland under it) beat the farmland stands next to it; on
+  the Realm no walk within the cheap bound reached it, the long bound found one of 133 blocks round the machine (31 s
+  for 1 cell) and no walk led back onto the field from it. When the cheap bound finds no walk to a route stand, the
+  route's other stands that reach all of its cells (not sunk, not failed twice) are planned within their own cheap
+  bound first, nearest first, 3 at most (`STAND_OTHER_TRIES`), with the same farmland drop rule; the first found is
+  walked to and works the cells (`farm: no walk to the stand at x y z within 26 blocks; the stand at x y z reaches its
+  cells within 20 (9 blocks)`, `stats.otherStands`); only when none is found does the long bound run.
 
 ## What the farm says
 
@@ -606,11 +625,13 @@ greedy choice alike:
 
 The farm chore and `!farm new` pass no `say`: they stay quiet.
 
-The end line goes to the game chat through `endShort()` (Track RF44): the whole `endLine()` when it is at most
-`FARM_SHORT_BYTES` (160) bytes, else `farm: <head>; N harvested, M planted`, the head being the outcome's first part
-(`done: 1 610 farmland, none empty`, or the first thing left and `and 2 more`); the whole line goes to the web panel and
-the log (chat/commands-farm.ts `onEnd(short, full)`, the full one at the `verbose` level). On a Realm the done line of a
-terraced field was 326 characters in the game chat.
+The end line goes to the game chat through `endShort()` (Track RF44, RF51): the whole `endLine()` when it is at most
+`FARM_CHAT_BYTES` (80) bytes, else `farm: <head>; N harvested, M planted`, the head being the outcome's first part
+(`done: 1 610 farmland, none empty`, or the first thing left and `and 2 more`), cut at `FARM_SHORT_BYTES` (160); the
+whole line goes to the web panel and the log (chat/commands-farm.ts `onEnd(short, full)`, the full one at the `verbose`
+level). On a Realm the done line of a terraced field was 326 characters in the game chat, and a small field's done line
+of 124 bytes (bone meal and deposit trips counted) went whole under the old 160-byte rule; it is now `farm: done: 360
+farmland, none empty; 4 harvested, 4 planted`.
 
 ### Bites
 
@@ -954,6 +975,7 @@ Fresh-world runs: [../early-game.md](../early-game.md) "A farm".
 | `bot/test/e2e/rf45-farm-dirt.test.ts` (`RF45_BEFORE=1`, `RF45_NOTES=<file>`) | Track RF45 on bds-home: an 11 x 9 field of ripe carrots with 3 step cells of dirt (farmland on four sides) and an iron hoe: `!farm` leaves the steps dirt and says nothing of them; two cells it worked (an inner one, the corner) set to dirt after it: the idle listener says the next run tills them, the next `!farm` tills and plants both and names them in the end line, the steps still dirt |
 | `bot/test/e2e/rf44-farm-eat.test.ts` (`RF44_ROUNDS`, `RF44_BEFORE=1`, `RF44_NOTES=<file>`) | Track RF44 on bds-home: `!farm` on a 14 x 12 field of ripe carrots with 20 carrots carried in one stack and the food held at 14: clicks, clicks not started, bites eaten and given up (see "Bites") |
 | `bot/test/unit/skills/farm.test.ts`, `skills/place-skill.test.ts`, `rf48.test.ts` | Track RF48: a planting batch with a refusal planted again at once from the same stand (counts, the line, the end line); `placeMany` with `haltOnReject` clicks nothing after a refusal; a bite after a use on a block sent with a throwaway click first, `Connection.lastClick` |
+| `bot/test/unit/rf51.test.ts`, `bot/test/e2e/rf51-terrace.test.ts` (`RF51_RUNS`, `RF51_BEFORE=1`) | Track RF51: levels by height (a drop on a full block one terrace down is not the body's level), one level memory for the farm's sweeps and collects within 8 blocks, the pickups' walks with no dig and no hurting fall, the sweep's one walk; another route stand within its cheap bound before the long bound; the use scale's mean; the box before the walk with a full hotbar; the end line in chat at 80 bytes; on the sim and fakes. On bds-home: Track RF38's terraced field (`test/e2e/terrace-field.ts`, shared with `rf38-farmland`) ripe on both terraces, `!farm` runs: 23 walks `unreachable` in 3 runs and 1 plan with digging or a hurting fall, 85 s a run, every cell done (on d2b658d4 43 and 73, 88 s) |
 | `bot/test/unit/rf50.test.ts`, `bot/test/e2e/rf50.test.ts` (`RF50_ONLY=stash,forecast,getback,useend,corner`, `RF50_RUNS`, `RF50_BEFORE=1`, `RF50_LOG=1`) | Track RF50: the end stash after a chest that took only part goes on to the next (a remembered chest near the field), says what stays carried after the last, takes the run's own chest before one in view; the forecast of a deposit's full stacks and the box taken first; `!get` out of a box at its chest; a bite the server ends after the let-go re-slowed, the server's pace in a bite learnt from a steady correction, the step-up unchanged by a use; on fakes. On bds-home: `stash` (a chest in view with room for 24, the rest to a remembered one), `forecast`, `getback`, `useend` (the server's end against the let-go), `corner` (an open door crossed with and without a bite) |
 | `bot/test/unit/rf46.test.ts` | Track RF46: the input loop slows a bite only from the server's start (pending walks at its pace, a refusal replays nothing, a start re-simulates the inputs since the click, a late start, a correction while pending kept, a bite let go before its start); the eater's click `CLICK_AFTER_SWITCH` inputs after a switch; the end's stash to a remembered chest near the field, to a chest a trip home stored in, and the line with what comes next; the start line's cells to till; the unload's box before the walk, the tidy's put-back, `unloadShort` |
 | `bot/test/e2e/rf46-farm-stash.test.ts` (`RF46_BEFORE=1`, `RF46_NOTES=<file>`) | Track RF46 on bds-home: `!farm 4` on an 8 x 8 field of ripe carrots; a chest 16 and 16 off the far corner in the home logistics' chest memory takes the carrots over the keep; with no chest and home 40 off, the end's line says why and the bot walks home |

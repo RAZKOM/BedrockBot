@@ -30,8 +30,8 @@ farm: 412 planted, 0 harvested; stand 12 of 41, about 7 min left
 farm: done, nothing left to harvest or plant: 1 678 farmland, none empty; 0 harvested, 1 128 planted, 0 bone meal, 1 deposit trip, took 782 carrot in 2 trips
 ```
 
-Progress comes at most once a minute. The end line in the game chat is kept short (160 bytes at most): when the whole
-line is longer, chat gets its head and the counts (`farm: done: 1 610 farmland, none empty; 1 367 harvested, 1 370
+Progress comes at most once a minute. The end line in the game chat is kept short: when the whole line is longer than
+80 bytes, chat gets its head and the counts (`farm: done: 1 610 farmland, none empty; 1 367 harvested, 1 370
 planted`) and the web panel and the log the whole line. Along the way it may say:
 
 - `farm: inventory full, stored 1 408 carrot in the chest at x y z first (keeping 346 carrot to plant)`, said once

@@ -331,8 +331,13 @@ had not (0.50 in y; the step-up itself is the same with or without a use, only r
 after `USE_SCALE_STEADY` (12) inputs of a bite with the same keys, on the ground, its velocity the model's direction,
 teaches the server's scale (`learnUseScale`: the model's scale times the speeds' ratio, within `USE_SCALE_MIN` 0.15 and
 `USE_SCALE_MAX` 0.21, a change of 1 % or more): the inputs after it and every later bite of the session move at it
-(`MoveCommand.useScale`), logged once (`input loop: the server moves a body in a bite at 0.0204 a tick, the model at
+(`MoveCommand.useScale`), logged (`input loop: the server moves a body in a bite at 0.0204 a tick, the model at
 0.0216: item use scale 0.1731 from now on (was 0.1833)`), and the correction lines say it (`..., use scale 0.1731`).
+Track RF51: on the Realm the scale was learnt three times in 4 minutes (0.1735, 0.1708, 0.1734), each reading just
+over 1 % from the one before it: the readings scatter by about that much. The first reading 1 % or more off the
+model's starts the lesson; from then on the scale is the mean of the session's readings, and a line comes only when
+the mean moves 1 % (`USE_SCALE_MOVE`) or more from the scale last said (`... from now on (was 0.1735, the mean of 2
+readings)`); a smaller move goes to the debug log.
 
 A fall under Slow Falling does no damage: the counted fall starts again from each tick that ends with its gravity, so
 what counts is the drop of the last such tick and the fall after it (`damage.ts` `fallStep`; `fallDamage(h, floor,

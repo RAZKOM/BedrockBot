@@ -4,6 +4,7 @@
 // collect keep a placed box's items and name like the server).
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { isShulkerBox, snapshotOf } from '../../../src/skills/container/chest.ts';
+import { setExchange } from '../../../src/skills/container/exchange.ts';
 import { HomeLogistics, type HomeDeps, type HomeSkills } from '../../../src/skills/home/logistics.ts';
 import { ChestMemory, chestKey } from '../../../src/world/cache/chests.ts';
 import type { BlockInfo, ContainerView, ItemStack, Vec3 } from '../../../src/world/types.ts';
@@ -28,7 +29,7 @@ export interface Box {
 }
 
 /** A fake home: containers by position, an inventory, skills that act on them. */
-export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean }) {
+export function fakeHome(o: { containers: Record<string, { kind: string; items?: (ItemStack | null)[]; raws?: unknown[]; size?: number }>; inv: (ItemStack | null)[]; invRaws?: unknown[]; home?: Vec3; probe?: HomeDeps['probe']; now?: () => number; gotoFail?: Set<string>; held?: HomeDeps['held']; log?: HomeDeps['log']; stay?: boolean; keep?: HomeDeps['keep']; dropJunk?: (inv: (ItemStack | null)[]) => NonNullable<HomeDeps['dropJunk']>; junkOptions?: HomeDeps['junkOptions']; build?: HomeDeps['build']; session?: HomeDeps['session']; building?: HomeDeps['building']; blockEntityAt?: HomeDeps['blockEntityAt']; gearKeep?: HomeDeps['gearKeep']; memory?: ChestMemory; claimed?: HomeDeps['claimed']; bite?: HomeDeps['bite']; freshWindow?: boolean; swap?: boolean }) {
   const boxes = new Map<string, Box>();
   for (const [k, c] of Object.entries(o.containers)) {
     const size = c.size ?? 27;
@@ -196,9 +197,19 @@ export function fakeHome(o: { containers: Record<string, { kind: string; items?:
   const memory = o.memory ?? new ChestMemory(); // (Track RP1: one with a dimension of the test's own)
   const settings = new RuntimeSettings();
   const home = o.home ?? { x: 0, y: 0, z: 0 };
+  const inventory = { slots: inv, rawItem: (w: number, s: number): unknown => (w === 0 ? invRaws[s] : windowOf?.raws[s]), ...(o.freshWindow ? { window: (id: number) => (id === 5 && windowOf ? { slots: windowOf.slots } : undefined) } : {}) };
+  // Track RF51: the survival kit's exchange (two player slots swapped by one request, container/exchange.ts)
+  if (o.swap)
+    setExchange(inventory, (a, b) => {
+      if (!inv[a] || !inv[b]) return Promise.resolve({ ok: false, reason: 'an empty slot' });
+      [inv[a], inv[b]] = [inv[b], inv[a]];
+      [invRaws[a], invRaws[b]] = [invRaws[b], invRaws[a]];
+      calls.push(`swap ${a} <-> ${b}`);
+      return Promise.resolve({ ok: true });
+    });
   const logistics = new HomeLogistics({
     skills,
-    inventory: { slots: inv, rawItem: (w, s) => (w === 0 ? invRaws[s] : windowOf?.raws[s]), ...(o.freshWindow ? { window: (id: number) => (id === 5 && windowOf ? { slots: windowOf.slots } : undefined) } : {}) },
+    inventory,
     world: {
       find: (pred, opts) =>
         [...boxes.keys()]

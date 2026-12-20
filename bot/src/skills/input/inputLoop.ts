@@ -183,6 +183,12 @@ export const USE_SCALE_STEADY = 12;
 /** Track RF50: the bounds of a learnt item use scale (PHYSICS.itemUseScale 0.1833; seen: 0.173 on a Realm). */
 export const USE_SCALE_MIN = 0.15;
 export const USE_SCALE_MAX = 0.21;
+/**
+ * Track RF51 (Realm check 47): a reading of the scale this far (a fraction) off the model's starts the lesson, and the
+ * readings' mean this far off the scale last said is said again. On the Realm the readings scatter by about 1.5 %
+ * (0.1735, 0.1708, 0.1734 in 4 minutes), each just over the 1 % that took it as a new scale.
+ */
+export const USE_SCALE_MOVE = 0.01;
 
 /** See `InputLoop.setTickExtras`. */
 export type TickExtrasProvider = (tick: bigint) => Partial<PlayerAuthInputPacket> | undefined;
@@ -274,6 +280,10 @@ export class InputLoop {
   private useLetGo: bigint | undefined;
   /** Track RF50: the server's scale of a move in a bite, once a correction showed it differs (`learnUseScale`). */
   private useScale: number | undefined;
+  /** Track RF51: the readings of the scale since the lesson (their sum and count): the scale is their mean. */
+  private useReadings = { sum: 0, n: 0 };
+  /** Track RF51: the scale the last lesson line said. */
+  private useScaleSaid: number | undefined;
   /** Track RF50: inputs from the eater's let-go to the server's end of the last bite (`useNote`; negative: a cut bite). */
   private useEndLag: number | undefined;
   /** Track RF46: the last input a correction set to the server's state (a re-simulation starts after it). */
@@ -747,6 +757,10 @@ export class InputLoop {
    * 0.047 ahead stepped up where the server's had not reached the step yet (0.50 in y). Taken only when the inputs up to
    * the corrected one were USE_SCALE_STEADY inputs in a bite with the same keys, both bodies on the ground moving the
    * same way, and the ratio within the bounds; the scale then holds for the session (one server). Returns the new scale.
+   * Track RF51 (Realm check 47): the first reading more than USE_SCALE_MOVE off the model's scale starts the lesson; from
+   * then on every such reading counts and the scale is their mean, said again only when it moved USE_SCALE_MOVE from the
+   * scale last said. Before, each reading more than 1 % off the scale then was taken alone: on the Realm three lessons in
+   * 4 minutes (0.1735, 0.1708, 0.1734), each a reading's scatter.
    */
   private learnUseScale(server: { tick: bigint; vel: Vec3; onGround: boolean }): number | undefined {
     const at = this.history.findIndex((e) => e.tick === server.tick);
@@ -764,10 +778,18 @@ export class InputLoop {
     const cos = (last.state.vel.x * server.vel.x + last.state.vel.z * server.vel.z) / (mv * sv);
     if (cos < 0.995) return undefined; // (a wall or a corner turned the server's body: no pace to read)
     const was = last.cmd.useScale ?? PHYSICS.itemUseScale;
-    const scale = was * (sv / mv);
-    if (scale < USE_SCALE_MIN || scale > USE_SCALE_MAX || Math.abs(scale - was) < was * 0.01) return undefined;
+    const reading = was * (sv / mv);
+    if (reading < USE_SCALE_MIN || reading > USE_SCALE_MAX) return undefined;
+    if (this.useScale === undefined && Math.abs(reading - was) < was * USE_SCALE_MOVE) return undefined;
+    this.useReadings = { sum: this.useReadings.sum + reading, n: this.useReadings.n + 1 };
+    const scale = this.useReadings.sum / this.useReadings.n;
     this.useScale = scale;
-    this.log.info(`input loop: the server moves a body in a bite at ${sv.toFixed(4)} a tick, the model at ${mv.toFixed(4)}: item use scale ${scale.toFixed(4)} from now on (was ${was.toFixed(4)})`);
+    const said = this.useScaleSaid;
+    if (said === undefined || Math.abs(scale - said) >= said * USE_SCALE_MOVE) {
+      this.useScaleSaid = scale;
+      const of = this.useReadings.n > 1 ? `, the mean of ${this.useReadings.n} readings` : '';
+      this.log.info(`input loop: the server moves a body in a bite at ${sv.toFixed(4)} a tick, the model at ${mv.toFixed(4)}: item use scale ${scale.toFixed(4)} from now on (was ${(said ?? PHYSICS.itemUseScale).toFixed(4)}${of})`);
+    } else this.log.debug(`input loop: item use scale reading ${reading.toFixed(4)}: ${scale.toFixed(4)}, the mean of ${this.useReadings.n} readings`);
     return scale;
   }
 
