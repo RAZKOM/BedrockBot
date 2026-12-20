@@ -98,6 +98,11 @@ export interface ChestRecord {
   unreachable?: string;
   /** wall-clock ms when it was found unreachable. */
   unreachableAt?: number;
+  /**
+   * Track RF56: the cell the walk or the probe that found it unreachable started from: a mark made from somewhere else
+   * than where the bot stands now is probed again (logistics.ts markedAway), whatever its age.
+   */
+  unreachableFrom?: Vec3;
 }
 
 /** What the home skills use (WorldCache.chests, or an in-memory ChestMemory). */
@@ -335,6 +340,8 @@ function parseRecord(v: unknown): ChestRecord | undefined {
   const b = (o.boxes ?? {}) as { empty?: unknown; full?: unknown };
   const p = o.partner as Vec3 | undefined;
   const partner = p && [p.x, p.y, p.z].every((x) => Number.isFinite(Number(x))) ? { x: Number(p.x), y: Number(p.y), z: Number(p.z) } : undefined;
+  const u = o.unreachableFrom as Vec3 | undefined;
+  const from = u && [u.x, u.y, u.z].every((x) => Number.isFinite(Number(x))) ? { x: Number(u.x), y: Number(u.y), z: Number(u.z) } : undefined;
   return {
     x: n[0]!,
     y: n[1]!,
@@ -361,6 +368,6 @@ function parseRecord(v: unknown): ChestRecord | undefined {
     double: o.double === true,
     ...(partner ? { partner } : {}),
     readAt: n[6]!,
-    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0 } : {}),
+    ...(typeof o.unreachable === 'string' && o.unreachable ? { unreachable: o.unreachable, unreachableAt: Number(o.unreachableAt) || 0, ...(from ? { unreachableFrom: from } : {}) } : {}),
   };
 }

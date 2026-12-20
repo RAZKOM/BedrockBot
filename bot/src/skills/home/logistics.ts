@@ -262,7 +262,24 @@ export function reachableAgain(r: ChestRecord): ChestRecord {
   const out = { ...r };
   delete out.unreachable;
   delete out.unreachableAt;
+  delete out.unreachableFrom;
   return out;
+}
+
+/** Track RF56: how far the bot moves before a mark made where it stood is probed again (markedAway). */
+export const MARK_MOVED = 8;
+
+/**
+ * Track RF56 (Realm check 53): whether a container's unreachable mark was made from somewhere else than `from` (more
+ * than MARK_MOVED off, its cell recorded): then it says nothing of a walk from here. On the Realm a build's fetch read the
+ * home chests from a trench it had dug itself and could not leave: every chest was marked unreachable, the next round
+ * felled three trees 50 to 170 blocks off for 12 oak logs while a home chest held 128, and walked 170 blocks home for
+ * 2 sand while another held 128 glass. A mark with no cell (made before) keeps its hour.
+ */
+export function markedAway(r: ChestRecord, from: Vec3 | undefined): boolean {
+  const u = r.unreachableFrom;
+  if (!r.unreachable || !u || !from) return false;
+  return Math.max(Math.abs(Math.floor(from.x) - u.x), Math.abs(Math.floor(from.y) - u.y), Math.abs(Math.floor(from.z) - u.z)) > MARK_MOVED;
 }
 
 export interface UnloadedLine {
@@ -1188,6 +1205,10 @@ export class HomeLogistics {
     const inv = this.d.inventory.slots;
     let todo = slots.filter((i) => (inv[i]?.count ?? 0) > 0);
     const tried = new Set<string>();
+    // Track RF56 (Realm check 53): the visits no walk got to, and those in a row from one spot (a start shut in)
+    let unreached = 0;
+    let lastWhy = '';
+    let stuck: { at: Vec3; n: number } | undefined;
     while (todo.length && !cancelled()) {
       const here = this.d.position();
       // decision 0166: each stack where an unload puts it (the same item, its family, an empty chest, else any chest
@@ -1198,7 +1219,9 @@ export class HomeLogistics {
       if (here) list.sort((a, b) => Math.hypot(a.pos.x - here.x, a.pos.z - here.z) - Math.hypot(b.pos.x - here.x, b.pos.z - here.z));
       const t = list[0];
       if (!t) {
-        rep.reason = 'no chest at home has a free slot';
+        // (Track RF56: every chest with room tried and none got to is no chest without a free slot: on the Realm the
+        // park said so for 17 chests a build's pit kept it from)
+        rep.reason = unreached ? `no ${rep.chests ? 'other ' : ''}chest at home with room I could get to (${plural(unreached, 'chest')} I could not reach: ${lastWhy})` : 'no chest at home has a free slot';
         break;
       }
       tried.add(t.key);
@@ -1206,8 +1229,21 @@ export class HomeLogistics {
       if (!v.ok) {
         this.log.info(`park: ${t.kind} ${fmtPos(t.pos)}: ${v.reason}`);
         if (v.reason === 'interrupted') break;
+        unreached++;
+        lastWhy = v.reason;
+        // (Track RF56: two walks in a row that never left the spot: the start is shut in, the other chests would fail the
+        // same way, each after a search of its own)
+        const me = this.d.position();
+        if (v.reason.startsWith('goto:') && here && me && Math.hypot(me.x - here.x, me.y - here.y, me.z - here.z) < 1) {
+          stuck = stuck && Math.hypot(stuck.at.x - me.x, stuck.at.y - me.y, stuck.at.z - me.z) < 1 ? { at: stuck.at, n: stuck.n + 1 } : { at: me, n: 1 };
+          if (stuck.n >= 2) {
+            rep.reason = `no walk from ${fmtPos({ x: Math.floor(me.x), y: Math.floor(me.y), z: Math.floor(me.z) })} where I stand to a chest at home (${v.reason})`;
+            break;
+          }
+        } else stuck = undefined;
         continue;
       }
+      stuck = undefined;
       rep.chests++;
       try {
         const moves = placed.get(t.key)!.filter((slot) => (inv[slot]?.count ?? 0) > 0).slice(0, Math.max(1, v.record.free)).map((slot) => ({ slot, count: inv[slot]!.count, name: inv[slot]!.name }));
@@ -1833,10 +1869,11 @@ export class HomeLogistics {
   }
 
   /** Track AN: remember that the bot cannot get to the container at p (kept until a read or `!chests clear`). */
-  private markUnreachable(p: Vec3, kind: string, reason: string, rep: ScanReport): void {
+  private markUnreachable(p: Vec3, kind: string, reason: string, rep: ScanReport, from?: Vec3): void {
     const mem = this.d.memory();
-    const rec = mem.get(p) ?? unreadRecord(p, kind);
-    mem.set({ ...rec, unreachable: reason, unreachableAt: this.now() });
+    const rec = reachableAgain(mem.get(p) ?? unreadRecord(p, kind));
+    const at = from ? { unreachableFrom: { x: Math.floor(from.x), y: Math.floor(from.y), z: Math.floor(from.z) } } : {}; // (Track RF56)
+    mem.set({ ...rec, unreachable: reason, unreachableAt: this.now(), ...at });
     rep.unreachable!.push({ p: { x: p.x, y: p.y, z: p.z }, kind: rec.kind, reason });
   }
 
@@ -1922,6 +1959,9 @@ export class HomeLogistics {
     for (const f of found) if (!mem.get(f.p) && !partners.has(chestKey(f.p)) && !halfKeys.has(chestKey(f.p))) mem.set(unreadRecord(f.p, f.kind));
     const now = this.now();
     const wanted = opts.only ? new Set(opts.only.map(chestKey)) : undefined;
+    // Track RF56: where this scan's probes start (the bot at home, else home): a mark made elsewhere is probed again
+    const pos0 = this.d.position();
+    const start0 = pos0 && this.atHome() ? pos0 : { x: Math.floor(home.x) + 0.5, y: home.y, z: Math.floor(home.z) + 0.5 };
     const todo = found.filter((f) => {
       if (halfKeys.has(chestKey(f.p))) return false; // (Track RF54: its twin stands for both)
       if (wanted && !wanted.has(chestKey(f.p)) && !(twins.has(chestKey(f.p)) && wanted.has(chestKey(twins.get(chestKey(f.p))!.p)))) return false;
@@ -1931,12 +1971,14 @@ export class HomeLogistics {
         rep.fresh++;
         return false;
       }
-      if (!opts.retry && rec?.unreachable && now - (rec.unreachableAt ?? 0) < UNREACHABLE_RETRY_MS) {
+      if (!opts.retry && rec?.unreachable && now - (rec.unreachableAt ?? 0) < UNREACHABLE_RETRY_MS && !markedAway(rec, start0)) {
         rep.unreachable!.push({ p: f.p, kind: rec.kind, reason: rec.unreachable });
         return false;
       }
       return true;
     });
+    /** Track RF56: containers no walk from where the bot stands reaches and one from home does (offHome). */
+    const homeOnly = new Set<string>();
     // Track AN: walking distance. Probe every candidate first (plans only), then read the nearest ones.
     const walk = this.walkLimit();
     let reach: { f: (typeof todo)[number]; blocks: number }[] = todo.map((f) => ({ f, blocks: 0 }));
@@ -1963,6 +2005,7 @@ export class HomeLogistics {
         }
         probes++;
         let v = verdict(r, walk);
+        let vFrom = from;
         // Track B16 (decision 0145): the walk limit is a home's (homeChestWalk from home): a container past it from where
         // the bot stands now (beside home, at the far end of a row of chests) is probed again from home, and only a
         // container no path from home reaches within it is unreachable. On the Realm a start's scan from where the chore had
@@ -1973,7 +2016,11 @@ export class HomeLogistics {
           if (lost()) return finish('connection lost');
           probes++;
           const v2 = r2 ? verdict(r2, walk) : undefined;
-          if (v2) v = v2; // (unreachable says the path from home)
+          if (v2) {
+            v = v2; // (unreachable says the path from home)
+            vFrom = homeFrom;
+            if (v2.ok) homeOnly.add(chestKey(f.p));
+          }
           const st2 = v2?.ok ? standOf(r2) : undefined;
           if (st2 && !st0) this.stands.set(chestKey(f.p), st2);
         }
@@ -1997,7 +2044,7 @@ export class HomeLogistics {
           }
         }
         if (!v.ok) {
-          this.markUnreachable(f.p, f.kind, v.reason, rep);
+          this.markUnreachable(f.p, f.kind, v.reason, rep, vFrom);
           continue;
         }
         const rec = mem.get(via.p);
@@ -2047,6 +2094,7 @@ export class HomeLogistics {
         }
       }
       remaining.splice(remaining.indexOf(f), 1);
+      const before = here;
       const v = await this.visit(f.p, f.kind, cancelled);
       here = this.d.position() ?? centre(f.p);
       // Track B16: a visit across a drop is neither a read nor a failure (its chest keeps the record it had)
@@ -2057,7 +2105,23 @@ export class HomeLogistics {
       if (!v.ok) {
         if (v.reason === 'interrupted') return finish('interrupted');
         this.log.info(`chests: ${f.kind} at ${fmtPos(f.p)}: ${v.reason}`);
-        if (v.reason.startsWith('goto:')) this.markUnreachable(f.p, f.kind, v.reason, rep);
+        // Track RF56 (Realm check 53): a walk from home gets there and none from where the bot stands did: the start is
+        // the fault (a pit, a closed room), not the container: no mark; the others only home reaches wait for a scan
+        // from somewhere else (pending) instead of a walk each that fails the same way
+        if (v.reason.startsWith('goto:') && homeOnly.has(chestKey(f.p))) {
+          const cell = fmtPos({ x: Math.floor(before.x), y: Math.floor(before.y), z: Math.floor(before.z) });
+          rep.failed.push({ p: f.p, reason: `${v.reason} from ${cell} (a walk from home gets there)` });
+          const left = remaining.filter((g) => homeOnly.has(chestKey(g.p)));
+          if (left.length) {
+            for (const g of left) {
+              remaining.splice(remaining.indexOf(g), 1);
+              rep.pending?.push({ ...g.p });
+            }
+            this.log.info(`chests: no walk from ${cell} where I stand to the containers a walk from home reaches: ${plural(left.length, 'container')} left for a scan from elsewhere`);
+          }
+          continue;
+        }
+        if (v.reason.startsWith('goto:')) this.markUnreachable(f.p, f.kind, v.reason, rep, before);
         else rep.failed.push({ p: f.p, reason: v.reason });
         continue;
       }

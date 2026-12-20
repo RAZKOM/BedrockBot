@@ -132,7 +132,9 @@ A container counts as home storage only when the bot can walk to it from home: w
 the home point and at most `homeChestWalk` (64) blocks of walking. The bot checks the way before it walks, so a chest
 walled in or upstairs with no stairs is not walked to over and over; `!chests unreachable` lists those with the
 reason (`no path within 4000 nodes`, `path 38 blocks`). It skips them for an hour, then tries again; `!chests scan`
-tries them again at once. A chest on a pillar or on top of a 3-high stack is read from the floor.
+tries them again at once. A mark says only that no walk from where the bot stood got there: one made more than 8 blocks
+from where the bot stands now is tried again at once, and a bot shut in somewhere (a pit, a closed room) marks nothing
+a walk from home reaches. A chest on a pillar or on top of a 3-high stack is read from the floor.
 
 A multi-floor house may need more: `!set homeChestWalk 96`. `!set homeChestWalk 0` turns the check off (the radius
 alone, as the crow flies). Unreachable containers are never unloaded into; `!stock` still counts what they held when

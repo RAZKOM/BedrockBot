@@ -414,7 +414,8 @@ export const afkTask: TaskDefinition = {
           home = q;
           log.info(q ? `home set to ${fmt(q)}` : 'home cleared');
         },
-        go: () => (home ? p.walk(blockGoal(home), { timeoutTicks: 6000 }, 'walking home') : Promise.resolve({ ok: false, reason: 'no_home' })),
+        // (Track RF56 `explain`: an unreachable home says why, as `!goto` does)
+        go: () => (home ? p.walk(blockGoal(home), { timeoutTicks: 6000, explain: true }, 'walking home') : Promise.resolve({ ok: false, reason: 'no_home' })),
       };
       // a user process: a guard fight pre-empts and resumes it, !pause holds it, !stop ends it
       task.goto = (q) => p.walk(blockGoal(q), { timeoutTicks: 6000 });

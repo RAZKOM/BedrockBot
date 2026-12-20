@@ -312,6 +312,9 @@ export function billOf(input: BillInput): Bill {
   return b.cannot.some((c) => !known.has(c.item)) ? plain : b;
 }
 
+/** Track RF56: the raw wood a chain may ask a gather for (ChainOptions.far: by kind, whether a source is near). */
+const WOOD_RAW = /_(log|stem)$/;
+
 /** Track B20: how `!get` gets an item (`mine:andesite`, `gather:` for any log kind), the items a failed get rules out. */
 function getWay(item: string): string {
   const l = lookup(item);
@@ -367,7 +370,9 @@ function planBill(input: BillInput, getOf: (item: string) => GetHow | undefined,
     // the chain counts a target already carried: none is (the build items were taken out above), but the furnace may be
     // (Track B20: a block the mine digs as it is is got, not crafted from raw materials that must be got too)
     const got = (i: string): boolean => raw(i) && lookup(i).strategy === 'mine';
-    const plan = planChain(input.recipes, targets.map((t) => ({ item: t.item, n: t.n })), slots, { ...input.chain, raw, got });
+    // (Track RF56: a log of a kind with no source near: none carried, boxed or at home, none placed by the build)
+    const far = (i: string): boolean => WOOD_RAW.test(i) && (pool0.get(i) ?? 0) <= 0 && !input.need.has(i) && (input.chain?.needed?.(i) ?? 0) <= 0;
+    const plan = planChain(input.recipes, targets.map((t) => ({ item: t.item, n: t.n })), slots, { ...input.chain, raw, got, far });
     crafts = plan.steps.filter((s) => s.item !== 'furnace');
     for (const s of plan.steps) crafted.add(s.item);
     // the pool after the crafts: only what the chain was given can have been used (Track B4: an item it keeps, such as
@@ -955,13 +960,18 @@ export function canCraftNow(now: FetchNow, item: string, n: number): boolean {
  * carried, the build's own planks and cobblestone too, when the chain that spares them (`needed`) lacks what no box
  * holds: a round for a stone pickaxe took 6 oak planks and 6 cobblestone from home, then planned the table of mangrove
  * planks and the head of cobbled deepslate (`!get` brought none of either) and stopped on `cannot craft 2 stone_pickaxe
- * yet`; the scaffold went by hand.
+ * yet`; the scaffold went by hand. Track RF56: any item, when the chain that uses the build's own lacks less: on the
+ * Realm a round that had planned its crafting table of the oak planks it carried (the bill's chain, which reads the home
+ * chests) found the step's chain wanting mangrove planks and stopped `nothing to do from what I carry (cannot craft 1
+ * crafting_table yet)`; the next bill takes back what the craft used of the build's own.
  */
 function craftChain(now: FetchNow, item: string, n: number): ReturnType<typeof planChain> {
   const p = planChain(now.recipes!, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
-  if (!p.missing.some((m) => (now.boxed?.get(m.item) ?? 0) < m.n) || !now.chain?.needed || maxDurability(item) === undefined) return p;
+  const lack = (q: ReturnType<typeof planChain>): number => q.missing.filter((m) => (now.boxed?.get(m.item) ?? 0) < m.n).length;
+  if (!lack(p) || !now.chain?.needed) return p;
   const { needed: _spare, ...plain } = now.chain;
-  return planChain(now.recipes!, [{ item, n: held(now, item) + n }], chainSlots(now), plain);
+  const q = planChain(now.recipes!, [{ item, n: held(now, item) + n }], chainSlots(now), plain);
+  return maxDurability(item) !== undefined || lack(q) < lack(p) ? q : p;
 }
 
 /**
@@ -1015,7 +1025,7 @@ function chainSlotsPeak(now: FetchNow, p: { steps: readonly { item: string; n: n
  */
 export function craftWhy(now: FetchNow, item: string, n: number): string | undefined {
   if (!now.recipes || now.recipes.byOutput(item).length === 0) return `no recipe for ${item}`;
-  const p = planChain(now.recipes, [{ item, n: held(now, item) + n }], chainSlots(now), now.chain ?? {});
+  const p = craftChain(now, item, n); // (Track RF56: the chain the craft step uses)
   const lack = p.missing.filter((m) => (now.boxed?.get(m.item) ?? 0) < m.n);
   if (lack.length) return `it needs ${lack.map((m) => `${m.n - (now.boxed?.get(m.item) ?? 0)} more ${m.item}`).join(', ')}`;
   const unbox: Record<string, number> = {};
@@ -1454,7 +1464,8 @@ export function nextFetchStep(b: Bill, now: FetchNow): FetchStep {
   // Track B18 (decision 0147): the first waiting craft says why (the slots it needs, what it lacks)
   const why0 = order.length ? craftWhy(now, order[0]!.item, order[0]!.make) : undefined;
   const waiting = order.map((i) => `${i.make} ${i.item}`);
-  const slotsWhy = why0?.includes('free slots') ? `: ${order[0]!.make} ${order[0]!.item} ${why0.replace(/^it /, '')}` : '';
+  // (Track RF56: what it lacks too: on the Realm `cannot craft 1 crafting_table yet` said nothing of the mangrove planks)
+  const slotsWhy = why0 ? `: ${order[0]!.make} ${order[0]!.item} ${why0.replace(/^it /, '')}` : '';
   const full = boxes && room <= 0 ? `; my inventory is full${(now.boxRoom ?? 0) <= 0 ? ', my shulker boxes too' : ''}${now.homeFull ? ' and the home chests are full' : ''}` : '';
   return { kind: 'stuck', why: `nothing to do from what I carry${waiting.length ? ` (cannot craft ${waiting.join(', ')} yet${slotsWhy})` : ''}${full}${left.length ? `; left: ${left.join('; ')}` : ''}` };
 }

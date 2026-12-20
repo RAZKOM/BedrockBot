@@ -255,8 +255,17 @@ in parts, with its bill, resume and `!undo`. Add `instant` at the end to build i
 What is kept:
 
 - **The structure**: its blocks, their states and its turn. The angle given turns it further, clockwise about its
-  middle. The middle of its footprint goes over the x z given. Its lowest layer stands as high above the y given as it
-  stood above the feet it was asked at. For a waypoint or `here`, that y is the feet there.
+  middle. The middle of its footprint goes over the x z given.
+- **How it sits on the ground** (Track RF56). The bot reads how deep each column of the structure's floor went into
+  its old ground (the floor is its bottom layer; a roof's eaves and a balcony over nothing say nothing of that). The
+  structure keeps the depth of its less buried side: the value a quarter of its floor columns are at or under. A house
+  drawn on flat ground keeps its foundation, a house set into a slope sits on the ground on its low side (the cut into
+  the hill on its high side was the old hill's), a cellar keeps its depth. The floor then goes that deep into the
+  ground at the new place: the ground there is the middle height of the ground under the moved floor's columns, read
+  near the y given (up from it when the y is inside the ground, down when it is over it). For a waypoint or `here`,
+  that y is the feet there. A y given in the air or in a hole still gives the ground there, not the y. Before, the
+  lowest layer kept its height over the feet the design was asked at: a house drawn beside a step 5 high, from the
+  step, sank 5 into a flat meadow (a pit of 262 cells, the bot shut in at its bottom).
 - **The shape of the ground under and round it.** For each column of the old structure and of its old site work, the
   bot reads the surface height that the old ground had once the old site work was done. That surface is the highest
   solid block under the structure's lowest block: a terrace, a courtyard, the floor under an arch, a path. The surface
@@ -267,12 +276,17 @@ What is kept:
 What is fitted again to the new ground:
 
 - In each of those columns, every block standing above the kept surface is dug: a hill's top, trees, an overhang.
-  The bot never digs the structure's own cells, water, lava or a block a player built.
+  The bot never digs the structure's own cells, water, lava or a block a player built. Of a tree it digs what stands
+  up to 2 over the surface and the trunk going up from there; a crown hanging over a column from a tree outside is
+  left (it does not stand on the ground the build uses). Before, the dig out felled the canopy of a tree beside the
+  house from pillars 6 high.
 - The free cells under the surface are filled with dirt down to the ground, at most 48 deep.
 - The old site work's other digs and fills are not carried over. They belonged to the old ground.
 
-The copy is checked like any version: what fails (a player's block in its cells, water under its walls) saves nothing,
-and the reply says why. The site at the new place must be loaded. A bridge cannot be moved: draw another with `!design
+The reply says where the copy sits (`house v2 moved to 20225 95 -494: on the ground, 52 columns of ground fitted (12
+cut down, 3 filled up)`; `sunk 3 into the ground`, `sunk up to 4 into the ground` when one side goes deeper) and starts
+the build of the copy at once; its name is kept whole in the lines, the place at its end. The copy is checked like any
+version: what fails (a player's block in its cells, water under its walls) saves nothing, and the reply says why. The site at the new place must be loaded. A bridge cannot be moved: draw another with `!design
 bridge`. The copy remembers where it came from. Asking again for the same version, place and turn builds the copy
 already made; a new version of the design makes a new copy. A member may build the copy once it exists (`!build design
 <name>_at_...`). Making it is the owner's, as `!design` is.
@@ -751,8 +765,25 @@ materials for file house at ...: step 7, !smelt cobblestone 6 (25 s; 140 s in al
 `!build stop` ends the fetch (the running command's own process is left to its command; `!stop` ends both), a
 death drops it. It stops with a line when a command changed nothing (the same command with the same inventory
 twice), when nothing can be done from what is carried (`nothing to do from what I carry (cannot craft 4
-stone_bricks yet); left: ...`), after 40 commands or after an hour; a command that started no process within 3 s
-counts as done.
+stone_bricks yet: 4 stone_bricks needs 2 more cobblestone); left: ...`), after 40 commands or after an hour; a command that started
+no process within 3 s counts as done. The line says why the command changed nothing when its job said it, and why the
+walk home to try it there failed (`!get gravel 2 changed nothing (got 0 of 2 gravel: ... inside the protected area
+round home); no walk home from here (unreachable)`).
+
+Each fetch (and each round) first probes again the home chests that were marked unreachable from somewhere else than
+where the bot stands now, more than 8 blocks off (Track RF56), before its first bill counts the home stock: a mark says
+only that no walk from that spot got there. With the chest read, what it holds is taken (`take from home: 4 glass`), not
+made (`!get 4 sand`, a furnace, `smelt 4 sand -> glass`).
+A scan from a spot only a walk from home gets out of (a pit, a closed room) marks nothing: the chests it could not
+walk to are left for a scan from elsewhere. Before, a fetch read the home chests from a trench the build had dug and
+marked all 17 unreachable for an hour; the next round felled three trees up to 170 blocks off for 12 oak logs while a
+home chest held 128, and walked 170 blocks home for 2 sand while another held 128 glass.
+
+The wood a craft of the fetch uses (the planks of a chest, a crafting table, sticks) comes from what is carried or
+stocked: spare logs or planks of a kind the build does not place first, then the build's own kind (the next bill takes
+more of it), and a kind none of which is carried, at home or placed by the build only when nothing else can be had.
+Before, the round planned its chest and table of mangrove planks (Bedrock has recipes of their own for them) with oak,
+spruce and cherry logs at home, gathered for 139 s with no mangrove tree near, and stopped.
 
 ## Large builds (Track B3, decision [0128](decisions/0128-builder-at-full-size.md))
 
@@ -838,7 +869,9 @@ are done, within 1 s of a scaffold block going up, and at once when the state ch
   examples since Track B19).
 - **A build that ended with cells left** (Track B13): `done` with fewer cells done than it has (skipped: out of
   reach, a block in the way) resumes too and tries them again; with every cell done the reply is `build: ... is done
-  (nothing to resume)`.
+  (nothing to resume)`. A design's or a preset's dig out that is done goes on with the parts not done (Track RF56: its
+  site work, then its structure), as `!build design <name>` would; before, it answered `[dig out] is done (nothing to
+  resume)` while the site work had not begun.
 - **A restart.** A build `running` when the bot went away goes on by itself once it is back (`buildResume`, default
   on): 5 s after it spawns, alive, and when no command of its own runs (a `!goto`, a `!chests scan` the owner typed
   goes first), and only within 128 blocks of the build's box sideways (`AUTO_RESUME_NEAR`): back farther away (a
@@ -1534,7 +1567,8 @@ and has to gather no more than the next blocks need.
   chest read again). Never parked: what the bill uses (its blocks, what it brings, takes out, crafts, smelts, burns or
   gets), what its crafts use of what is carried (the craft chain's inputs: the logs for its planks), the crafting
   table while a craft or a furnace still to make needs one, the furnace while a smelt does, the kit (anything that
-  does not stack but a shulker box, food, rockets), the throwaway reserve (the scaffold), and the carried boxes; of
+  does not stack but a shulker box, food, rockets, and what the unload keeps: the ender chest, a totem), the throwaway
+  reserve (the scaffold), and the carried boxes; of
   the boxes the build places, an empty one is parked until its section. A park asked again with the same inventory
   (parked, then brought back) is skipped, never a stop (e2e build-far: the logs parked and brought back, then the
   table parked and the stairs or the furnace not made, before these rules). The bill counts the
@@ -4586,6 +4620,23 @@ shaft with the cave on a pillar, nothing of the cave side dug; two cells skipped
 blacklist's `forgetIn`; a climb's leftovers dug at a plain run's end and the ones no walk reaches said; noWayBack,
 OffWalks and collectItems by a pit 7 deep; the ladders' top with no overshoot; the owed line's grammar);
 bot/test/unit/skills/mending-kit.test.ts (Mending already is done). e2e: build-deep's `shaftcave` and `pitpick`.
+
+### Never shut in by its own digging, nothing left by a stop (Track RF56)
+
+- **Out of its own pit before it leaves the work** (runner.ts `outOfOwnPit`). A section's end, a stop and every fetch
+  round first check where the body stands: in a pit (a pocket a walk gets round in) that holds a cell the plan dug, the
+  bot climbs out by the pit's own ways before anything else: a column of scaffold against its wall when the blocks are
+  carried (nothing of the ground dug, the column taken down again), else steps cut up its side or a shaft's climb. The
+  walks that come after (home, a fetch, the next section) start on the ground. One that finds no way out says it in the
+  end line (`I stand in a pit I dug at x y z with no way out (at the section's end)`). Before, a moved house's dig out
+  ended with the bot on its floor, 5 under the ground inside the base's protected area, where a walk neither digs nor
+  builds up: the site work's fetch, every chest it read, `!home go` and the rounds after all ended `unreachable`, with
+  17 cobblestone carried.
+- **A stop leaves no block** (runner.ts `bookScaffold`). A scaffold block whose place was in flight when `!build stop`
+  came is counted as scaffold when it lands, so the stop's cleanup takes it down with the others. Before, a pillar's
+  cobblestone that landed 0.1 s after the stop stayed in the world.
+- **`!home go` says why it cannot walk home**, in the words `!goto` uses: `home: unreachable (no digging in the base
+  (protectRadius))`, the game chat's end line `home: unreachable (no digging in the base)`.
 
 ## Instant builds
 

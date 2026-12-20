@@ -212,6 +212,17 @@ other recipe has them, a failed get makes nothing a cannot: the bill is the one 
 Realm a round made andesite stairs' andesite from diorite and the diorite from quartz, and stopped `!get quartz 4
 changed nothing` in the overworld with andesite in the ground.
 
+Track RF56 (docs/build.md "Fetch"): a raw material with no source near (`ChainOptions.far`) comes last but one. The
+chain ranks a recipe by what it misses that cannot be got, then what it misses that has no source near, then what it
+eats of what the build still places (`needed`), then all it misses. A tag's cell (any planks) is filled by the same
+order: a kind that misses nothing and eats none of the build's (spruce planks from spruce logs carried) over the
+build's own oak planks, those over a kind that must be got. The bill's `far` is a log or stem of a kind none of which
+is carried, boxed, at home or placed by the build. Bedrock sends recipes of their own for the chest and the crafting
+table from mangrove, crimson and warped planks beside the planks recipe; ranked by what they eat first, the mangrove one
+won over the oak planks the house placed, and a round gathered for mangrove logs with no mangrove tree near while the
+home chests held oak, spruce and cherry logs. The step that crafts (bill.ts `craftChain`) takes the chain without
+`needed` for any item when that one misses less, so the step and the bill agree.
+
 ## The crafter
 
 1. Plan; nothing possible -> `missing` with the shortfall, no packet. A recipe whose ingredient the

@@ -321,6 +321,8 @@ export interface RunnerStats {
   processed: number;
   /** Track B10: pockets the bot dug itself out of, and the cells of the build it dug for that (placed again). */
   escapes?: number;
+  /** Track RF56: where the run ended in a pit it dug with no way out (outOfOwnPit), and at what; the job keeps its last section's. */
+  shutIn?: { at: Cell; why: string };
   undone?: number;
   /**
    * Track B11 (decision 0136): steps that waited (for an item on a column top, for a cell under or beside them, for a
@@ -1123,7 +1125,7 @@ export class BuildRunner implements BuildWork {
           // decision 0154 addendum: food before the next step (a food round off a column, or a stop before starving to death)
           const food = this.d.food?.();
           if (food?.kind === 'stop') return await this.stopCleaning(food.why, epoch);
-          if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) return { state: 'restock', items: [], food: true };
+          if (food?.kind === 'round' && !this.inColumnPhase() && this.d.onGround() && !this.onWalkway()) return await this.restockOut({ state: 'restock', items: [], food: true }, epoch);
           if (this.plan.walkways) await this.walkwayClutch(this.onWalkway()); // Track B28
           const step = this.plan.steps[this.index]!;
           // Track B11: a column climbed again for its waiting cells passes what it did the first time
@@ -1143,7 +1145,10 @@ export class BuildRunner implements BuildWork {
             if (epoch !== this.epoch) return { state: 'paused' };
             this.attempt = attempt;
             const r = await this.exec(step, epoch);
-            if (epoch !== this.epoch) return { state: 'paused' };
+            if (epoch !== this.epoch) {
+              this.lateScaffold(step); // Track RF56
+              return { state: 'paused' };
+            }
             if (r === true) {
               ok = true;
               this.version++;
@@ -1156,8 +1161,8 @@ export class BuildRunner implements BuildWork {
             if (r.startsWith('fatal:')) return await this.stopCleaning(r.slice(6), epoch);
             // Track B3: out of a block on the ground with a restock: the job fetches, then runs this step again
             // (Track B15: `restock:room:<item>`: a round for room, the item in a carried box)
-            if (r.startsWith('restock:room:')) return { state: 'restock', items: r.slice(13).split(','), room: true };
-            if (r.startsWith('restock:')) return { state: 'restock', items: r.slice(8).split(',') };
+            if (r.startsWith('restock:room:')) return await this.restockOut({ state: 'restock', items: r.slice(13).split(','), room: true }, epoch);
+            if (r.startsWith('restock:')) return await this.restockOut({ state: 'restock', items: r.slice(8).split(',') }, epoch);
             // Track B11: cut off from the plan's stands: the caller plans again from where the bot stands
             if (r === 'again:') return { state: 'again' };
             // Track B27: a column none of whose cells can be clicked: not climbed, its cells wait
@@ -1193,7 +1198,7 @@ export class BuildRunner implements BuildWork {
           if (step.op === 'descend' && ok) {
             // Track B11 (decision 0136): the column's waiting cells: refilled on the ground and climbed again
             const again = this.columnAgain();
-            if (Array.isArray(again)) return { state: 'restock', items: again };
+            if (Array.isArray(again)) return await this.restockOut({ state: 'restock', items: again }, epoch);
             if (again) continue;
           }
           this.index++;
@@ -1217,6 +1222,9 @@ export class BuildRunner implements BuildWork {
         if (epoch !== this.epoch) return { state: 'paused' };
         this.checked = true;
       }
+      // Track RF56: the section never ends shut in a pit it dug (outOfOwnPit)
+      await this.outOfOwnPit(epoch, "the section's end");
+      if (epoch !== this.epoch) return { state: 'paused' };
       // Track B28 (decision 0169): the section ends on the ground (the job's walks start there)
       await this.offWalkway(epoch, "the section's end");
       if (epoch !== this.epoch) return { state: 'paused' };
@@ -1281,6 +1289,7 @@ export class BuildRunner implements BuildWork {
         this.out(s.pos, false);
       }
     }
+    await this.outOfOwnPit(epoch, 'the stop'); // Track RF56
     await this.offWalkway(epoch, 'the stop'); // Track B28
     await this.collectNow(6, 200);
     await this.stowRest(epoch); // Track BJ
@@ -1854,11 +1863,9 @@ export class BuildRunner implements BuildWork {
       }
       else if (step.op === 'dig') this.stats.dug++;
       else if (step.op === 'replace') this.stats.replaced++;
-      else if (step.op === 'scaffold') {
-        this.stats.scaffoldsPlaced++;
-        this.lent++;
-        this.out(step.pos, true);
-      } else if (step.op === 'unscaffold') {
+      // (Track RF56: once: a pause that came as its block landed booked it already, lateScaffold)
+      else if (step.op === 'scaffold') this.bookScaffold(step.pos);
+      else if (step.op === 'unscaffold') {
         // Track B3: counted once (a stop's clean-up may have dug it already)
         if (this.out(step.pos, false)) {
           this.stats.scaffoldsRemoved++;
@@ -2231,6 +2238,31 @@ export class BuildRunner implements BuildWork {
       this.lent++;
     }
     return Math.max(h, height);
+  }
+
+  /**
+   * Track RF56: a scaffold block that went in, booked as out (counted, lent, in the progress file). Before a stop is
+   * heeded: on the Realm a pillar's place under way when `!build stop` came landed 0.1 s after it, the runner returned
+   * `interrupted` before booking it, the stop saw no scaffold out, and the cobblestone stayed in the world.
+   */
+  private bookScaffold(c: Cell): void {
+    if (this.outstanding.has(key(c))) return;
+    this.stats.scaffoldsPlaced++;
+    this.lent++;
+    this.out(c, true);
+  }
+
+  /**
+   * Track RF56: a scaffold step whose place landed while a stop or pause came (the step loop leaves before finishStep
+   * books it): booked when its block stands there now, so the stop's cleanup takes it down.
+   */
+  private lateScaffold(step: Step): void {
+    if (step.op !== 'scaffold') return;
+    const b = this.d.blockAt(step.pos);
+    const kinds = this.d.reserve().throwaway ?? THROWAWAY_BLOCKS;
+    // (not isBuildCell: a scaffold cell is in `targets` by its own unscaffold step; a place of the plan or a cell the
+    // caller keeps is never scaffold)
+    if (b && b.boxes.length > 0 && kinds.includes(b.name) && !this.stepAt.has(key(step.pos)) && !(this.d.avoid?.(step.pos) ?? false)) this.bookScaffold(step.pos);
   }
 
   /** Track B3: scaffold blocks this runner put up and has not dug yet. */
@@ -3002,6 +3034,37 @@ export class BuildRunner implements BuildWork {
     return this.getOut(f, strict, why ?? 'walk failed', epoch);
   }
 
+  /**
+   * Track RF56: a section never ends shut in by its own digging. On the Realm a moved house's dig-out ended with the bot
+   * on the floor of the pit it had dug (5 deep, in the base's protected area, where the goto neither digs nor pillars):
+   * the site work's fetch, `!home go` and the rounds after all ended `unreachable` from there, with 17 cobblestone
+   * carried. In a pit (sim.ts pitCells) that holds a cell this plan dug, the bot climbs out by the pit's own ways
+   * (getOut `own`): a column of scaffold against its wall when the blocks are carried (nothing of the ground dug, nothing
+   * left), else steps cut up its side or a shaft's pillar. True when it is out (or stood in no pit of its own).
+   */
+  private async outOfOwnPit(epoch: number, why: string): Promise<boolean> {
+    const f = this.feet();
+    if (!f || !this.d.onGround()) return true;
+    const pit = pitCells(this.d, f);
+    if (!pit) return true;
+    const dug = new Set<string>();
+    for (const s of this.plan.steps) if (s.op === 'dig' || s.op === 'replace') dug.add(key(s.pos));
+    if (![...pit].some((k) => dug.has(k) || dug.has(key(add(parseKey(k), 0, 1, 0))))) return true;
+    this.log.info(`build: ${why}: in a pit I dug at ${fmtCell(f)} (${plural(pit.size, 'cell')} a walk gets round): climbing out`);
+    const out = await this.getOut(f, true, `${why}, in my own pit`, epoch, undefined, true);
+    if (epoch === this.epoch) {
+      if (out) delete this.stats.shutIn;
+      else this.stats.shutIn = { at: f, why };
+    }
+    return out;
+  }
+
+  /** Track RF56: a fetch round never starts from inside the plan's own pit (its walks home would find no way out). */
+  private async restockOut(end: RunnerEnd, epoch: number): Promise<RunnerEnd> {
+    await this.outOfOwnPit(epoch, 'a fetch round');
+    return epoch === this.epoch ? end : { state: 'paused' };
+  }
+
   /** What digging the block `b` at `p` costs a way out (sim.ts digWayOut), or undefined when it is never dug. */
   private digCost(p: Cell, b: BlockLike, strict = false): number | undefined {
     if (b.name === 'unknown' || NEVER_DIG.test(blockId(b.name)) || (b.hardness !== undefined && b.hardness < 0)) return undefined;
@@ -3057,20 +3120,21 @@ export class BuildRunner implements BuildWork {
    * it as the digs need. A cell of the build dug is placed again: this plan's before the run ends (`undone`), another
    * section's by the job (`cellUndone`). True when it dug its way.
    */
-  private async getOut(f: Cell, strict: boolean, why: string, epoch: number, goals?: readonly Cell[]): Promise<boolean> {
+  private async getOut(f: Cell, strict: boolean, why: string, epoch: number, goals?: readonly Cell[], own = false): Promise<boolean> {
     if (this.outTries >= OUT_TRIES) {
       this.log.warn(`build: shut in at ${fmtCell(f)} (${why}): dug out ${OUT_TRIES} times already, not again`);
       return false;
     }
-    // (Track B40 `goals`: the pit's way only, up to where those stands are)
-    let way = goals ? undefined : digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b, strict), { strict });
+    // (Track B40 `goals`: the pit's way only, up to where those stands are; Track RF56 `own`: the pit's way only, out of
+    // a pit the plan dug at its end: outOfOwnPit)
+    let way = goals || own ? undefined : digWayOut(this.d, f, this.wayFoot(), (p, b) => this.digCost(p, b, strict), { strict });
     // Track B40 (decision 0171 addendum 2): a walk gets out of the build's footprint but no walk got where it went: in a
     // pit (a bridge's pillar built from the floor of a dry gap 3 deep; the floor of a pit it dug) the bot cuts steps
     // up its side (sim.ts pitWayOut) and walks once more
     let pit = false;
     if (strict && (!way || way.digs.length === 0)) {
       // (on a first walk that failed, `goals`: no block of the build's is dug for it, only the world's and scaffold)
-      const up = pitWayOut(this.d, f, (p, b) => (goals && this.isBuildCell(p) ? undefined : this.digCost(p, b, strict)), goals);
+      const up = pitWayOut(this.d, f, (p, b) => ((goals || own) && this.isBuildCell(p) ? undefined : this.digCost(p, b, strict)), goals);
       // Track B41: a column of scaffold up its wall when no steps can be cut (its sides may not be dug, or it is too
       // deep), or when the steps dig more than twice the column's blocks (each placed and dug: a stair that tunnels
       // round under a side it may not dig, 29 digs out of a pit 4 deep in sand)
@@ -3078,7 +3142,9 @@ export class BuildRunner implements BuildWork {
       // Track RF34: in a narrow shaft (a floor 2 x 2 at most) the column first, as the pillar or the ladders in one 1
       // wide: steps cut up the side of a shaft dig far more than its own blocks, and may find a cave before the rim
       const narrow = !!col && narrowPit(this.d, f);
-      if (col && (narrow || !up || up.digs.length > 2 * col.blocks.length)) {
+      // (Track RF56 `own`: the column first, when its blocks are carried: it digs nothing of the ground round the pit and
+      // leaves nothing, where steps would cut into it; the build's site may lie in the owner's base)
+      if (col && (narrow || own || !up || up.digs.length > 2 * col.blocks.length)) {
         if (this.scaffoldItems().reduce((a, k) => a + this.d.inventory.count(k), 0) >= col.blocks.length || !up) return this.climbPit(col, f, why, epoch, up?.digs.length);
       }
       // Track B43: a shaft 1 wide, where no column of two cells fits: a pillar up it, or ladders up its wall (Track
@@ -3179,11 +3245,9 @@ export class BuildRunner implements BuildWork {
       const items = this.scaffoldItems().filter((k) => this.d.inventory.count(k) > 0);
       if (!items.length) return failed('out of scaffold blocks');
       const r = await this.d.place(b, { item: items.slice(0, 1), sneak: true });
+      if (r.ok) this.bookScaffold(b); // (Track RF56: before a stop is heeded)
       if (epoch !== this.epoch) return false;
       if (!r.ok) return failed(`the block at ${fmtCell(b)}: ${r.reason ?? '?'}`);
-      this.stats.scaffoldsPlaced++;
-      this.lent++;
-      this.out(b, true);
       const up = await this.d.goto({ type: 'block', p: add(b, 0, 1, 0) }, opts);
       if (epoch !== this.epoch) return false;
       if (!up.ok) return failed(`the step onto ${fmtCell(b)}: ${up.reason ?? '?'}`);
@@ -4564,6 +4628,8 @@ export class BuildRunner implements BuildWork {
       const room = await this.headRoom(base, g, epoch);
       if (room !== true) return room;
       let r = await this.d.place(g, { item: items });
+      // Track RF56: a block that went in is booked before a stop is heeded (bookScaffold)
+      if (r.ok) this.bookScaffold(g);
       if (epoch !== this.epoch) return 'interrupted';
       // Track B26: a jump that did not rise (`in_body`: the body hit something over it) or a head room refused: centred
       // and tried once more, then given up for this column (never three tries the same way; the job plans another)
@@ -4573,6 +4639,7 @@ export class BuildRunner implements BuildWork {
         await this.d.centre(g);
         if (epoch !== this.epoch) return 'interrupted';
         r = await this.d.place(g, { item: items });
+        if (r.ok) this.bookScaffold(g);
         if (epoch !== this.epoch) return 'interrupted';
         if (!r.ok && (r.reason === 'in_body' || r.reason === 'no_headroom')) {
           this.noBase(base);
@@ -4580,9 +4647,6 @@ export class BuildRunner implements BuildWork {
         }
       }
       if (!r.ok) return `pillar: ${r.reason}`;
-      this.stats.scaffoldsPlaced++;
-      this.lent++;
-      this.out(g, true);
       for (let i = 0; i < 20 && !this.d.onGround(); i++) await this.d.waitTicks(1);
     }
     return this.atTop(top) ? true : 'pillar ended below the top';

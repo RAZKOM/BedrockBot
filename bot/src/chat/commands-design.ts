@@ -46,7 +46,7 @@ import { NL_CONFIG_DIR_KEY } from '../nl/provider.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Sender } from './chat.ts';
 import type { TagLike } from './levels.ts';
-import { plural } from './style.ts';
+import { cutWords, plural } from './style.ts';
 import { currentScope } from './scope.ts';
 import { DESIGN_WORDS_MAX } from '../health/panel/shared.ts';
 import { askerFacts, waypointStoreOf } from './commands-nav.ts';
@@ -56,10 +56,10 @@ import { blockSchema, type BlockSchema } from '../skills/build/formats/java.ts';
 import { viewCardinal, type Cardinal } from '../skills/build/states.ts';
 import type { Bill } from '../skills/build/bill.ts';
 import { blockId, type BuildBlock, type Cell } from '../skills/build/types.ts';
-import { LINE_BYTES, REPLY_LINES, cutBytes, wrapAll } from '../skills/build/reply.ts';
+import { LINE_BYTES, REPLY_LINES, bytes, cutBytes, wrapAll } from '../skills/build/reply.ts';
 import { callDesign, modelShort, usdText, type CallPhase, type DesignCall, type DesignRequest } from '../skills/build/design/api.ts';
 import { frontOf, parseTurn, turnAnswer, turnAsked, turnBetween, turnCardinal, turnXZ, type TurnDeg } from '../skills/build/design/turn.ts'; // Track DG7
-import { refitSite } from '../skills/build/design/move.ts'; // Track BD2
+import { columnDepths, floorColumns, groundUnder, refitSite, seatDepth, sliceCells, sunkText } from '../skills/build/design/move.ts'; // Track BD2, RF56
 import type { LegendValue } from '../skills/build/design/presets.ts';
 import { durationText } from '../events/registry.ts';
 import { DESIGN_FETCH_KEY, DESIGN_VALUE_KEY, resolveDesignConfig, type DesignConfig, type DesignJob } from '../skills/build/design/config.ts';
@@ -67,7 +67,7 @@ import { billShort, carriedShort, checkDesign, type CheckResult } from '../skill
 import { runDesigner, type DesignOutcome } from '../skills/build/design/designer.ts';
 import { DESIGN_KINDS, bridgeText, changeText, designSystem, fromPresetText, materialsText, requestText } from '../skills/build/design/prompt.ts';
 import { presetStructure, shippedPresets, type Preset } from '../skills/build/design/presets.ts';
-import { FULL_TEXT_SIDE, SITE_MAX_SIDE, SITE_MAX_TALL, readSite, rowsOf, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, unloadedPart, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
+import { FULL_TEXT_SIDE, SITE_MAX_SIDE, SITE_MAX_TALL, readSite, rowsOf, siteCellOf, siteFromSnapshot, sitePlanFor, siteText, snapshotSite, unloadedPart, type SitePlan, type SiteReader, type SiteSlice, type SiteSnapshot } from '../skills/build/design/site.ts';
 import { addSpend, cellBoxes, forgetDesign, freeName, listDesigns, loadDesign, monthByModel, monthSpend, spendFile } from '../skills/build/design/store.ts';
 import { placeAnswer, siteGroups, type BridgeMeta, type DesignAnswer, type DesignFile, type DesignLimits, type PlacedDesign } from '../skills/build/design/answer.ts';
 import { BRIDGE_LIMITS, bridgeAnswer, feetAt, planBridge, presetSegment, segmentOf, supportsOf, walkErrors, type Segment } from '../skills/build/design/bridge.ts';
@@ -919,7 +919,12 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const at = pt.at;
     const rev = revOf(cur);
     const place = where.length === 1 && !/^here$/i.test(where[0] ?? '') ? (where[0] ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '') : `${at.x}_${at.z}`.replace(/-/g, 'm');
-    const wanted = `${name}_at_${place}`.slice(0, 40).replace(/_+$/, '');
+    // (Track RF56: the place kept whole, the design's name shortened by whole words when the two are over 40: a name cut
+    // inside its place would be another place's copy)
+    const suffix = `_at_${place}`;
+    const room = 40 - suffix.length;
+    const stem = name.length <= room ? name : room > 0 ? name.slice(0, room).replace(/_[^_]*$/, '') || name.slice(0, room) : '';
+    const wanted = `${stem}${suffix}`.replace(/^_+/, '').slice(0, 40).replace(/_+$/, '');
     const same = (d: DesignFile | undefined): boolean => !!d?.movedFrom && d.movedFrom.name === name && d.movedFrom.rev === rev && d.movedFrom.turn === turn && d.movedFrom.at.join(' ') === `${at.x} ${at.y} ${at.z}`;
     const before = loadDesign(dir, wanted);
     if (same(before)) return { name: wanted };
@@ -929,21 +934,30 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     if (typeof ks === 'string') return ks.replace(/^design: /, '');
     const presets = this.h.presets();
     const base = answerOf(cur, ks.slice.origin);
-    // the structure alone turned: its size, then its min corner so its middle is over x z, its lowest layer as high over
-    // the y given as it was over the feet it was asked at
+    // the structure alone turned: its size, then its min corner so its middle is over x z
     const rot = ((base.rotation + turn) % 360) as DesignAnswer['rotation'];
     const bare: DesignAnswer = { name: wanted, about: base.about, structure: base.structure, origin: base.origin, rotation: rot };
     const probe = placeAnswer(bare, ks.slice.origin, presets, DESIGN_LIMITS);
     if (!probe.ok) return `design ${name} does not place turned (${probe.errors.slice(0, 2).join('; ')})`;
     const s1 = probe.placed.size;
-    const a1 = { x: at.x - Math.floor((s1.x - 1) / 2), y: at.y + (cur.at[1] - cur.asked.y), z: at.z - Math.floor((s1.z - 1) / 2) };
+    const old = { places: designPlaces(cur), digs: cur.digs.map(([x, y, z]) => ({ x, y, z })), site: designSite(cur), slice: ks.slice };
+    // Track RF56 (move.ts seatDepth, groundUnder): seated on the ground there, as deep into it as the design went into
+    // its old ground on its least buried side; the ground read near the y given under the moved footprint (before: its
+    // lowest layer as high over the y given as over the feet it was asked at, so a house drawn 5 under the asker's feet
+    // on a hillside went 5 into a flat meadow)
+    const ax = at.x - Math.floor((s1.x - 1) / 2);
+    const az = at.z - Math.floor((s1.z - 1) / 2);
+    const seat = seatDepth(old) ?? cur.asked.y - cur.at[1];
+    const world = this.h.world();
+    const cols = floorColumns(probe.placed.places).map((c) => ({ x: ax + c.x - probe.placed.at.x, z: az + c.z - probe.placed.at.z }));
+    const ground = world ? groundUnder((x, y, z) => siteCellOf(world.blockAt({ x, y, z })), cols, at.y) : undefined;
+    const a1 = { x: ax, y: (ground ?? at.y) - seat, z: az };
     // the old columns to the new: turned about the old footprint, then to the new corner
     const a0 = { x: cur.at[0], y: cur.at[1], z: cur.at[2] };
     const map = (x: number, z: number): [number, number] => {
       const [lx, lz] = turn ? turnXZ(x - a0.x, z - a0.z, cur.size[0], cur.size[2], turn) : [x - a0.x, z - a0.z];
       return [a1.x + lx, a1.z + lz];
     };
-    const old = { places: designPlaces(cur), digs: cur.digs.map(([x, y, z]) => ({ x, y, z })), site: designSite(cur), slice: ks.slice };
     // the new site: round the moved footprint and the moved site work, read as a design's is
     let r = 0;
     for (const c of [...old.places.map((b) => b.pos), ...old.digs, ...old.site.map((b) => b.pos)]) {
@@ -984,7 +998,9 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     const set = byBlock('set');
     const answer: DesignAnswer = { ...answer0, ...(dig.length || fill.length || set.length ? { site: { ...(dig.length ? { dig } : {}), ...(fill.length ? { fill } : {}), ...(set.length ? { set } : {}) } } : {}) };
     const words = `${name} at ${where.join(' ')}${turn ? ` turned ${turn}` : ''}`;
-    const fitted = `${plural(fit.columns, 'column')} of ground fitted (${fit.cut} cut down, ${fit.filled} filled up)${fit.unknown ? `, ${fit.unknown} not known` : ''}`;
+    // Track RF56: how deep it goes into the ground there, said (the Realm's house 5 into a meadow was not)
+    const sunk = sunkText(columnDepths(sliceCells(ns), placed1.placed.places));
+    const fitted = `${sunk ? `${sunk}, ` : ''}${plural(fit.columns, 'column')} of ground fitted (${fit.cut} cut down, ${fit.filled} filled up)${fit.unknown ? `, ${fit.unknown} not known` : ''}`;
     const job: Job = {
       kind: 'turn',
       words,
@@ -996,7 +1012,8 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
       carried: new Map(),
       carriedOnly: false,
       movedFrom: { name, rev, at: [at.x, at.y, at.z], turn },
-      moved: `${name} v${rev} moved to ${at.x} ${at.y} ${at.z}${turn ? `, turned ${turn}` : ''}: its structure kept, ${fitted} (no call)`,
+      // (Track RF56: short: the second line says `no call, no cost`, and a structure moved is kept)
+      moved: `${name} v${rev} moved to ${at.x} ${at.y} ${at.z}${turn ? `, turned ${turn}` : ''}: ${fitted}`,
     };
     const result = this.checkJob(job, placed);
     if (result.errors.length) return `design ${name} does not fit at ${at.x} ${at.y} ${at.z}: ${result.errors.slice(0, 2).join('; ')}`;
@@ -1169,7 +1186,10 @@ This is a bridge (${plural(br.length, 'block')} along): its structure may be tha
     } else if (job.moved) first = `design ${name}: ${job.moved}`;
     else first = `design ${name}${from}: ${out.answer.about}`;
     if (notes.length) this.h.log.info(`design: ${name} v${rev}: ${notes.join('; ')}`);
-    say([cutBytes(first, LINE_BYTES), replyLine([size, fact, paid], [DETAILS, `!build design ${name} builds it`, ...extra])], true, out.usd, { name, rev });
+    // Track RF56: a copy made by `!build design <name> at <place>` is built right after: no hint to run what runs; a line
+    // too long is cut between words, never inside a name
+    const run = job.movedFrom ? [] : [`!build design ${name} builds it`];
+    say([cutWords(first, LINE_BYTES, bytes), replyLine([size, fact, paid], [DETAILS, ...run, ...extra])], true, out.usd, { name, rev });
     if (notes.length && this.ended) this.ended.line = `${this.ended.line} (${notes.join('; ')})`.slice(0, 600);
   }
 }
@@ -1189,7 +1209,7 @@ export function replyLine(needed: readonly string[], optional: readonly string[]
     const next = `${line}; ${o}`;
     if (Buffer.byteLength(next, 'utf8') <= max) line = next;
   }
-  return cutBytes(line, max);
+  return cutWords(line, max, bytes);
 }
 
 /** Track DG6: what the stock covers of a need when no builder counts it (a test, a task with none); the rest is got (`canGet`: the host's rule) or cannot be. */

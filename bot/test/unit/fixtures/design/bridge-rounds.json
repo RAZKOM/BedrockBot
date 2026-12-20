@@ -66,7 +66,7 @@
    "seconds": 136,
    "lines": [
     "designing a bridge of bridge_segment, 67 blocks along: \"with arches and a lantern on each cor...\" (about a minute or more; it comes in a later line)",
-    "design arched_bridge: a bridge of bridge_segment, 67 blocks along, a rise of 3 by 3 steps, 4 pillars with arches, turning at 140 200: a 67-block stone brick bridge with arches under every span, plank posts and oak rails, lanterns on the four corne...",
+    "design arched_bridge: a bridge of bridge_segment, 67 blocks along, a rise of 3 by 3 steps, 4 pillars with arches, turning at 140 200: a 67-block stone brick bridge with arches under every span, plank posts and oak rails...",
     "39 wide, 6 tall, 32 deep: 370 blocks + 104 for the ground work; all materials carried; this design cost $0.59 by Fable 5.2; details and materials in the panel (Designs); !build design arched_bridge builds it"
    ],
    "rounds": [

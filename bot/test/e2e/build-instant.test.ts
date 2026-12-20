@@ -360,7 +360,7 @@ describe.skipIf(!RUN)('@bds build: instant builds with the game commands (Track 
     const r = await instant(b, 'bd2 moved', `!build design ${name} at ${to.x} ${to.y} ${to.z} instant yes`);
     const moved = b.said.find((x) => x.startsWith(`design ${name}_at_`));
     say(`bd2 moved: ${moved ?? 'no copy line'}`);
-    expect(moved).toMatch(/moved to .*: its structure kept, \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\) \(no call\)$/);
+    expect(moved).toMatch(/moved to .*: (on the ground|sunk [^,]+), \d+ columns of ground fitted \(\d+ cut down, \d+ filled up\)$/);
     expect(r.end).toMatch(/: done: .*read back: every cell as planned/);
     const copy = loadDesign(designs, /^design ([a-z0-9_]+)/.exec(moved!)![1]!)!;
     expect(copy.movedFrom).toMatchObject({ name, at: [to.x, to.y, to.z], turn: 0 });

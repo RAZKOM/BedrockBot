@@ -78,9 +78,10 @@ import type { RecipeIndex } from '../skills/craft/recipes.ts';
 import { craftLine } from '../skills/craft/crafter.ts'; // Track B43: a shaft's ladders crafted
 import { furnacesCarried } from '../skills/food/furnace.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
+import { markedAway } from '../skills/home/logistics.ts';
 import { planChests } from '../skills/home/memory.ts'; // Track B27: a park's first chest (parkFirst)
 import type { ChestRecord } from '../world/cache/chests.ts';
-import { placeStacks } from '../skills/home/unloader.ts';
+import { keptItem, placeStacks } from '../skills/home/unloader.ts';
 import { supplyOf } from '../skills/supply/supply.ts'; // Track BJ
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import { canHarvestWith } from '../skills/items/obtain.ts'; // Track B3: the scaffold tool
@@ -110,7 +111,7 @@ import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot'
 import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
-import { moreList, plural } from './style.ts';
+import { cutWords, moreList, plural } from './style.ts';
 import { secondsWords } from '../tasks/xp-plan.ts';
 
 /**
@@ -320,7 +321,7 @@ export interface BuildHost {
    * `flyMin` goes the way `!goto` goes (flown when autoFly, the kit and the distance allow), aimed at `land` when given
    * (off the build), then walked near the cell; `why` names the trip in the log.
    */
-  approach?(c: Cell, o?: { land?: Cell; why?: string; r?: number }): Promise<boolean>;
+  approach?(c: Cell, o?: { land?: Cell; why?: string; r?: number; failed?: (why: string) => void }): Promise<boolean>;
   /** Track B6: the `flyMin` setting (a trip farther than this may fly; default: no trip flies). */
   flyMin?(): number;
   /**
@@ -328,6 +329,12 @@ export interface BuildHost {
    * cannot be got may be in a chest the memory read before it changed. The scan's line, or undefined (not in reach).
    */
   rescan?(): Promise<string | undefined>;
+  /**
+   * Track RF56: the home containers marked unreachable from somewhere else than where the bot stands now (markedAway)
+   * probed again and read when a walk reaches them, when home is in reach. The scan's line, or undefined (none such,
+   * or not in reach).
+   */
+  reprobe?(): Promise<string | undefined>;
   /**
    * Track B16 (decision 0145): the connection's session, a count of its closes: a start or a fetch round whose session
    * changed across an await read part of what it counts from the world before the drop and part after.
@@ -2207,6 +2214,9 @@ export class BuildController {
       // (Track RF34: and the blocks a climb left that no walk got to at the end)
       ...(s.climbLeft ? [`${plural(s.climbLeft, 'scaffold block')} left where a climb put ${s.climbLeft === 1 ? 'it' : 'them'}`] : []),
       ...(s.dropsLeft ? [`${plural(s.dropsLeft, 'drop')} left out of reach`] : []),
+      // (Track RF56: a run that could not climb out of a pit it dug says so: on the Realm the bot stood in its own trench
+      // and every walk after the build ended `unreachable` with nothing said)
+      ...(s.shutIn ? [`I stand in a pit I dug at ${s.shutIn.at.x} ${s.shutIn.at.y} ${s.shutIn.at.z} with no way out (at ${s.shutIn.why})`] : []),
     ];
     const lost = lostParts.length ? `; ${lostParts.join(', ')}` : '';
     // Track B1: blocks left with states other than the build's, and the refused ones
@@ -2309,20 +2319,40 @@ export class BuildController {
     const boxesOut = this.h.boxes?.()?.outstanding();
     const nBoxes = boxesOut ? boxesOut.standing.length + boxesOut.left.length : 0;
     if (out > 0 && p.runner.cleaner) {
-      const clean = new BuildProcess(p.runner.cleaner('stopped'));
-      this.proc = clean;
-      this.h.processes.add(clean);
-      void clean.result.then((end) => {
-        this.h.log.info(`build: scaffold after the stop: ${end.state}${'reason' in end ? ` (${end.reason})` : ''}, ${p.runner.stats.scaffoldsRemoved} of ${p.runner.stats.scaffoldsPlaced} removed`);
-        this.progress?.flush();
-        // Track B4: then the boxes a refill left out
-        if (end.state !== 'cancelled') void this.boxesAfter('after the stop', () => p.runner.busy);
-      });
+      this.cleanAfterStop(p);
       return `${line}; taking ${out} scaffold block${out === 1 ? '' : 's'} down`;
     }
-    // Track B4: a box a refill was using when the stop came is picked up once the runner has wound down
-    void this.boxesAfter('after the stop', () => p.runner.busy);
+    // Track RF56: a place in flight when the stop came lands after it and is booked then (runner.ts bookScaffold): on the
+    // Realm a pillar's cobblestone landed 0.1 s after `!build stop` and stayed. Once the runner has wound down, a block it
+    // booked late is taken down as any scaffold out; then (Track B4) the boxes a refill was using are picked up.
+    void this.lateCleanAfterStop(p);
     return nBoxes ? `${line}; picking up ${nBoxes} shulker box${nBoxes === 1 ? '' : 'es'}` : line;
+  }
+
+  /** Track B3: the scaffold a stopped build left out, taken down in a process of its own (then the boxes, Track B4). */
+  private cleanAfterStop(p: BuildProcess): void {
+    const clean = new BuildProcess(p.runner.cleaner!('stopped'));
+    this.proc = clean;
+    this.h.processes.add(clean);
+    void clean.result.then((end) => {
+      this.h.log.info(`build: scaffold after the stop: ${end.state}${'reason' in end ? ` (${end.reason})` : ''}, ${p.runner.stats.scaffoldsRemoved} of ${p.runner.stats.scaffoldsPlaced} removed`);
+      this.progress?.flush();
+      // Track B4: then the boxes a refill left out
+      if (end.state !== 'cancelled') void this.boxesAfter('after the stop', () => p.runner.busy);
+    });
+  }
+
+  /** Track RF56: after a stop with no scaffold out, the runner wound down: a block that landed late is taken down. */
+  private async lateCleanAfterStop(p: BuildProcess): Promise<void> {
+    for (let i = 0; i < 600 && p.runner.busy; i++) await this.sleep(50);
+    const late = p.runner.scaffoldsOut?.() ?? 0;
+    // (only while nothing else took the builder meanwhile: a resume or a new build plans from what stands)
+    if (late > 0 && p.runner.cleaner && this.proc === p) {
+      this.h.log.info(`build: ${late} scaffold block${late === 1 ? '' : 's'} landed after the stop: taking ${late === 1 ? 'it' : 'them'} down`);
+      this.cleanAfterStop(p);
+      return;
+    }
+    await this.boxesAfter('after the stop', () => p.runner.busy);
   }
 
   /** Track B3: the bot stands on a column of the running build (paused too): Skills.perch. */
@@ -2469,7 +2499,17 @@ export class BuildController {
         f.t0 += w;
       }
     }
+    // Track RF56: why a step that ended short ended so (its process's own result), for the fetch's stop line
+    this.stepWhy = undefined;
+    for (const p of started) {
+      if (!p.done || !p.outcome) continue;
+      const r = await Promise.race([p.outcome.catch(() => undefined), this.sleep(50).then(() => undefined)]);
+      if (r && r.state !== 'done' && r.why) this.stepWhy = r.why;
+    }
   }
+
+  /** Track RF56: the last fetch step's own why, when it ended short (runStep). */
+  private stepWhy: string | undefined;
 
   /**
    * The fetch as a user process (FetchProcess): started at once (no tick passes without a user process between a build
@@ -2590,10 +2630,16 @@ export class BuildController {
 
   /**
    * The bill's commands one after the other (bill.ts nextFetchStep: bring, get, craft, furnace, smelt), the bill made
-   * again after each, until nothing is missing. `cancelled`, the reason it stopped, or undefined (done).
+   * again after each, until nothing is missing. `cancelled`, the reason it stopped, or undefined (done). `probed`: the
+   * first bill came out of billChecked, which probed the marks from elsewhere already (Track RF56).
    */
-  private async fetchLoop(line: ChatLine, f: Fetching, billNow: () => Bill): Promise<string | undefined> {
+  private async fetchLoop(line: ChatLine, f: Fetching, billNow: () => Bill, probed = false): Promise<string | undefined> {
     this.failedGets.clear(); // Track B20
+    // Track RF56 (Realm check 53): home chests marked unreachable from where the bot stood before (a pit of its own
+    // digging) are probed again from here before the bill counts the home stock without them
+    const again = !probed && this.h.reprobe ? await this.h.reprobe() : undefined;
+    if (f.cancelled || this.fetching !== f) return 'cancelled';
+    if (again) this.h.log.info(`build: fetch for ${f.label}${f.round ? ` (round ${f.round})` : ''}: ${again}`);
     let bill = billNow();
     if (f.round && !f.had0) f.had0 = new Map(bill.items.map((i) => [i.item, i.loose + i.boxed])); // Track B15
     const tries = new Map<string, number>();
@@ -2712,7 +2758,8 @@ export class BuildController {
         // Track B3: a step that changed nothing away from home (a craft with no free cell for its table: a round asked
         // at a column's foot inside the build) is tried once more at home. Track B6 (decision 0131): a box step never
         // (the boxes are the same there: a stow, a take out of them; main 9b11e2cb did it for the stow)
-        if (!wentHome && next.kind === 'run' && !full && (await this.toHome(`!${command}`))) {
+        let tripWhy: string | undefined;
+        if (!wentHome && next.kind === 'run' && !full && (await this.toHome(`!${command}`, (w) => (tripWhy = w)))) {
           wentHome = true;
           tries.delete(sig);
           // Track B15: the try at home is a try of its own: the count of tries that brought nothing starts again (on
@@ -2722,7 +2769,11 @@ export class BuildController {
           if (t) nothing.delete(`${command.split(' ')[0]} ${t}`);
           continue;
         }
-        stopped = full ? inventoryFullWhy(command, !!this.h.boxes?.()) : next.kind === 'run' ? `!${command} changed nothing` : `${command}: nothing moved`;
+        // (Track RF56: with the step's own why and the trip home's: on the Realm `!get gravel 2 changed nothing` said neither
+        // the mine's `inside the protected area round home` nor the walk home that no way left the build's trench for)
+        const stepWhy = next.kind === 'run' && this.stepWhy ? ` (${cutWords(this.stepWhy, 120)})` : '';
+        const trip = tripWhy ? `; no walk home from here (${tripWhy})` : '';
+        stopped = full ? inventoryFullWhy(command, !!this.h.boxes?.()) : next.kind === 'run' ? `!${command} changed nothing${stepWhy}${trip}` : `${command}: nothing moved`;
         // Track B15 (decision 0144): a round that brought what the coming cells place goes on with it (the step that
         // moved nothing is the next round's); on the Realm kit `take from home: 1 jungle_log: nothing moved` stopped the
         // house at 4 168 of 9 571 after its round had brought 5 kinds
@@ -3271,12 +3322,12 @@ export class BuildController {
   }
 
   /** Track B3: walk to home when it is set and farther than HOME_NEAR (true when the bot got there). */
-  private async toHome(why: string): Promise<boolean> {
+  private async toHome(why: string, failed?: (why: string) => void): Promise<boolean> {
     const h = this.h.home?.();
     const p = this.h.position();
     if (!h || !p || !this.h.approach || Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z) <= HOME_NEAR) return false;
     this.h.log.info(`build: ${why} changed nothing here: trying it at home`);
-    return this.travel(h, `home (${why})`);
+    return this.travel(h, `home (${why})`, undefined, failed);
   }
 
   /**
@@ -3437,7 +3488,7 @@ export class BuildController {
    * approach, which flies a trip farther than flyMin when it can. A goal at the build is flown to a cell LAND_MARGIN
    * outside its box on the side the bot comes from, so the flight never lands on the build or a scaffold column.
    */
-  private async travel(c: Cell, why: string, r?: number): Promise<boolean> {
+  private async travel(c: Cell, why: string, r?: number, failed?: (why: string) => void): Promise<boolean> {
     if (!this.h.approach) return false;
     // Track B30: a trip of a fetch round (or after the build) waits for a user command given meanwhile; the job's own trips
     // run under its process, which such a command pauses
@@ -3447,7 +3498,7 @@ export class BuildController {
     const me = this.h.position();
     const land = box && me ? landOff(box, c, me, this.h.world) : undefined;
     // (Track B27: the status says the trip while it holds the body)
-    return this.own(`walking ${why}`, c, () => this.h.approach!(c, { why, ...(land ? { land } : {}), ...(r !== undefined ? { r } : {}) }), 1);
+    return this.own(`walking ${why}`, c, () => this.h.approach!(c, { why, ...(land ? { land } : {}), ...(r !== undefined ? { r } : {}), ...(failed ? { failed } : {}) }), 1);
   }
 
   /**
@@ -3493,7 +3544,7 @@ export class BuildController {
         return bill;
       }
       return this.billFor(plan0);
-    });
+    }, true); // (Track RF56: billChecked probed the marks from elsewhere before its bill)
     if (stopped === 'cancelled') return;
     // decision 0154 addendum: the fetch ends at home: food for the trip out too, under foodStock points carried
     if (!stopped) await this.takeFood('the start', () => f.cancelled);
@@ -3540,6 +3591,18 @@ export class BuildController {
       this.startStep('picking up the shulker boxes left out'); // Track B26
       await this.boxesFirst(() => false);
       m = this.materialsFor(plan);
+    }
+    // Track RF56 (Realm check 53): the home chests marked unreachable from somewhere else (a pit the build dug) probed
+    // again before the bill counts the home stock without them (on bds-home a bill made before the probe said `!get 4
+    // sand ... smelt 4 sand -> glass` with 64 glass in the chest the probe read next)
+    if (this.h.reprobe) {
+      const s1 = this.h.session?.();
+      const again = await this.h.reprobe();
+      if (again) {
+        this.h.log.info(`build: before the bill: ${again}`);
+        if (this.lostSince(s1)) return (await this.backInWorld('while the home chests were probed again')) ? this.billFor(plan, this.materialsFor(plan)) : 'lost';
+        m = this.materialsFor(plan);
+      }
     }
     const s0 = this.h.session?.();
     const bill = this.billFor(plan, m);
@@ -4204,6 +4267,19 @@ export class BuildController {
     // stood, a block in the way) goes on: its skips are tried again
     // (Track B33: the cells it left holding another block are no cells left)
     const isDone = d.state === 'done' && d.count + (d.held ?? 0) >= d.total;
+    // decision 0170: a design's or a preset's part (its dig out, its site work, its structure: one build each)
+    const head = (d.args[0] ?? '').toLowerCase();
+    const partOf = head === 'design' ? { args: ['design', (d.args[1] ?? '').toLowerCase()], flags: d.args.slice(3), part: (d.args[2] ?? '').toLowerCase() } : head === 'preset' ? { args: d.args.slice(0, 6), flags: d.args.slice(7), part: (d.args[6] ?? '').toLowerCase() } : undefined;
+    // Track RF56: a design's or a preset's dig out that is done goes on with the next part not done (the build of the
+    // design picks it: its site work, then its structure). On the Realm the dig out of a moved house was done, its site
+    // work's fetch stopped before that part's progress began, and `!build resume` said `[dig out] is done (nothing to
+    // resume)`.
+    if (isDone && partOf && d.kind === 'clear') {
+      const who = line ?? lineOf(d.owner);
+      if (!who) return reply(`build: cannot resume ${d.label}: no owner to run it as`);
+      void this.run(who, [...partOf.args, ...partOf.flags], reply);
+      return;
+    }
     // Track B22 (decision 0160): a done map art is resumed for its pixel check (each column's top against the file);
     // Track B33 (decision 0160 addendum 4): a done place build is read (below), a clear or a replace is done
     if (isDone && (d.kind === 'clear' || d.kind === 'replace')) return reply(`build: ${d.label} is done (nothing to resume)`);
@@ -4237,8 +4313,6 @@ export class BuildController {
       },
     });
     // decision 0170: a design's or a preset's part with nothing left goes on with the next part
-    const head = (d.args[0] ?? '').toLowerCase();
-    const partOf = head === 'design' ? { args: ['design', (d.args[1] ?? '').toLowerCase()], flags: d.args.slice(3), part: (d.args[2] ?? '').toLowerCase() } : head === 'preset' ? { args: d.args.slice(0, 6), flags: d.args.slice(7), part: (d.args[6] ?? '').toLowerCase() } : undefined;
     if (!parsed.ok && partOf && /digs nothing$|has no site work left$/.test(parsed.error)) {
       const who = line ?? lineOf(d.owner);
       if (!who) return reply(`build: cannot resume ${d.label}: no owner to run it as`);
@@ -4389,10 +4463,11 @@ export interface BuildExtra {
 /**
  * Track B9 (decision 0134): a kind of the bot's own kit, never parked by a build's fetch: anything that does not stack
  * (tools, weapons, armour, the elytra, buckets, a totem) but a shulker box, food, rockets. Track B10: arrows too (a
- * Realm round parked the bow's arrows).
+ * Realm round parked the bow's arrows). Track RF56: and whatever the unload keeps (unloader.ts keptItem): the ender chest,
+ * which stacks (two Realm builds of two parked the one the bot carries into a home chest), a totem.
  */
 export function kitItem(name: string): boolean {
-  return (maxStackOf(name) === 1 && !isShulkerBox(name)) || name in FOODS || name === 'firework_rocket' || /^(spectral_)?arrow$/.test(name);
+  return (maxStackOf(name) === 1 && !isShulkerBox(name)) || name in FOODS || name === 'firework_rocket' || /^(spectral_)?arrow$/.test(name) || keptItem(name);
 }
 
 /** Track B16: the food a kit keeps of its best kind before the other kinds are spare (two and a half bars of hunger). */
@@ -4804,9 +4879,21 @@ export function registerBuildCommands(d: CommandDeps, extra: BuildExtra = {}): B
         }
       }
       // (Track B11: never by the navigator's dig way: the build's own stone, dirt and leaves are terrain to it)
-      return (await mover.goto({ type: 'near', p, r: o.r ?? 4 }, { timeoutTicks: 6000, allowBreak: false, allowPlace: false, digWay: false })).ok;
+      const g = await mover.goto({ type: 'near', p, r: o.r ?? 4 }, { timeoutTicks: 6000, allowBreak: false, allowPlace: false, digWay: false });
+      if (!g.ok) o.failed?.(`${g.reason ?? 'failed'}${g.note ? ` (${g.note})` : ''}`); // (Track RF56: the trip's why for the fetch's stop line)
+      return g.ok;
     },
     flyMin: () => d.settings.get('flyMin'), // Track B6
+    // Track RF56: the home chests marked unreachable from elsewhere probed again (not forced: the others stay as read)
+    reprobe: async () => {
+      const hc = homeControlOf(d.task);
+      if (!hc?.logistics.inReach().inReach) return undefined;
+      const me = mob.position();
+      const away = hc.logistics.records().filter((r) => markedAway(r, me ?? undefined));
+      if (!away.length) return undefined;
+      const r = await hc.start({ kind: 'scan', only: away.map((r) => ({ x: r.x, y: r.y, z: r.z })) }).result;
+      return r?.kind === 'scan' ? `${away.length} marked unreachable from elsewhere probed again: ${r.report.read.length} read, ${r.report.unreachable?.length ?? 0} unreachable` : 'the scan stopped';
+    },
     // Track B6: the home chests read again (forced), only when they are in reach
     rescan: async () => {
       const hc = homeControlOf(d.task);

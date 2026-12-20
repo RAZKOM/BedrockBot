@@ -138,10 +138,22 @@ so a container is home storage only when a walk from home reaches it (decision 0
   made again from home. Its result is the container's: `unreachable` is only for a container no path from home
   reaches (a row of chests 33 path blocks from where a chore had left the bot was marked unreachable, and the next
   bill ignored a fresh record).
-- **Unreachable memory**: the record keeps `unreachable` (the reason) and `unreachableAt` in `chests.json`; scans skip
-  it for an hour, `!chests scan` probes it again at once, a read clears it, `!chests clear` forgets it with the rest. A
-  walk that fails during a scan (`goto: ...`) marks it too. Unreachable containers are never unload targets; `!stock`
-  still counts what they held when read.
+- **Unreachable memory**: the record keeps `unreachable` (the reason), `unreachableAt` and (Track RF56)
+  `unreachableFrom`, the cell the probe or the walk started from, in `chests.json`; scans skip it for an hour,
+  `!chests scan` probes it again at once, a read clears it, `!chests clear` forgets it with the rest. A walk that fails
+  during a scan (`goto: ...`) marks it too. Unreachable containers are never unload targets; `!stock` still counts what
+  they held when read.
+- **A mark from elsewhere** (Track RF56, logistics.ts `markedAway`, `MARK_MOVED` 8): a mark whose start cell lies more
+  than 8 blocks (on any axis) from where this scan's probes start is probed again whatever its age, and a build's fetch
+  (`BuildHost.reprobe`) runs a scan of just those before its bill. A scan whose bot stands off home where no walk
+  from it reaches a container while one from home does (the probe from home passed after the bot's own failed) and
+  whose walk there then fails, marks nothing: that container goes to `failed` (`... (a walk from home gets there)`) and
+  the others only home reaches go to `pending`, no walk each. On the Realm a build's fetch scanned from a trench the
+  build had dug: 17 walks failed, all 17 chests were marked for an hour, and the next round gathered logs and sand
+  that the chests held.
+- **The park's words** (`doPark`): every chest with room tried and none got to is `no chest at home with room I could
+  get to (17 chests I could not reach: goto: unreachable)`, no longer `no chest at home has a free slot`; two failed
+  walks in a row that never left the spot stop it (`no walk from x y z where I stand to a chest at home (...)`).
 - **Read cap**: the reachable ones are sorted by path length; the nearest 64 are read (nearest-neighbour between
   them), the rest is `pending`: the chore reads them at the next idle moment at home (64 at a time), also after a
   `!chests scan`.

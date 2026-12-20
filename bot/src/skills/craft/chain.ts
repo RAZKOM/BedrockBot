@@ -84,6 +84,14 @@ export interface ChainOptions extends PlanOptions {
    * gathers: obtain.ts homeIngredients). The targets themselves never come from it.
    */
   extra?: ReadonlyMap<string, number>;
+  /**
+   * Track RF56: raw materials with no source near (a build's bill: a log of a kind neither carried, boxed, at home nor
+   * placed by the build). A recipe that needs one comes after one that eats what is needed elsewhere (`needed`), and a
+   * tag's candidate that needs one after one that does not. On the Realm a build's round planned its chest and its table
+   * of mangrove planks (Bedrock's own recipes for them) with 128 oak, 64 spruce and 44 cherry logs at home: a gather of 139
+   * s found no mangrove tree, and the build stopped `cannot craft 1 crafting_table yet`. Default none.
+   */
+  far?: (item: string) => boolean;
 }
 
 type Index = Pick<RecipeIndex, 'byOutput'> & Partial<Pick<RecipeIndex, 'outputs2'>>;
@@ -106,6 +114,13 @@ const badMissing = (t: State, s: State, o: ChainOptions): number => {
   if (!o.raw) return 0;
   let n = 0;
   for (const [k, v] of t.missing) if (v > (s.missing.get(k) ?? 0) && !o.raw(k)) n++;
+  return n;
+};
+/** Track RF56: materials missing in `t` that were not missing in `s` and have no source near (ChainOptions.far). */
+const farMissing = (t: State, s: State, o: ChainOptions): number => {
+  if (!o.far) return 0;
+  let n = 0;
+  for (const [k, v] of t.missing) if (v > (s.missing.get(k) ?? 0) && o.far(k)) n++;
   return n;
 };
 /**
@@ -268,7 +283,7 @@ function need(index: Index, s: State, item: string, count: number, depth: number
 function needFresh(index: Index, s: State, item: string, short: number, depth: number, path: ReadonlySet<string>, o: ChainOptions, w: Search, dyed: boolean): void {
   const recipes = depth >= (o.maxDepth ?? MAX_DEPTH) || path.has(item) ? [] : index.byOutput(item).filter((r) => (o.recipe?.(r) ?? true) && !r.input.some((i) => i && (i.name === item || (i.name !== undefined && path.has(i.name)))) && !(dyed && recolours(r, item)));
   let best: State | undefined;
-  let bestKey: [number, number, number, number, number] | undefined;
+  let bestKey: [number, number, number, number, number, number] | undefined;
   const next = new Set(path).add(item);
   for (const r of recipes) {
     const out = r.output[0];
@@ -291,25 +306,24 @@ function needFresh(index: Index, s: State, item: string, short: number, depth: n
         need(index, t, c.name, want, depth + 1, next, o, w, dye);
         continue;
       }
-      // a tag: the first candidate that resolves with nothing missing, else the first one tried
+      // a tag: the first candidate that resolves with nothing missing, else the first one tried (the least bad).
+      // Track RF56: by [missing it cannot get, missing with no source near, anything missing, eaten from what is needed
+      // elsewhere]: with `needed` a candidate that eats the build's own (its oak planks) comes after one that eats none
+      // and misses nothing (spare spruce logs carried); with neither option the first with nothing missing, as before
       let chosen: State | undefined;
       let chosenName: string | undefined;
-      let chosenBad = Infinity;
+      let chosenKey: number[] | undefined;
       for (const cand of tagCandidates(c.tag!, t, index, o)) {
         if (next.has(cand)) continue;
         const tt = clone(t);
         need(index, tt, cand, want, depth + 1, next, o, w, dye);
-        const bad = badMissing(tt, t, o);
-        if (bad < chosenBad) {
+        const k = [badMissing(tt, t, o), farMissing(tt, t, o), missingTotal(tt) === missingTotal(t) ? 0 : 1, eaten(tt, t, o)];
+        if (!chosenKey || less(k, chosenKey)) {
           chosen = tt;
           chosenName = cand;
-          chosenBad = bad;
+          chosenKey = k;
         }
-        if (missingTotal(tt) === missingTotal(t)) {
-          chosen = tt;
-          chosenName = cand;
-          break;
-        }
+        if (k.every((x) => x === 0)) break;
       }
       if (!chosen) {
         t.missing.set(c.tag!, (t.missing.get(c.tag!) ?? 0) + want);
@@ -324,12 +338,13 @@ function needFresh(index: Index, s: State, item: string, short: number, depth: n
     for (const [k, v] of uses) u.set(k, (u.get(k) ?? 0) + v);
     t.uses.set(item, u);
     t.pool.set(item, (t.pool.get(item) ?? 0) + crafts * out.count - short);
-    const key: [number, number, number, number, number] = [badMissing(t, s, o), eaten(t, s, o), missingTotal(t), r.priority, -prefScore(used)];
+    // (Track RF56: a raw with no source near after eating what is needed elsewhere, before anything else missing)
+    const key: [number, number, number, number, number, number] = [badMissing(t, s, o), farMissing(t, s, o), eaten(t, s, o), missingTotal(t), r.priority, -prefScore(used)];
     if (!bestKey || less(key, bestKey)) {
       best = t;
       bestKey = key;
     }
-    if (key[0] === 0 && key[1] === 0 && key[2] === missingTotal(s) && key[3] <= 0) break; // a clean plain recipe: good enough
+    if (key[0] === 0 && key[1] === 0 && key[2] === 0 && key[3] === missingTotal(s) && key[4] <= 0) break; // a clean plain recipe: good enough
   }
   // Track B20 (decision 0149): an item the caller gets itself (raw) is got, not crafted from raw materials that must be
   // got too: on the Realm a round crafted andesite stairs' andesite from diorite and the diorite from quartz, and in the

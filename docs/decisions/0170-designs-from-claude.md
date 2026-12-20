@@ -357,7 +357,8 @@ new call or a hand-made file. And the words of a large design did not fit the pa
    for the new place (`<name>_at_<waypoint>` or `<name>_at_<x>_<z>`, with `movedFrom`: the design, its version, the
    place and the turn). It then builds the copy as any design, instantly too (`instant`) (skills/build/design/move.ts).
    - **Kept:** the structure, its turn plus the angle given about its middle, with the middle of the footprint over
-     the x z given. Its lowest layer stands as high above the y given as it stood above the feet it was asked at.
+     the x z given. Its lowest layer stands as high above the y given as it stood above the feet it was asked at
+     (replaced by addendum 8: the floor sits as deep in the ground there as it sat in the old ground).
    - **Kept:** the surface under each column of the old structure and its old site work (the highest solid cell under
      the structure's lowest block once the old site work was done), moved with it.
    - **Kept:** the blocks the old site work laid on that surface or set above it (paths, steps, walls), turned with it.
@@ -379,3 +380,25 @@ new call or a hand-made file. And the words of a large design did not fit the pa
      panel takes 1 000.
    - Rejected: raising the limit for every command. Nothing else needs it, and a long line is mostly a paste by
      mistake.
+
+## Addendum 8 (2026-12-20): a moved design sits on the ground there (Track RF56)
+
+Context: on the Realm a starter house drawn on a hillside's low ground was moved to a flat meadow. It was asked from a
+step 5 high beside it, and addendum 7 kept its lowest layer 5 under that y: the copy sank 5 into the meadow, its dig
+out made a pit of 262 cells and a trench, took 352 s, and the bot ended shut in at the bottom. The reply said nothing
+of it. The same dig out felled a tree's crown beside the house from pillars 6 high.
+
+1. **The depth comes from the old ground, the height from the new one** (skills/build/design/move.ts `seatDepth`,
+   `groundUnder`). How deep each column of the structure's floor (its bottom layer) went into the ground it was drawn
+   on is read from the kept site slice; the structure keeps the lower quartile of those depths (a house set into a
+   slope sits on its low side, a foundation or a cellar keeps its depth). The floor goes that deep under the ground at
+   the new place: the middle height of the ground under the moved floor's columns, read near the y given. A design
+   with no slice read keeps the rule of addendum 7.
+   - Rejected: the deepest or the mean depth. A slope's cut is the old hill's, not the house's: the starter house's
+     east wall stood 5 under the step, 19 of its 49 columns on the ground.
+   - Rejected: the y given as the floor. A waypoint's or `here`'s y is the feet there, which says little of the ground
+     under a footprint 7 wide; read the ground.
+2. **A tree's crown is not the footprint's ground** (`refitSite`, `TREE_HEAD` 2). In each column only a tree's blocks up
+   to 2 over the kept surface are dug, and a trunk going up from there; a crown hanging over from a tree outside stays.
+3. **The reply says how it sits** (`sunkText`): `on the ground`, `sunk 3 into the ground`, `sunk up to 4 into the
+   ground`.

@@ -352,6 +352,9 @@ function addStats(a: RunnerStats, b: RunnerStats, skipped = true): void {
   for (const k of TIME_KINDS) a.time[k] += b.time[k];
   for (const k of ['refilled', 'refills', 'stowed', 'verified', 'redone', 'escapes', 'undone', 'waited', 'climbs', 'proved', 'poured', 'bucketFills', 'waterTrips', 'toppedUp', 'scaffoldsKept', 'waterDrops', 'centred', 'asides', 'pitOuts', 'pitColumns', 'pitRetries', 'stairDug', 'stairFilled', 'dropsLeft', 'stairLost', 'shaftPillars', 'shaftLadders', 'shaftLeft', 'fallenWalks', 'idleColumns', 'boundedFails', 'shutStands', 'detourClimbs', 'stuckStops', 'columns', 'walkways', 'walkwaySteps', 'walkwayDowns', 'walkwayOffs', 'walkwayOffWater', 'walkwayFails', 'walkwayMs'] as const) if (b[k]) a[k] = (a[k] ?? 0) + b[k];
   if (b.wrong?.length) (a.wrong ??= []).push(...b.wrong);
+  // (Track RF56: the last section's: one that climbed out of a pit an earlier one was shut in clears it)
+  if (b.shutIn) a.shutIn = b.shutIn;
+  else delete a.shutIn;
 }
 
 /**

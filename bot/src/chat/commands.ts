@@ -14,6 +14,7 @@ import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
 import { foodLow, healthLow, vitalsOf } from './vitals.ts'; // health and food in words (docs/survival.md)
 import { WOOD_KINDS, woodKindOf } from '../skills/items/catalog.ts'; // Track RF11: `!gather n more oak`
 import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { ruleTagShort } from '../skills/nav/reach.ts'; // Track RF56: `!home go`'s why in RF55's words
 
 export { commandRequestPacket }; // kept for the importers that knew it from here
 
@@ -182,8 +183,8 @@ export interface HardeningDeps {
   home?: {
     get(): Vec3 | undefined;
     set(p: Vec3 | undefined): void;
-    /** Walk home now (`!home go`). */
-    go?(): Promise<{ ok: boolean; reason?: string }>;
+    /** Walk home now (`!home go`); Track RF56: a failed walk's why (the navigator's explain: `cause`, `note`). */
+    go?(): Promise<{ ok: boolean; reason?: string; cause?: string; note?: string }>;
   };
   /** Walk to a feet block now (`!goto x y z`); undefined when the task cannot walk. */
   goto?: (p: Vec3) => Promise<{ ok: boolean; reason?: string }>;
@@ -234,7 +235,14 @@ function pointCommand(name: string, target: NonNullable<HardeningDeps['home']>, 
       void target.go().then((r) => {
         // interrupted (a newer command, !stop, a death) stays quiet: the newer command's reply or the death line says so
         if (r.ok) reply(`arrived at ${name}`, END_LINE);
-        else if (r.reason !== 'interrupted') reply(`${name}: ${r.reason ?? 'failed'}`, END_LINE);
+        else if (r.reason !== 'interrupted') {
+          // Track RF56: why, in RF55's words as `!goto` says them (Realm check 53: `home: unreachable` in 6 ticks, no why,
+          // the bot in a pit inside the base): `home: unreachable (no digging in the base (protectRadius))`, the game
+          // chat's end line short `home: unreachable (no digging in the base)`
+          const rules = ruleTagShort(r.cause);
+          const reason = r.reason ?? 'failed';
+          reply(`${name}: ${reason}${r.note ? ` (${r.note})` : ''}`, rules ? { ...END_LINE, end: `${name}: ${reason} (${rules})` } : END_LINE);
+        }
       });
       return;
     }
