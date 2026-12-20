@@ -24,7 +24,7 @@ import type { Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { BotSkills, Tree } from '../skills/index.ts';
 import type { TripJob, TripResult } from '../skills/home/trip.ts';
-import { isLog, logKind } from '../skills/tree/tree.ts';
+import { fellableLogs, isLog, logKind, type BlockLookup } from '../skills/tree/tree.ts';
 import { isShulkerBox, shulkerContents } from '../skills/container/chest.ts';
 import { Containers } from '../world/containers.ts';
 import { findLogClusters, type LogCluster } from '../world/find.ts';
@@ -161,7 +161,7 @@ export interface GatherStats {
 }
 
 export interface GatherDeps {
-  skills: Pick<BotSkills, 'findTrees' | 'fellTree' | 'collect' | 'goto' | 'open' | 'deposit' | 'closeContainer' | 'cancel' | 'status'> & { inBase?(p: Vec3): boolean };
+  skills: Pick<BotSkills, 'findTrees' | 'fellTree' | 'collect' | 'goto' | 'open' | 'deposit' | 'closeContainer' | 'cancel' | 'status'> & { inBase?(p: Vec3, margin?: number): boolean };
   /** `rawItem` (the wire item's NBT): the logs inside the carried shulker boxes count too (Track RF8, logsHeld). */
   inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; rawItem?(window: number, slot: number): unknown };
   /** Feet position when known. */
@@ -588,11 +588,13 @@ export class GatherWoodTask {
       this.forest = undefined;
     }
     if (this.stats.forestWalks >= (o.maxForestWalks ?? 8)) return 'none';
-    // the logs inside the base are never felled (findTrees leaves them out): a forest there is no forest to walk to
+    // the trees with a log inside the base are never felled (findTrees leaves them out): a forest of them is no forest
+    // to walk to (Track RF57: the same rule, tree by tree: treeExcluded, fellableLogs)
     const inBase = this.d.skills.inBase?.bind(this.d.skills);
     const blockAt = f.blockAt?.bind(f);
+    const fellable = (x: LogCluster): LogCluster => (inBase ? { ...x, logs: fellableLogs(blockAt as BlockLookup | undefined, x.logs, (p) => inBase(p), (p, m) => inBase(p, m)) } : x);
     let cluster: LogCluster | undefined;
-    for (const k of f.clusters(pos, o.forestRadius ?? 256).map((x) => (inBase ? { ...x, logs: x.logs.filter((p) => !inBase(p)) } : x))) {
+    for (const k of f.clusters(pos, o.forestRadius ?? 256).map(fellable)) {
       if (k.logs.length === 0) continue;
       // Track RF7 (W15): logs in a building are no forest: dropped (blacklisted, not walked to again)
       if (!forestHasKind(k, o.kind, blockAt)) continue; // Track RF11: none of its loaded logs of the kind asked for
@@ -605,7 +607,10 @@ export class GatherWoodTask {
       break;
     }
     if (!cluster) return 'none';
-    const members = cluster.logs.slice(0, 8).map((p) => ({ type: 'near' as const, p: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, r: 4 }));
+    // Track RF57 (Realm check 53): aimed at logs of the kind asked for (`!gather 16 birch` walked 101.5 blocks to an oak
+    // trunk, then 25 more to the first birch: the cluster's first 8 logs were of any kind)
+    const aim = o.kind && blockAt ? cluster.logs.filter((p) => logCounts(blockAt(p)?.name ?? '', o.kind)) : [];
+    const members = (aim.length ? aim : cluster.logs).slice(0, 8).map((p) => ({ type: 'near' as const, p: { x: p.x + 0.5, y: p.y, z: p.z + 0.5 }, r: 4 }));
     const c = forestAnchor(cluster); // (Track RF7: on a log it found, never inside built blocks)
     this.log.info(
       `gather: no tree within ${o.searchRadius ?? 48} blocks; walking to a forest of ${plural(cluster.logs.length, 'log')} (${cluster.cached} remembered) ` +

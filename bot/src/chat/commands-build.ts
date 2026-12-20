@@ -111,6 +111,20 @@ import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // whic
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
 import { moreList, plural } from './style.ts';
+import { secondsWords } from '../tasks/xp-plan.ts';
+
+/**
+ * Track RF57 (Realm check 53): the start line's estimate: digs at about BUILD_DIG_PER_MIN, placings at about
+ * BUILD_PLACE_PER_MIN (RC53 on the Realm: dig-outs at 38 and 45 a minute, a preset's 144 blocks at 221 a minute in its
+ * section, with its fetch rounds besides). `then`: the blocks a dig-out's design or preset places after it.
+ */
+export const BUILD_DIG_PER_MIN = 40;
+export const BUILD_PLACE_PER_MIN = 150;
+export function buildEta(kind: string, work: number, then = 0): string {
+  const dig = kind === 'clear' ? work : 0;
+  const place = (kind === 'clear' ? 0 : work) + then;
+  return `about ${secondsWords((dig * 60) / BUILD_DIG_PER_MIN + (place * 60) / BUILD_PLACE_PER_MIN).replace(/^about /, '')}${then ? ' in all' : ''}`;
+}
 import { BuildUpkeep } from './build-upkeep.ts'; // Track K9
 import { designCommandOf } from './commands-design.ts'; // Track BD2: `!build design <name> at <place>` (the copy made there)
 
@@ -1685,7 +1699,7 @@ export class BuildController {
     const at = [String(p.at.x), String(p.at.y), String(p.at.z), String(p.rotation)];
     if (digs.length) {
       const label = p.kind === 'design' ? `design ${p.name} [dig out]` : `preset ${p.name} at ${p.at.x} ${p.at.y} ${p.at.z}${p.rotation ? ` (${p.rotation})` : ''} [dig out]`;
-      this.designNext = { label, part: 'dig', placed: p.again, command: p.command, line, left: digs.length, round: this.partRound(p, 'dig') };
+      this.designNext = { label, part: 'dig', placed: p.again, command: p.command, line, left: digs.length, round: this.partRound(p, 'dig'), then: site.length + p.places.length };
       this.h.log.info(`build: ${p.kind} ${p.name}: ${plural(digs.length, 'cell')} to dig first${site.length ? `, then ${plural(site.length, 'block')} of site work` : ''}, then its ${plural(p.places.length, 'block')}`);
       return p.kind === 'design' ? ['design', p.name, 'dig', ...flags] : ['preset', p.name, ...at, 'dig', ...flags];
     }
@@ -1843,7 +1857,7 @@ export class BuildController {
   }
 
   /** The part of a design or a preset that runs (`ended`: it ended done): the next part goes in once the hold is over. */
-  private designNext: { label: string; part: 'dig' | 'site'; placed: () => PlacedParts | undefined; command: string; line: ChatLine; ended?: boolean; left?: number; round?: number } | undefined;
+  private designNext: { label: string; part: 'dig' | 'site'; placed: () => PlacedParts | undefined; command: string; line: ChatLine; ended?: boolean; left?: number; round?: number; then?: number } | undefined;
   /** The part dispatched last and its round (a part that made progress runs again: DESIGN_PART_ROUNDS). */
   private lastPart: { key: string; part: 'dig' | 'site'; round: number } | undefined;
 
@@ -2143,7 +2157,8 @@ export class BuildController {
     const stairAt = { stairAt: (c: Cell, held: boolean) => this.holdStair(c, held) }; // Track RF32
     const p = new BuildProcess(this.h.runner(plan, progress ? { cellDone: (c) => progress.mark(c), scaffoldAt: (c, up) => progress.scaffold(c, up), ...stairAt, ...food } : { ...stairAt, ...food }), () => this.doingLine());
     this.proc = p;
-    atLevel(BUILD_START, () => say(`building ${planLine(plan)}`));
+    const then = this.designNext?.label === plan.spec.label ? this.designNext.then : undefined; // Track RF57: a design's or preset's time in its start line
+    atLevel(BUILD_START, () => say(`building ${planLine(plan)}${then !== undefined ? `; ${buildEta(plan.spec.kind, plan.work, then)}` : ''}`));
     if (progress) progress.setKinds(kindsOf(plan.materials)); // Track B15
     progress?.setState('running');
     if (progress) this.watchBoxes(progress); // Track B4

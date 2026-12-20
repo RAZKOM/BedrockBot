@@ -43,7 +43,7 @@ import { estimateBreak } from './dig/breakTime.ts';
 import { blockMining, toolOf } from '../data/mining.ts';
 import type { GotoOptions } from './types.ts';
 import { fellTree, type FellOptions, type FellResult } from './tree/feller.ts';
-import { detectTree, treesFrom, type Tree, type TreeOptions } from './tree/tree.ts';
+import { detectTree, treeExcluded, treesFrom, type Tree, type TreeOptions } from './tree/tree.ts';
 import type { SkillResult, Skills } from './types.ts'; // goto takes NavGoal / NavGotoOptions now
 import { surfaceRefusal } from '../world/dimension.ts';
 import { FallGuard, type FallGuardDeps } from './fall/clutch.ts';
@@ -900,15 +900,18 @@ export class BotSkills implements Skills {
     return this.placer?.place(p, { face: 'up', item: kinds, look: false }) ?? Promise.resolve({ ok: false, reason: 'no_placer' });
   }
 
-  /** Inside the base (protectRadius of home), where no tree is felled: a forest walk skips the logs there. */
-  inBase(p: Vec3): boolean {
-    return this.inProtectedArea(p);
+  /**
+   * Inside the base (protectRadius of home), where no tree is felled: a forest walk skips the trees there (Track RF57:
+   * `margin`, within that many blocks of it: a tree there may reach in).
+   */
+  inBase(p: Vec3, margin = 0): boolean {
+    return this.inProtectedArea(p, margin);
   }
 
   /** Inside the protected area (the base around home, protectRadius): the navigator's break rules' distance test. */
-  private inProtectedArea(p: Vec3): boolean {
+  private inProtectedArea(p: Vec3, margin = 0): boolean {
     const a = this.nav.breakRules().protectedArea;
-    return !!a && Math.hypot(p.x + 0.5 - a.x, p.y + 0.5 - a.y, p.z + 0.5 - a.z) <= a.r;
+    return !!a && Math.hypot(p.x + 0.5 - a.x, p.y + 0.5 - a.y, p.z + 0.5 - a.z) <= a.r + margin;
   }
 
   /** Open a chest or barrel next to the bot; rejects with the reason when it does not open. */
@@ -1002,9 +1005,8 @@ export class BotSkills implements Skills {
     const logs = w.find((b) => b.name.endsWith('_log') && !b.name.startsWith('stripped_'), { origin, radius, max: 4096, class: 'log' });
     // never a tree inside the base (protectRadius of home): the owner's own trees and log builds stay
     const area = this.nav.breakRules().protectedArea;
-    const inBase = (p: Vec3) => !!area && Math.hypot(p.x + 0.5 - area.x, p.y + 0.5 - area.y, p.z + 0.5 - area.z) <= area.r;
     const all = treesFrom(w.blockAt.bind(w), logs, origin, { skip: (p) => this.nav.blacklist.blocked(p), ...opts }); // skip blacklisted logs
-    const out = all.filter((t) => !t.logs.some(inBase));
+    const out = all.filter((t) => !treeExcluded(t, (p) => this.inProtectedArea(p))); // (Track RF57: the forest walk's rule too)
     if (opts.left) {
       opts.left.base = all.length - out.length;
       opts.left.baseRadius = area?.r ?? 0;

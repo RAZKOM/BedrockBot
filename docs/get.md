@@ -98,7 +98,11 @@ one step after the other from what the bot has, planning again after each step:
 - **Smelting**: `!get iron_ingot [n]` (also `gold_ingot`, `copper_ingot`, `glass`) mines the raw ore, sets a furnace
   down and smelts (plain `!get iron` still mines raw iron). `!get furnace` crafts one from 8 cobblestone and sets it
   down. Iron items (`!get iron_pickaxe`, `bucket`, `shield`, `iron_sword`, the armour pieces) go through it. A target
-  worn (armour, the shield in the offhand) counts as carried.
+  worn (armour, the shield in the offhand) counts as carried. A tool worn down to `toolWearLimit` uses (the Digger never
+  picks it) does not count as carried for n (Track RF57): `!get iron_shovel 2` with a worn shovel and one fresh one
+  carried gets 1 more, as the plan counts; before, the count took the worn one in and the craft made one too many.
+  A `!get` done by one craft says its end line to the panel only: the craft's own line (`crafted 1 shield ...`) is the
+  one in the chat (before, two lines for one step).
 - **A bed**: `!get bed` ends by setting the bed down where the bot sleeps; a bed already there counts. A hunt that finds
   no sheep within 32 walks to the nearest flock it remembers (two at most), and with none left searches once, out
   along the axes up to 96 blocks for at most 300 s (`looked for sheep: walked 412 along the axes in 240 s, none seen`,
@@ -306,7 +310,9 @@ coal from home" are `!bring`. More on `!bring`: [home.md](home.md) "Bring stored
 - `!get oak_log` counts any log kind, and `!get beef` hunts any food animal.
 - A food job checks for room only before a hunt: a long hunt that fills the inventory picks nothing more up until the
   next job. `!farm` keeps its own chest trips.
-- It never mines obsidian or makes an eye of ender for `!get ender_chest`: it crafts from what is carried or at home.
+- It never mines obsidian or makes an eye of ender for `!get ender_chest`: an ender chest in the chests at home is taken
+  first (Track RF57: on the Realm one lay in a double chest by home and `!get ender_chest` said it lacked an eye of
+  ender), the rest crafted from what is carried or at home.
 
 How it works: [dev/get.md](dev/get.md). Decisions 0025 (`!get` and the stash step), 0040 (`!bring`), 0098 to 0117
 (the obtain job, docs/early-game.md).

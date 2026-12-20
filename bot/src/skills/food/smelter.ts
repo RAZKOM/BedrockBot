@@ -17,6 +17,10 @@
 //   cobblestone, logs, smooth stone and iron ingots; never a machine's chest or a box a build keeps).
 // - Track RF37: a one-furnace `!smelt` with no furnace where the cooker looks sets one of its own down by the same
 //   rules (`placeOne`), and the job picks it up after the smelt.
+// - Track RF57: cookers the home chests hold (loose: `homeCookers`) are taken before any is crafted, the fastest kind
+//   that takes every input first (on the Realm a split crafted 2 furnaces and 2 blast furnaces from home iron while a
+//   chest held 2 blast furnaces and 14 furnaces); stocked furnaces come before blast furnaces still to be crafted. Only
+//   the rest is crafted. A carried cooker counts before a stocked one.
 // - At the end every cooker set down for this smelt is dug and picked up (the drop collected), unless `smelterKeep`
 //   keeps them standing as the bot's smelter (used again by the next split); one that still holds something is left.
 import { silentLogger, type Logger } from '../../log.ts';
@@ -76,6 +80,11 @@ export interface SmelterDeps {
   canHaveWith?(item: string, n: number, extra: ReadonlyMap<string, number>): Map<string, number> | undefined;
   /** Track RF37: `n` of `item` out of the home chests (true when they came). */
   fetch?(item: string, n: number, cancelled: () => boolean): Promise<boolean>;
+  /**
+   * Track RF57: the cookers themselves (furnaces, blast furnaces, smokers) the home chests hold loose that a take may have,
+   * when the bot is at home; else none.
+   */
+  homeCookers?(): ReadonlyMap<string, number> | undefined;
   log?: Logger;
 }
 
@@ -89,7 +98,47 @@ export interface SmelterPlan {
   own: SplitCooker[];
   /** new ones to set down; `fetch`: the materials taken out of the home chests first (Track RF37). */
   make?: { kind: SmelterKind; n: number; fetch?: { item: string; n: number }[] };
+  /**
+   * Track RF57: cookers set down that are not crafted: `n` of the kind, `fetch` of them out of the home chests (the rest
+   * carried). With `make` of the same kind, the craft makes `make.n` more than these.
+   */
+  stock?: SmelterStock[];
   shares: number[];
+}
+
+/** Track RF57: cookers of a kind set down without a craft: `n`, of them `fetch` out of the home chests. */
+export interface SmelterStock {
+  kind: SmelterKind;
+  n: number;
+  fetch: number;
+}
+
+/** Track RF57: the cookers a stock list sets down. */
+function stockCount(stock: readonly SmelterStock[]): number {
+  return stock.reduce((a, s) => a + s.n, 0);
+}
+
+/** Track RF57: the new cookers one by one, fastest first, the stocked ones before the crafted ones of a kind. */
+function freshList(stock: readonly SmelterStock[], make: SmelterPlan['make']): { kind: SmelterKind; src: 'stock' | 'make' }[] {
+  const out: { kind: SmelterKind; src: 'stock' | 'make' }[] = [];
+  for (const s of stock) for (let i = 0; i < s.n; i++) out.push({ kind: s.kind, src: 'stock' });
+  for (let i = 0; i < (make?.n ?? 0); i++) out.push({ kind: make!.kind, src: 'make' });
+  return out.sort((a, b) => cookerWeight(b.kind) - cookerWeight(a.kind));
+}
+
+/**
+ * Track RF57: the stock list cut to the stocked cookers used (`kinds`, one entry a cooker): of each kind the carried ones
+ * are kept first, the ones out of the home chests cut first.
+ */
+function trimStock(stock: readonly SmelterStock[], kinds: readonly SmelterKind[]): SmelterStock[] {
+  const out: SmelterStock[] = [];
+  for (const s of stock) {
+    const taken = out.filter((o) => o.kind === s.kind).reduce((a, o) => a + o.n, 0);
+    const n = Math.min(s.n, kinds.filter((k) => k === s.kind).length - taken);
+    if (n <= 0) continue;
+    out.push({ kind: s.kind, n, fetch: Math.max(0, s.fetch - (s.n - n)) });
+  }
+  return out;
 }
 
 export interface SmelterPickUp {
@@ -177,24 +226,32 @@ export class Smelter {
     let why: string | undefined;
     const need = k - own.length;
     const slots = this.d.slots();
+    // Track RF57: the cookers carried and in the home chests first, only the rest crafted
+    let stock: SmelterStock[] = [];
     if (need > 0 && !this.d.keep() && !canHarvestCarried(slots, 'furnace')) why = 'no pickaxe to pick my own furnaces up again';
     else if (need > 0) {
-      make = this.makePlan(splitKind(names), need);
-      if (!make) why = this.materialsWhy(need);
+      stock = this.stockPlan(names, need);
+      const rest = need - stockCount(stock);
+      if (rest > 0) {
+        make = this.makePlan(splitKind(names), rest, stock);
+        if (!make && stock.length === 0) why = this.materialsWhy(need);
+      }
     }
-    if (make) {
-      const spot = smelterSpot((q) => this.d.blockAt(q), this.origin(), make.n, { box: this.d.buildBox(), own: (q) => this.isOwn(q), others: own.map((c) => c.p) });
+    let fresh = freshList(stock, make);
+    if (fresh.length) {
+      const spot = smelterSpot((q) => this.d.blockAt(q), this.origin(), fresh.length, { box: this.d.buildBox(), own: (q) => this.isOwn(q), others: own.map((c) => c.p) });
       if (!spot) {
-        this.log.info(`smelter: no free spot within ${SMELTER_WALK} blocks' walk of ${this.d.home() ? 'home' : 'me'} for ${make.n} ${make.kind.replace(/_/g, ' ')}${make.n === 1 ? '' : 's'}`);
+        const first = fresh[0]!.kind;
+        this.log.info(`smelter: no free spot within ${SMELTER_WALK} blocks' walk of ${this.d.home() ? 'home' : 'me'} for ${fresh.length} ${first.replace(/_/g, ' ')}${fresh.length === 1 ? '' : 's'}`);
         why = `no free spot for my furnaces within ${SMELTER_WALK} blocks' walk of ${this.d.home() ? 'home' : 'me'}`;
-        make = undefined;
-      } else if (spot.cells.length < make.n) make = this.makePlan(make.kind, spot.cells.length, make.kind) ?? { ...make, n: spot.cells.length };
+        fresh = [];
+      } else if (spot.cells.length < fresh.length) fresh = fresh.slice(0, spot.cells.length);
     }
-    // fastest first (on a tie the standing ones first), then as many as the fuel covers a share of each
-    const all: { block: string; own: SplitCooker | undefined }[] = [...own.map((c) => ({ block: c.block, own: c })), ...Array.from({ length: make?.n ?? 0 }, () => ({ block: make!.kind, own: undefined }))];
+    // fastest first (on a tie the standing ones first, then the stocked ones), then as many as the fuel covers a share of each
+    const all: { block: string; own: SplitCooker | undefined; src?: 'stock' | 'make' }[] = [...own.map((c) => ({ block: c.block, own: c })), ...fresh.map((f) => ({ block: f.kind, own: undefined, src: f.src }))];
     all.sort((a, b) => cookerWeight(b.block) - cookerWeight(a.block));
     if (all.length < 2) {
-      if (!why && make && make.n < need) why = this.materialsWhy(need); // (materials for one only)
+      if (!why && make && fresh.length < need) why = this.materialsWhy(need); // (materials for one only)
       if (why) this.log.info(`smelter: one furnace for ${n} items: ${why}`);
       return why ? { why } : { why: 'one cooker only' };
     }
@@ -204,23 +261,50 @@ export class Smelter {
       return { why: 'the fuel I carry covers one furnace only' };
     }
     const used = all.slice(0, m);
-    const fresh = used.filter((c) => !c.own).length;
-    const made = make && fresh > 0 ? (fresh < make.n ? (this.makePlan(make.kind, fresh, make.kind) ?? { ...make, n: fresh }) : make) : undefined;
-    return { plan: { n, kinds: used.map((c) => c.block), own: used.flatMap((c) => (c.own ? [c.own] : [])), ...(made ? { make: made } : {}), shares } };
+    const usedStock = trimStock(stock, used.filter((c) => c.src === 'stock').map((c) => c.block as SmelterKind));
+    const madeN = used.filter((c) => c.src === 'make').length;
+    const made = make && madeN > 0 ? (madeN < make.n ? (this.makePlan(make.kind, madeN, usedStock, make.kind) ?? { ...make, n: madeN }) : make) : undefined;
+    return { plan: { n, kinds: used.map((c) => c.block), own: used.flatMap((c) => (c.own ? [c.own] : [])), ...(made ? { make: made } : {}), ...(usedStock.length ? { stock: usedStock } : {}), shares } };
+  }
+
+  /**
+   * Track RF57: of `need` cookers, the ones had without a craft, the fastest kind that takes every input first: the
+   * carried ones, then the home chests' (homeCookers). None when the home chests hold no cooker (the carried ones are
+   * then the craft's, as before).
+   */
+  private stockPlan(names: readonly string[], need: number): SmelterStock[] {
+    const home = this.d.homeCookers?.();
+    if (!home || ![...home.values()].some((v) => v > 0)) return [];
+    const slots = this.d.slots();
+    const out: SmelterStock[] = [];
+    let left = need;
+    for (const kind of SMELTER_KINDS) {
+      if (left <= 0) break;
+      if (!names.every((x) => cookerTakes(kind, x))) continue;
+      const carried = Math.min(left, carriedOf(slots, kind));
+      left -= carried;
+      const fetch = Math.min(left, home.get(kind) ?? 0);
+      left -= fetch;
+      if (carried + fetch > 0) out.push({ kind, n: carried + fetch, fetch });
+    }
+    return out;
   }
 
   /**
    * `need` new cookers: the fastest kind that takes every input when it can be had (carried, else crafted from what is
    * carried, else at home with the home chests' materials too), else furnaces the same way, else as many furnaces as the
    * carried materials make. `only`: that kind only (a smaller count of a kind chosen before). Undefined: none.
+   * Track RF57: `stock`, the cookers had without a craft: the carried ones of a kind count first (the craft makes `need`
+   * more than they).
    */
-  private makePlan(kind: SmelterKind, need: number, only?: SmelterKind): SmelterPlan['make'] | undefined {
+  private makePlan(kind: SmelterKind, need: number, stock: readonly SmelterStock[] = [], only?: SmelterKind): SmelterPlan['make'] | undefined {
     if (need <= 0) return undefined;
     const home = this.d.homeStock?.();
+    const base = (kd: SmelterKind): number => stock.filter((s) => s.kind === kd).reduce((a, s) => a + s.n - s.fetch, 0);
     const withHome = (kd: SmelterKind, n: number): SmelterPlan['make'] | undefined => {
-      if (this.d.canHave(kd, n)) return { kind: kd, n };
+      if (this.d.canHave(kd, base(kd) + n)) return { kind: kd, n };
       if (!home?.size || !this.d.canHaveWith) return undefined;
-      const uses = this.d.canHaveWith(kd, n, home);
+      const uses = this.d.canHaveWith(kd, base(kd) + n, home);
       if (!uses) return undefined;
       const fetch = [...uses].filter(([, c]) => c > 0).map(([item, c]) => ({ item, n: c }));
       return fetch.length ? { kind: kd, n, fetch } : { kind: kd, n };
@@ -253,8 +337,21 @@ export class Smelter {
   async setUp(plan: SmelterPlan, into: SplitCooker[], cancelled: () => boolean): Promise<SplitCooker[]> {
     const out = [...plan.own];
     const m = plan.make;
-    if (!m) return out;
-    if (carriedOf(this.d.slots(), m.kind) < m.n) {
+    const stock = plan.stock ?? [];
+    if (!m && stock.length === 0) return out;
+    // the count of each kind set down (Track RF57: the stocked ones and the crafted ones)
+    const want = new Map<SmelterKind, number>();
+    for (const st of stock) want.set(st.kind, (want.get(st.kind) ?? 0) + st.n);
+    if (m) want.set(m.kind, (want.get(m.kind) ?? 0) + m.n);
+    // Track RF57: the stocked cookers out of the home chests first
+    for (const st of stock) {
+      if (st.fetch <= 0) continue;
+      if (cancelled()) return out;
+      const got = await this.d.fetch?.(st.kind, st.fetch, cancelled);
+      this.log.info(`smelter: ${st.fetch} ${st.kind} out of the chests at home: ${got ? 'taken' : 'not all came'}`);
+    }
+    if (cancelled()) return out;
+    if (m && carriedOf(this.d.slots(), m.kind) < want.get(m.kind)!) {
       // Track RF37: the materials the carried ones lack, out of the home chests first
       for (const f of m.fetch ?? []) {
         if (cancelled()) return out;
@@ -262,11 +359,19 @@ export class Smelter {
         this.log.info(`smelter: ${f.n} ${f.item} out of the chests at home: ${got ? 'taken' : 'not all came'}`);
       }
       if (cancelled()) return out;
-      await this.d.make(m.kind, m.n, cancelled);
+      await this.d.make(m.kind, want.get(m.kind)!, cancelled);
       if (cancelled()) return out;
     }
-    const have = Math.min(m.n, carriedOf(this.d.slots(), m.kind));
-    if (have < m.n) this.log.info(`smelter: ${have} of ${m.n} ${m.kind.replace(/_/g, ' ')}s carried after the craft`);
+    // what is carried of each now, fastest first
+    const list: SmelterKind[] = [];
+    for (const kind of SMELTER_KINDS) {
+      const w = want.get(kind) ?? 0;
+      if (w <= 0) continue;
+      const have = Math.min(w, carriedOf(this.d.slots(), kind));
+      if (have < w) this.log.info(`smelter: ${have} of ${w} ${kind.replace(/_/g, ' ')}s carried${m?.kind === kind ? ' after the craft' : ''}`);
+      for (let i = 0; i < have; i++) list.push(kind);
+    }
+    const have = list.length;
     if (have <= 0) return out;
     const spot = smelterSpot((q) => this.d.blockAt(q), this.origin(), have, { box: this.d.buildBox(), own: (q) => this.isOwn(q), others: plan.own.map((c) => c.p) });
     if (!spot) {
@@ -281,25 +386,26 @@ export class Smelter {
       if (cancelled()) return out;
       if (!w.ok) this.log.info(`smelter: the walk to ${fmt(spot.stand)} failed (${w.reason ?? '?'}): setting down from here`);
     }
-    for (const c of spot.cells.slice(0, have)) {
+    for (const [i, c] of spot.cells.slice(0, have).entries()) {
       if (cancelled()) return out;
+      const kind = list[i]!;
       if (c.cover) {
         const g = await this.d.dig(c.p);
         if (!g.ok || this.d.blockAt(c.p)?.name !== 'air') continue;
       }
-      const r = await this.d.place(c.p, { face: 'up', item: m.kind });
+      const r = await this.d.place(c.p, { face: 'up', item: kind });
       const now = this.d.blockAt(c.p);
-      if (!r.ok || !now || bare(now.name) !== m.kind) {
-        this.log.info(`smelter: setting the ${m.kind.replace(/_/g, ' ')} down at ${fmt(c.p)}: ${r.ok ? `it is ${now?.name ?? 'unknown'}` : (r.reason ?? 'failed')}`);
+      if (!r.ok || !now || bare(now.name) !== kind) {
+        this.log.info(`smelter: setting the ${kind.replace(/_/g, ' ')} down at ${fmt(c.p)}: ${r.ok ? `it is ${now?.name ?? 'unknown'}` : (r.reason ?? 'failed')}`);
         if (r.reason === 'interrupted') return out;
         continue;
       }
-      this.d.placed.record(m.kind, c.p);
-      const sc = { p: { ...c.p }, block: m.kind };
+      this.d.placed.record(kind, c.p);
+      const sc = { p: { ...c.p }, block: kind };
       this.setDown.set(fmt(c.p), sc);
       into.push(sc);
       out.push(sc);
-      this.log.info(`smelter: placed ${m.kind} at ${fmt(c.p)}`);
+      this.log.info(`smelter: placed ${kind} at ${fmt(c.p)}`);
     }
     return out;
   }
@@ -315,14 +421,16 @@ export class Smelter {
     const before = carriedOf(this.d.slots(), FURNACE_BLOCK);
     let crafted = false;
     let make: SmelterPlan['make'] = { kind: 'furnace', n: 1 };
-    if (before < 1) {
-      make = this.makePlan('furnace', 1, 'furnace');
+    // Track RF57: a furnace of the home chests before a crafted one
+    const stocked = before < 1 && (this.d.homeCookers?.()?.get(FURNACE_BLOCK) ?? 0) > 0;
+    if (before < 1 && !stocked) {
+      make = this.makePlan('furnace', 1, [], 'furnace');
       if (!make) return { r: { ok: false, reason: 'no_furnace_item' }, crafted };
     }
     const n0 = into.length;
     const me = this.d.me();
-    await this.setUp({ n: 1, kinds: [FURNACE_BLOCK], own: [], make, shares: [1] }, into, cancelled);
-    crafted = carriedOf(this.d.slots(), FURNACE_BLOCK) + (into.length - n0) > before;
+    await this.setUp({ n: 1, kinds: [FURNACE_BLOCK], own: [], ...(stocked ? { stock: [{ kind: 'furnace' as const, n: 1, fetch: 1 }] } : { make }), shares: [1] }, into, cancelled);
+    crafted = !stocked && carriedOf(this.d.slots(), FURNACE_BLOCK) + (into.length - n0) > before;
     if (cancelled()) return { r: { ok: false, reason: 'interrupted' }, crafted };
     const c = into[n0];
     if (c) return { r: { ok: true, pos: { ...c.p }, walked: Math.hypot(c.p.x + 0.5 - me.x, c.p.z + 0.5 - me.z) > 4, already: false }, crafted };

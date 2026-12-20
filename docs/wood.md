@@ -15,7 +15,8 @@ too, from a pillar it builds and removes again.
 | `!get wood 16`, `!get oak_log 16` | the everyday way: `!get` runs the same job (docs/get.md) |
 
 It looks for trees within 48 blocks of the chest (or of where it starts). With none there it walks to a forest it
-remembers or has seen from afar, up to 256 blocks away. Logs of any kind count. Saplings, apples and sticks are picked
+remembers or has seen from afar, up to 256 blocks away; with a kind asked (`!gather 20 birch`) it walks to that kind's logs
+there. Logs of any kind count. Saplings, apples and sticks are picked
 up but not counted or stored; one lying on leaves it cannot walk to is left there until the leaves decay and it falls.
 Guard, flee and the night shelter take over when they must; the job goes on afterwards, also after a death.
 
@@ -44,7 +45,9 @@ or `stopped (12 logs gathered)`, or `not gathering`. The log's end line gives a 
   first comes down.
 - It digs only logs, and leaves: those in the way of its pillar and a leaf a log fell onto (so the log drops to the
   ground). It never fells a "tree" that looks built (a log cabin, logs
-  touching planks, glass, a door or a chest) and no tree within `protectRadius` of home.
+  touching planks, glass, a door or a chest) and no tree within `protectRadius` of home: a tree with any log inside it
+  is left whole, and the walk to a forest uses the same rule, so it never walks to a tree it then may not fell (Track
+  RF57: on the Realm it walked 114 blocks to a trunk just outside the base whose branch reached in, and felled nothing).
 - A log that falls onto a ledge or into a hole is fetched with a short walk that may dig natural ground and place a
   few blocks, which it removes again.
 

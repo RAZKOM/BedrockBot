@@ -33,7 +33,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!boxes` | the spare empty shulker boxes the bot knows and its own `bot_loot` boxes |
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
 | `!bring <item> [n] from ender [to <player>\|home]` | take items out of the bot's ender chest and bring them to you |
-| `!get ender_chest [n]` | craft an ender chest from 8 obsidian and an eye of ender, carried or in the chests at home |
+| `!get ender_chest [n]` | take an ender chest out of the chests at home, else craft one from 8 obsidian and an eye of ender, carried or in the chests at home |
 | `!vault` / `!vault status` | the ender vault: each theme box against its kit, the bulk boxes, the free slots ("The ender vault"); `status` adds what the emergency box lacks, the Silk Touch pickaxe and the chore |
 | `!vault fill` / `!vault stop` | fill the vault from the chests at home now (a job), or stop that fill |
 | `!get silk_touch_pickaxe` | put a Silk Touch book from the chests at home on a diamond pickaxe from there, at the anvil by home; with no such book, make one at an enchanting table ("The Silk Touch pickaxe") |
@@ -329,8 +329,9 @@ it goes.
   `!stock` and `!bring` count them and say them apart (`diamonds: 5 in chest 1 2 3, 12 in my ender chest (17 in
   all)`), `!stock ender` lists them, and the panel's Storage view shows them as "in the bot's ender chest". It also
   remembers where the ender chests it knows stand, and in which dimension.
-- **Getting one.** `!get ender_chest` crafts one from 8 obsidian and an eye of ender, from what it carries or the chests
-  at home. Short of them it says what is missing; it never mines obsidian or makes an eye of ender for it. It crafts an
+- **Getting one.** `!get ender_chest` takes one out of the chests at home when they hold one, as the home-first rule
+  does for every item (Track RF57); else it crafts one from 8 obsidian and an eye of ender, from what it carries or the
+  chests at home. Short of them it says what is missing; it never mines obsidian or makes an eye of ender for it. It crafts an
   ender chest only when you ask, and never uses an eye of ender for anything else.
 - **Using it.** `!put diamond 12 in ender` and `!bring diamond from ender`. The bot uses an ender chest that stands at
   home when it is home, else one within 16 blocks, else it sets its carried one down beside itself, uses it and picks it

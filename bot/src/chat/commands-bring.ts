@@ -148,6 +148,22 @@ export function endLine(job: BringJob, r: BringResult | undefined): string {
   return `brought ${text}${d.at === 'home' ? ' home' : ''} (${notes.join('; ')})${d.fallback ? `; ${d.fallback}` : ''}`;
 }
 
+/**
+ * Track RF57 (Realm check 53): the chat's short form of a bring's end line (RF53's end rule: the whole line goes to the
+ * panel and the log): what was brought and where, and an owner who was not online in a few words. On the Realm
+ * `brought 1 ender_chest home (from 1 chest); <owner> is not online, so I took them home` was 86 bytes in chat.
+ * Undefined: no delivery (the full line's own reason is its short form).
+ */
+export function endShort(r: BringResult | undefined, line: string): string | undefined {
+  const d = r?.deliver;
+  if (!d?.ok || !/^(brought|took) /.test(line)) return undefined;
+  const cut = line.indexOf(' (');
+  const head = cut > 0 ? line.slice(0, cut) : line;
+  const who = d.fallback ? /^(.+?) is not online/.exec(d.fallback)?.[1] : undefined;
+  const short = / \d+ short: /.exec(line)?.[0].trim().replace(/:$/, '');
+  return `${head}${short ? ` (${short})` : ''}${who ? `; ${who} offline` : ''}`;
+}
+
 export class BringController {
   private readonly h: BringHost;
   job: { job: BringJob; process: BringProcess; startedAt: number } | undefined;
@@ -266,7 +282,8 @@ export class BringController {
       if (this.job === entry) this.job = undefined;
       // (Track RF35: a stopped bring ends the ones waiting too; one that ended by itself starts the next)
       const dropped = r ? 0 : this.queue.splice(0).length;
-      reply(dropped ? `${line}; ${plural(dropped, 'waiting bring')} dropped` : line, 'quiet');
+      const short = dropped ? undefined : endShort(r, line);
+      reply(dropped ? `${line}; ${plural(dropped, 'waiting bring')} dropped` : line, { level: 'quiet', end: short ?? true }); // Track RF57: an end line (short in chat)
       const next = r ? this.queue.shift() : undefined;
       if (next) inScope(next.scope, () => this.start(next.job, next.reply));
     });

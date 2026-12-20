@@ -207,6 +207,14 @@ interface JobDeath {
   feet?: Vec3;
 }
 
+/**
+ * Track RF57: a job done in one craft or smelt step: that command's own end line (`crafted 1 shield ...`, `smelted ...`)
+ * told the owner; the job's end line adds nothing they need.
+ */
+export function oneStepEnd(steps: readonly Pick<ObtainStepRecord, 'command' | 'gained'>[]): boolean {
+  return steps.length === 1 && steps[0]!.gained > 0 && /^(craft|smelt) /.test(steps[0]!.command);
+}
+
 export interface ObtainStepRecord {
   command: string;
   ms: number;
@@ -227,6 +235,11 @@ export interface ObtainJob {
   aborted: string | undefined;
   /** Stopped by `stop()` (its caller replies): no end line. */
   silent?: boolean;
+  /**
+   * Track RF57 (Realm check 53): done in one craft or smelt step, whose own end line said it (`crafted 1 shield (...) in
+   * 0.4 s`): the job's end line goes to the panel and the log only (it said `get shield: done in 3 s, 1 step` after it).
+   */
+  echo?: boolean;
   /** raw materials a mine step came back short of (`raw_iron`: `!mine iron_ore 33 got 14`): the soft targets they no longer cover are dropped. */
   capped: Map<string, string>;
   /** remembered herds walked to (cell keys). */
@@ -355,9 +368,16 @@ export class ObtainController {
     return { label: name, targets: [{ item: name, n: n ?? 1 }] };
   }
 
-  /** Track RF4: how many of `item` are carried (worn included), as the plan counts them. */
+  /**
+   * Track RF4: how many of `item` are carried (worn included), as the plan counts them. Track RF57 (Realm check 53): a
+   * tool past the worn-tool limit is not counted (the plan counts it as not carried: wear.ts), so `n more` makes n:
+   * `!get iron_shovel 2` with a worn shovel carried took one fresh one from a chest, then `1 more iron_shovel (3 in all)`
+   * crafted 2, the worn one not meeting the 3.
+   */
   carried(item: string): number {
-    return haveCount(this.planSlots(), item, this.h.options().worn);
+    const o = this.h.options();
+    const slots = this.planSlots();
+    return haveCount(o.toolOk ? usableSlots(slots, o.toolOk) : slots, item, o.worn);
   }
 
   /**
@@ -426,7 +446,8 @@ export class ObtainController {
         if (!this.job) this.h.tables?.hold(false);
         this.last = { label, line: end, at: Date.now() };
         this.log.info(end);
-        if (!job.silent) sayEnd(end, job.needsOwner ?{ level: 'quiet', priority: 'alert' } : 'quiet');
+        if (job.echo && !job.silent) reply(end, 'verbose'); // Track RF57: the step's own end line said it
+        else if (!job.silent) sayEnd(end, job.needsOwner ? { level: 'quiet', priority: 'alert' } : 'quiet');
         resolve(end);
       },
       (e: unknown) => {
@@ -498,7 +519,10 @@ export class ObtainController {
       }
       const a = nextAction(this.h.recipes, job.targets, this.planSlots(), this.opts(job));
       // what fell short goes before the step list (a long list is cut by the chat line's limit)
-      if (a.kind === 'done') return leave(() => `${head()}: done in ${took()}${tail()}${tail() ? `; steps: ${list()}` : ` (${list()})`}`);
+      if (a.kind === 'done') {
+        job.echo = oneStepEnd(job.steps) && short() === '';
+        return leave(() => `${head()}: done in ${took()}${tail()}${tail() ? `; steps: ${list()}` : ` (${list()})`}`);
+      }
       if (a.kind === 'stuck') {
         job.needsOwner = true; // something it cannot get (decision 0164: the end line is an alert)
         return leave(() => `${head()}: stopped after ${took()}: ${a.reason}${tail()}`);

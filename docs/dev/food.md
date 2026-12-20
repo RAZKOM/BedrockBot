@@ -37,6 +37,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/shear.ts`, `bot/src/tasks/process/shear.ts` | `SheepTracker` (colour and sheared flag from the actor data), `countSheep` / `shearTargets`, `bestShears` / `shearsRank`, `Shearer.shear` (walk, the shears in hand, the click, the wool picked up, the pen closed behind), `ShearJob` (the shears carried, stored or crafted), `ShearProcess` (user: `!shear`), `shearReply` (Track FD2) |
 | `bot/src/skills/food/eggs.ts`, `bot/src/tasks/process/eggs.ts` | `eggCounts`, `eggRoom` (stacks of 16), `eggTargets`, `EggPicker.pick` (the pen walked into, its gate closed behind), `EggsProcess` (user: `!eggs`), `EggsChore` (auto: `autoEggs`) (Track FD2) |
 | `bot/src/chat/commands-shear.ts` | `registerShearCommands(deps, { clock })`: `!shear [n] [colour] [r<radius>] \| stop \| status`, `!eggs [r<radius>] \| stop \| status`, the eggs chore and its standing goal, `shearControlOf(task)` (`canShear(colour)` for the obtain job) |
+| `bot/test/unit/rf57.test.ts`, `bot/test/e2e/rf57-smelt-home.test.ts` (`RF57_ONLY=input,stocked`, `RF57_BEFORE=1`, `RF57_LOG=<file>`) | Track RF57: the split takes the cookers the home chests hold before any craft (2 blast furnaces and 14 furnaces stocked: the 2 blast furnaces, none made; stocked furnaces with no blast furnace; a carried one, one fetched, the rest crafted; the one-furnace smelt), `!smelt` takes its input out of the home chests (`smeltFromHome`, the job's fetch, `not_fetched`), `smeltEta`; on bds-home: `!smelt raw_iron 12` with the iron and coal in a chest and none carried, `!smelt raw_iron 16` with 2 blast furnaces stocked |
 | `bot/test/unit/fd2.test.ts`, `bot/test/e2e/fd2-shear-eggs.test.ts` (`FD2_NOTES=<file>`) | the tracker, the choice of sheep, the shears, the Shearer on a fake pen, the job's shears, the replies, the eggs and their chore, `!get <colour>_wool`; on bds-home: a pen of 4 sheep (white, red, a lamb, a sheared one) and a chicken pen, the gates checked shut after each run |
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
@@ -169,6 +170,14 @@ user's rules in docs/build.md "A split smelt (Track SM2)"). A `!smelt` (the comm
   2). Before (Track SM2) the stands were rings round home by distance within 10 blocks, with no walk measured: in the
   Realm check's hall every stand near home failed a cell rule, the first that passed was a 1-wide tunnel 81 blocks' walk
   off, and its cells `0, +-2` closed both ends of it (test/unit/fixtures/home-hall.json, rf37.test.ts).
+- `Smelter.stockPlan` (Track RF57): the cookers the home chests hold loose (`SmelterDeps.homeCookers`, the home
+  memory's loose stacks, no machine chest) come before any craft: per kind, fastest first and only a kind that takes
+  every input, the carried ones and then the stocked ones (`SmelterStock.fetch`), as many as the cells; `makePlan`
+  crafts only the rest, counting the carried ones of its kind. `setUp` fetches them (`fetch`, the home take) before the
+  crafts and places each cell with its own kind; they are picked up at the end as the crafted ones. `placeOne` takes a
+  stocked furnace before it crafts one. The job's fetch of the input (`SmeltRequest.fetch`, `SmeltDeps.fetchInputs`:
+  the asked item up to the total, then coal or charcoal while the carried fuel's value is short) runs at the start of
+  the `furnace` phase, before any plan; nothing out of the chests ends the job `not_fetched`.
 - `Smelter.placeOne` (Track RF37): the one-furnace smelt's own furnace when none stands where the cooker looks
   (`SmeltDeps.furnaceThere`): a carried furnace or one crafted (`makePlan`, the home chests too), set down by
   `setUp` of a one-cooker plan and recorded in the job's `splitPlaced`; the job's `pickOne` phase picks it up after

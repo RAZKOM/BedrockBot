@@ -247,7 +247,9 @@ failure before the head rules, the reason first:
 
 A job's own short words still win (`end`); they are given where the rule cannot say it well: `!put` with nothing put
 (`put: no 64 carrot went in: it is full`), `!vault fill` stopped by a step (`vault: <the step's words>`), the enchanting
-corner's failed make (`get silk_touch_pickaxe: the enchanting table was not made (no table)`). A line with no failure
+corner's failed make (`get silk_touch_pickaxe: the enchanting table was not made (no table)`), `!bring` (Track RF57:
+`brought 1 ender_chest home; <player> offline` for the 86-byte line that says why it went home, `brought 3 torch (2
+short)`). A `!get` done by one craft says no end line in the chat at all: the craft's own line said it. A line with no failure
 in it goes by the head rules as before. The unit test rf54.test.ts lists every routed command's failure lines with the
 words of the why the chat must keep, each within 80 bytes.
 

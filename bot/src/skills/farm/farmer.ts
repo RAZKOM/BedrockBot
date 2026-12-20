@@ -47,7 +47,7 @@ import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, r
 import { cutWords, plural, wireSize } from '../../chat/style.ts';
 import { ExtraCrops, extraDone, extraLine, kindCounts, EXTRA_CROPS, type ExtraKind } from './extra.ts';
 import { heldBack, type UnloadSlot } from '../home/unloader.ts';
-import { chestNeighbours } from '../home/discovery.ts';
+import { chestNeighbours, chestPairOf } from '../home/discovery.ts';
 
 export type FarmState = 'idle' | 'done' | 'scan' | 'walk' | 'harvest' | 'bonemeal' | 'till' | 'plant' | 'collect' | 'to_chest' | 'deposit' | 'waiting' | 'full' | 'paused' | 'stopped' | 'failed';
 
@@ -332,6 +332,8 @@ export interface FarmDeps {
     readonly inventory: { readonly slots: readonly (ItemStack | null)[]; freeSlots(): number[]; count(name: string): number };
     /** Item drops (entity tracker), for "is anything left to collect". */
     readonly entities?: ReadonlyMap<bigint, { type: string; pos: Vec3; item?: ItemStack }>;
+    /** Track RF57: a chest's block entity (its pairx/pairz: the other half of a double chest, RF54's chestPairOf). */
+    blockEntityAt?(p: Vec3): Record<string, unknown> | undefined;
   };
   /** Bone meal / berry clicks (skills/farm/click.ts); `avoid`: items a null (any) hand must not hold (bone meal on a bush). */
   click: (p: Vec3, item: string | null, opts?: { avoid?: readonly string[] }) => Promise<ClickResult>;
@@ -3322,7 +3324,8 @@ export class FarmTask {
     // 341 69 -45 and -78 were tried and dropped by every run and named in its end line
     // Track RF54 (Realm check 50): and not one remembered full with no room for what goes in (rememberedFull): the run
     // walked 31 s to 389 74 -63 that two runs before had found full
-    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.badChests.has(posKey(p)) && !this.refusedBefore(p) && !this.rememberedFull(p));
+    // Track RF57 (Realm check 52): per double chest: a half is out with its other half (chestOut)
+    const usable = (ps: Vec3[]): Vec3[] => ps.filter((p) => !this.chestOut(p, true));
     const found = usable(this.d.world.find(isChest, { origin: o.center, radius: (o.radius ?? 8) + 16, max: CHEST_CHOICES }));
     // following the field: the bot may be far from the start by now
     const at = o.follow ? this.d.position() : undefined;
@@ -3375,7 +3378,7 @@ export class FarmTask {
     if (!box) return [];
     const near = (p: Vec3): boolean =>
       p.x >= box.min.x - FIELD_CHEST_NEAR && p.x <= box.max.x + FIELD_CHEST_NEAR && p.z >= box.min.z - FIELD_CHEST_NEAR && p.z <= box.max.z + FIELD_CHEST_NEAR && p.y >= box.min.y - FIELD_CHEST_DY && p.y <= box.max.y + FIELD_CHEST_DY;
-    return [...this.storedIn.values()].filter((p) => near(p) && !this.badChests.has(posKey(p)) && !this.refusedBefore(p) && !this.rememberedFull(p) && /chest|barrel/.test(this.d.world.blockAt(p)?.name ?? ''));
+    return [...this.storedIn.values()].filter((p) => near(p) && !this.chestOut(p, true) && /chest|barrel/.test(this.d.world.blockAt(p)?.name ?? ''));
   }
 
   /**
@@ -3395,6 +3398,24 @@ export class FarmTask {
     this.chest = undefined;
     this.chestDropped = true;
     this.log.info(`farm: not the chest at ${fmt(chest)}${halves.length ? ` (nor its other half at ${halves.map(fmt).join(', ')})` : ''} (${why}): the next deposit goes to another one`);
+  }
+
+  /**
+   * Track RF57 (Realm check 52): a chest kept out of the choice, applied per double chest: the run dropped it or its other
+   * half, an earlier run refused one of them (refusedBefore), or (`full`) the memory holds one of them full with no room
+   * (rememberedFull). On the Realm the walk weighed 341 69 -46, the other half of 341 69 -45 the skip line had just named.
+   */
+  private chestOut(p: Vec3, full: boolean): boolean {
+    const halves = [p, ...this.otherHalf(p)];
+    return halves.some((h) => this.badChests.has(posKey(h)) || this.refusedBefore(h) || (full && this.rememberedFull(h)));
+  }
+
+  /** Track RF57: the other half of a double chest: its block entity's pair (RF54), else the chests beside it of its kind. */
+  private otherHalf(p: Vec3): Vec3[] {
+    const w = this.d.world;
+    const kind = w.blockAt(p)?.name ?? '';
+    const be = chestPairOf(w.blockEntityAt && ((q) => w.blockEntityAt!(q)), (q) => w.blockAt(q), p, kind);
+    return be ? [be] : chestNeighbours((q) => w.blockAt(q), p, kind);
   }
 
   /** Track RF45: chests an earlier run found no way to, said once a run in the log. */
@@ -3591,7 +3612,7 @@ export class FarmTask {
     if (!box || !me) return undefined;
     const near = (p: Vec3): boolean =>
       p.x >= box.min.x - FIELD_CHEST_NEAR && p.x <= box.max.x + FIELD_CHEST_NEAR && p.z >= box.min.z - FIELD_CHEST_NEAR && p.z <= box.max.z + FIELD_CHEST_NEAR && p.y >= box.min.y - FIELD_CHEST_DY && p.y <= box.max.y + FIELD_CHEST_DY;
-    const usable = (p: Vec3): boolean => near(p) && !this.badChests.has(posKey(p)) && !this.refusedBefore(p);
+    const usable = (p: Vec3): boolean => near(p) && !this.chestOut(p, false);
     const left = Object.keys(this.surplusCounts());
     const room = (c: FarmChestRecord): boolean => chestHasRoom(c, left);
     const out = new Map<string, Vec3>();

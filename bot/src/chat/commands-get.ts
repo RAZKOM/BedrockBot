@@ -400,10 +400,13 @@ export class GetController {
     if (p && 'error' in p) return reply(`usage: !get <item> [n] (${p.error})`);
     // Track BK1: the bow's kit from the carried boxes and the home chests before a craft
     if (p && this.runStock(line, p.name.toLowerCase(), p.count, reply)) return;
+    const ender = p !== undefined && /^(minecraft:)?ender_?chests?$/.test(p.name.toLowerCase());
+    // Track RF42: any other one item from the chests at home first (near home), the rest made after. Track RF57 (Realm
+    // check 53): an ender chest too, before its craft (`!get ender_chest` planned a craft with one stocked; only `!bring`
+    // got it): the home step's rest comes back here with noStock and is crafted
+    if (p && this.runHome(line, ender ? 'ender_chest' : p.name.toLowerCase(), p.count, reply)) return;
     // Track EC1: an ender chest from obsidian and an eye of ender, carried or at home
-    if (p && this.enderChest && /^(minecraft:)?ender_?chests?$/.test(p.name.toLowerCase())) return this.runEnder(p.count ?? 1, reply);
-    // Track RF42: any other one item from the chests at home first (near home), the rest made after
-    if (p && this.runHome(line, p.name.toLowerCase(), p.count, reply)) return;
+    if (p && this.enderChest && ender) return this.runEnder(p.count ?? 1, reply);
     // a smelted item (`iron_ingot`, `glass`) is mined or gathered, then smelted: the obtain job's (plain `!get iron` still mines raw iron)
     if (p && smeltInputsOf(p.name) && this.obtain?.run(line, p.name, p.count, reply)) return;
     // Track NP1: obsidian made from still lava when the setting and the kit allow it (else mined)

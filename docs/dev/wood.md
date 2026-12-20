@@ -82,6 +82,15 @@ it with `gather: forest at x y z (N logs) blacklisted: a building, not a forest:
 log nearest the cluster's mean (`forestAnchor`), never to the mean itself, which lay inside a log house on a live
 world.
 
+One rule for the walk and the felling (Track RF57, `tree.ts` `treeExcluded`, `fellableLogs`): `findTrees` drops a
+whole tree when any of its logs is in the protected area (`inProtectedArea`), while the walk to a forest used to drop
+only the logs in it, so on the Realm the walk went 114 blocks to a trunk just outside the base whose branch reached in,
+and the felling then found no tree. The walk now keeps a cluster's log only when the felling would: a loaded log's
+tree (`detectTree`) is kept or dropped whole by `treeExcluded`; a log that is not loaded is dropped when it is in the
+area or within `TREE_REACH` (8) of it (a tree that may reach in); a log more than `TREE_SPAN` (16) from the area is kept
+with no tree read. With a kind named, the walk's goals are the cluster's logs of that kind (`logCounts`) when it has
+any loaded, so `!gather 16 birch` walks to a birch, not to the oak trunk nearest the cluster's mean.
+
 ### Felling order
 
 By y, then by distance from the trunk axis (mean x/z of the lowest layer).

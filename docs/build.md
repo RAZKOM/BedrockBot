@@ -367,7 +367,9 @@ Each preset but `storage_room` and `bridge_segment` is kept as a program of shap
 <preset>` changes that program as `!design change` changes a design's.
 
 The ground a preset needs: `level` stands on flat ground with its floor in the ground's top layer (`!build preset`
-digs the cells it stands in, the site work of a `!design` levels or fills the ground first); `buried` is dug into the
+digs the cells it stands in, the site work of a `!design` levels or fills the ground first; its start line says about
+how long the dig-out and the building take at the rates measured on the Realm, 40 cells dug and 150 blocks placed a
+minute: `building clear ... (35 blocks); about 2 min in all`, Track RF57); `buried` is dug into the
 ground and needs a way down to its door, which only `!design` writes for the place (`!build preset` refuses it and says
 so); `span` repeats along its length (a design asks for as many copies as the gap needs) and rests its ends on the
 ground. The files are `bot/data/presets/<name>.json`: a short header (the name, what it is, the ground, its size, its
@@ -586,6 +588,19 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
   the home chests first: cobblestone, logs, smooth stone and iron ingots, loose stacks only, never from a machine's
   chest (the owner's hopper smelter), a shulker box or a kind a running build keeps. With 16 cobblestone carried (the
   night shell's) and cobblestone at home, 64 raw iron go into 4 furnaces made from 32 of the home's.
+- **Cookers the home chests hold** (Track RF57). At home, the blast furnaces, smokers and furnaces the home chests
+  hold loose come before any craft: for each kind, fastest first, the carried ones, then the stocked ones taken out of
+  the chests; only the cells left over are crafted. Stocked furnaces are used where no blast furnace or smoker is
+  carried, stocked or can be made for all the cells. On the Realm a chest held 2 blast furnaces and 14 furnaces, and
+  `!smelt raw_iron 12` crafted 2 furnaces and 2 blast furnaces from the home's iron; now it takes the 2 blast
+  furnaces. They are picked up at the end like the crafted ones (the home unload stores them back). The one-furnace
+  smelt takes a stocked furnace before it crafts one too.
+- **The input from home** (Track RF57). At home, `!smelt <item> [n]` takes what it lacks of the item out of the
+  home chests first (the count asked is the total: `!smelt raw_iron 12` with 4 carried takes 8; with no count and none
+  carried, up to a stack), loose stacks only, and coal or charcoal for what it then carries when the carried fuel is
+  short. On the Realm the idle unload had stored the 12 raw iron just mined, and `!smelt raw_iron 12` said `nothing to
+  smelt`. Away from home it says where some is: `smelt: nothing to smelt (no raw_iron carried; 12 in the chests at
+  home: ask me there, or !bring raw_iron 12)`.
 - **Where.** Round one stand, the nearest by walk from home (at most 48 blocks' walk; from the bot without a home):
   the cells a crafting table may take (free, a natural full top under it), never the four beside the feet, with no
   container (the ender chest too), cooker, hopper, redstone or other machine part of the owner's within 2 blocks on
@@ -618,10 +633,14 @@ the bot's own, one per 8 items: 9 to 16 items in 2, 64 in 4 of 16 each. The rule
   stored the 8 raw iron of a `!smelt raw_iron 8` and the smelt said `smelted nothing (0 s)`). A smelt whose input left
   the inventory before it ran says so: `smelt: nothing to smelt: I no longer carry the 8 raw_iron I had when asked`.
 
-`!smelt` says the split at the start and the end, and why not when it uses one furnace:
+`!smelt` says the split at the start and the end, and why not when it uses one furnace. The start line says about how
+long it takes (Track RF57: the items at 10 s each over the cookers, a blast furnace or smoker counting twice, and 15 s
+for setting a split's cookers down and picking them up; the measured times below are within a quarter of it):
 
 ```
-smelting 64 raw_iron in 4 of my own furnaces (16 each)
+smelting 64 raw_iron in 4 of my own furnaces (16 each), about 3 min
+smelting 12 raw_iron in 2 of my own blast furnaces (6 each), about 45 s; 2 cookers out of the chests at home
+smelting 12 raw_iron: 12 out of the chests at home first
 smelted 64 iron_ingot in 4 of my own furnaces (166 s, fuel 8 coal); picked up 4
 smelting 64 raw_iron; setting a furnace down first (one furnace: too little cobblestone for 4 furnaces (8 each, the night shell's 16 kept; none in the chests at home))
 ```

@@ -189,3 +189,45 @@ export function treesFrom(blockAt: BlockLookup, logs: readonly Vec3[], origin: V
   const d = (t: Tree) => Math.hypot(t.base.x + 0.5 - origin.x, t.base.y - origin.y, t.base.z + 0.5 - origin.z);
   return out.sort((a, b) => d(a) - d(b));
 }
+
+/**
+ * Track RF57 (Realm check 53): one rule for the trees a gather fells (findTrees) and the forests it walks to
+ * (walkToForest): a tree with any log in `excluded` (the base round home, where nothing is felled) is left whole. Before,
+ * the forest walk dropped the base's logs one by one and kept a tree's logs outside it, while the felling dropped the
+ * whole tree: `!gather 32 oak` walked 113.6 blocks to a forest of 40 logs at the base's edge and felled nothing there.
+ */
+export function treeExcluded(tree: Pick<Tree, 'logs'>, excluded: (p: Vec3) => boolean): boolean {
+  return tree.logs.some(excluded);
+}
+
+/** Track RF57: logs this far across from a log may be of its tree (detectTree's radius from its start log, both ways). */
+export const TREE_SPAN = 16;
+/** Track RF57: a log whose tree is not seen (not loaded, or no tree by detectTree) this near the excluded area is left. */
+export const TREE_REACH = 8;
+
+/**
+ * Track RF57: the logs of a forest a gather may fell by treeExcluded. A log farther than TREE_SPAN from the excluded area
+ * (`near(p, margin)`: within margin of it) is kept as it is; a nearer loaded log's tree (detectTree) is kept or left
+ * whole; a nearer log whose tree is not seen is left within TREE_REACH of the area, else kept.
+ */
+export function fellableLogs<T extends Vec3>(blockAt: BlockLookup | undefined, logs: readonly T[], excluded: (p: Vec3) => boolean, near: (p: Vec3, margin: number) => boolean): T[] {
+  const keep = new Set<string>();
+  const drop = new Set<string>();
+  for (const l of logs) {
+    const k = key(l);
+    if (keep.has(k) || drop.has(k)) continue;
+    if (!near(l, TREE_SPAN)) {
+      keep.add(k);
+      continue;
+    }
+    const t = blockAt?.(l) ? detectTree(blockAt, l) : undefined;
+    if (t) {
+      const into = treeExcluded(t, excluded) ? drop : keep;
+      for (const p of t.logs) into.add(key(p));
+      into.add(k);
+      continue;
+    }
+    (excluded(l) || near(l, TREE_REACH) ? drop : keep).add(k);
+  }
+  return logs.filter((l) => keep.has(key(l)));
+}

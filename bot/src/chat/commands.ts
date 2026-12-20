@@ -348,7 +348,9 @@ export function registerGatherCommands(chat: Chat, deps: GatherCommandDeps): voi
     name: 'gather',
     help: '<n> [more] [<wood kind>] [x y z] | stop (gather n logs into the chest, or until n are carried; more: n more than are carried; a kind such as oak: only its logs count)',
     group: 'work', example: '!gather 16', // !get wood runs it
-    run: ({ args, reply }) => {
+    run: ({ args: typed, reply }) => {
+      // Track RF57 (Realm check 53): the kind before the count (`!gather oak_log 32`, as `!get` takes it) is the same ask
+      const args = typed.length >= 2 && !Number.isFinite(Number(typed[0])) && woodKindOf(typed[0]!) && Number.isInteger(Number(typed[1])) ? [typed[1]!, ...(typed[2]?.toLowerCase() === 'more' ? ['more'] : []), typed[0]!, ...typed.slice(typed[2]?.toLowerCase() === 'more' ? 3 : 2)] : typed;
       const [first, ...rest] = args;
       if (first === undefined || first === 'status') {
         reply(deps.status());
