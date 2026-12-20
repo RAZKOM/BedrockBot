@@ -21,7 +21,7 @@ import type { Progress } from './watchdog.ts'; // decision 0152
 export interface ProcessMover {
   goto(goal: NavGoal, opts?: GotoOptions): Promise<SkillResult>; // every nav goal (getToBlock for chests)
   cancel(): void;
-  readonly nav: { readonly busy: boolean; readonly lastReport?: GotoReport | undefined };
+  readonly nav: { readonly busy: boolean; readonly lastReport?: GotoReport | undefined; readonly shutCell?: { x: number; y: number; z: number; places: number; at: number } | undefined };
 }
 
 /**

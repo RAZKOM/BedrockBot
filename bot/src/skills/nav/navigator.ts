@@ -12,7 +12,7 @@
 //               of a partial path, a per-move timeout (2 x the move's estimate + 10 ticks), no progress
 //               for `stuckTicks`, a failed action. After `maxFailures` stuck / failed plans:
 //               'unreachable'. A failure while not standing safely first retreats to the last safe node.
-import { shutNodes } from './shut.ts';
+import { shutOver, shutVerdict } from './shut.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, Vec3 } from '../../world/types.ts';
 import { breakTicksWith } from './baritone/helper.ts'; // the shared break-time lookup
@@ -301,6 +301,8 @@ export interface PlanRecord {
   noProgress?: boolean;
   /** The search touched unloaded world. */
   unknown?: boolean;
+  /** Track RF60: the search left nodes past its cost or range bound unexpanded (PathResult.bounded). */
+  bounded?: boolean;
   /**
    * no search, the kept way walked on from the node the body stands on (`on`), or a rejoin search's way
    * back onto it (`rejoin`). `kept` on a fresh plan searched beside a kept way: `way` the way stayed, `fresh` it replaced it.
@@ -955,6 +957,12 @@ export class Navigator {
   private clock = 0;
   /** gotos that ended held from one spot (nav/held.ts): the next from there ends at once for a while. */
   readonly heldSpots = new HeldSpots();
+  /**
+   * Track RF60 (Realm check 56): the cell the last goto judged shut in (nav/shut.ts), the places it holds and the tick it
+   * was judged (Date.now() ms): the bow takes no walk to a place with a line from there (shut in a pocket it chose one 5 times in 25 s,
+   * each walk failing at once). Callers compare it with the body's cell and its age.
+   */
+  shutCell: { x: number; y: number; z: number; places: number; at: number } | undefined;
   /** nav/held.ts: a goto the server holds in place ends, and so do gotos from a spot the last ones were held at (false: the behaviour before, for the tests). */
   heldEnds = true;
   /** the planner worker (attachPlanner), its thread count setting and budgets. */
@@ -1454,7 +1462,11 @@ export class Navigator {
           if (this.active !== a) return;
           this.active = undefined;
           // Track RF58: a start shut in, said with the failure (the callers end soon instead of trying again)
-          const shut = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused ? shutNodes(report.plans, report.segments) : undefined;
+          // (Track RF60: by its region, whatever its size; an exhaustive region past SHUT_NODES is said, not judged)
+          const sv = !r0.ok && r0.reason === 'unreachable' && !report.heldRefused ? shutVerdict(report.plans, report.segments) : undefined;
+          const shut = sv && 'shut' in sv ? sv.shut : undefined;
+          if (sv && 'over' in sv) this.log.info(`goto: ${shutOver(sv.over)}`);
+          if (shut !== undefined && a.start) this.shutCell = { x: Math.floor(a.start.x), y: Math.floor(a.start.y), z: Math.floor(a.start.z), places: shut, at: Date.now() };
           const r: SkillResult = shut !== undefined && !r0.ok ? { ...r0, shut } : r0;
           dropSearch(a);
           for (const f of a.levers) if (!f.back && !this.leverIdle(f.lever)) this.tellLever(a, f.lever, 'the walk ended before it was flipped back'); // Track DR1
@@ -3762,6 +3774,7 @@ export class Navigator {
       limited: res.limited,
       ...(res.reason === 'no_progress' ? { noProgress: true } : {}),
       ...(res.unknown ? { unknown: true } : {}),
+      ...(res.bounded ? { bounded: true } : {}),
       ...flags,
       blocks: +wayBlocks(res.path).toFixed(1),
     });

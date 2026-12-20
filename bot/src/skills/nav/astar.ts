@@ -305,6 +305,11 @@ export interface PathResult {
   /** a partial path that ends at the frontier end (PathOptions.frontier). */
   frontier?: boolean;
   /**
+   * Track RF60: a node was left unexpanded by the search's bound (PathOptions.maxCost or maxRange): a `none` is exhaustive
+   * within the bound only, so it says nothing of what lies past it (nav/shut.ts: no start shut in).
+   */
+  bounded?: boolean;
+  /**
    * a search from water that did not reach the goal (none, or a partial that went nowhere): the dig-out
    * steps it refused, by reason (nav/digout.ts `trappedWhy` says it in words). Only with `digOut` on.
    */
@@ -570,6 +575,8 @@ export class PathSearch {
   private found = -1;
   private expanded = 0;
   private limited = false;
+  /** Track RF60: a node was skipped by maxCost or maxRange (PathResult.bounded). */
+  private bounded = false;
   private sawUnknown = false;
   /**
    * the frontier end, for a goal in unloaded world: of the nodes whose moves touched unloaded world, MIN_DIST_PATH+ blocks from the start
@@ -819,9 +826,15 @@ export class PathSearch {
       }
       // past the cost bound (PathOptions.maxCost) a node is not expanded (the search stays exhaustive within it); the
       // bound measures the walk: the sky and avoidance prices never count against it (Track DR2)
-      if (this.opts.maxCost !== undefined && nodes.g[cur]! - nodes.pp[cur]! > this.opts.maxCost) continue;
+      if (this.opts.maxCost !== undefined && nodes.g[cur]! - nodes.pp[cur]! > this.opts.maxCost) {
+        this.bounded = true;
+        continue;
+      }
       const range = this.opts.maxRange; // and past the range (PathOptions.maxRange)
-      if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) continue;
+      if (range && (cx + 0.5 - range.x) ** 2 + (cz + 0.5 - range.z) ** 2 > range.r * range.r) {
+        this.bounded = true;
+        continue;
+      }
       // while no best is 5+ blocks from the start (Baritone `failing`), on up to 4 x maxNodes
       if (++this.expanded >= this.maxNodes && (!this.bests.failing || this.expanded >= this.maxNodes * FAILURE_NODES_FACTOR)) {
         this.limited = true;
@@ -908,6 +921,7 @@ export class PathSearch {
     // (a near end's exhaustive search that found a node nearer the goal than the start walks to it)
     const status = this.found >= 0 ? 'found' : interim || this.limited || this.sawUnknown || (this.opts.nearEnd !== undefined && path.length > 1) ? 'partial' : 'none';
     const res: PathResult = { status, path, cost: nodes.g[end]!, expanded: this.expanded, ms: this.ms, unknown: this.sawUnknown, limited: interim || this.limited };
+    if (this.bounded) res.bounded = true;
     if (status === 'partial' && best < 0) res.reason = 'no_progress';
     if (viaFrontier) res.frontier = true;
     // from water and nowhere: which dig-out steps the rules refused

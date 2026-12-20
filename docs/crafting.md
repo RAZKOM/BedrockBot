@@ -350,7 +350,7 @@ Env: `CRAFT_BDS_HOST` (127.0.0.1), `CRAFT_BDS_PORT` (19208), `CRAFT_BDS_CONTAINE
   refused; `!craft elytra` no recipe; the usage line.
 - `craft-compact`: 45 raw iron + a carried table -> `!compact` -> 5 raw iron blocks; home set, a chest
   with 26 stacks of raw iron (1 free slot) and a table standing 2 blocks away, 27 raw iron carried ->
-  `!chests clear`, `!chests scan`; `planUnload` carries `compact: [{ raw_iron, 27 }]`; the installed
+  `!chests clear all`, `!chests scan`; `planUnload` carries `compact: [{ raw_iron, 27 }]`; the installed
   `compactRunner` answers `compacted 27 raw_iron into 3 raw_iron_block` (truth: 3 blocks, 0 raw iron);
   `!unload` -> `unloaded: 3 raw_iron_block -> chest ...`, inventory empty, the chest holds 1664 raw
   iron + 3 blocks, the standing table stays; a chest with room -> no step, 18 raw iron unloaded as they
@@ -378,7 +378,7 @@ Env: `CRAFT_BDS_HOST` (127.0.0.1), `CRAFT_BDS_PORT` (19208), `CRAFT_BDS_CONTAINE
 - The `compact` step is executed by Track AV's unload job through `compactRunner`; until that call
   lands, `!unload` moves items without compacting (the planner still marks the step).
 - The compaction decision reads the chest memory; a chest emptied since its last read (within the 10
-  minute freshness window) still counts as full until `!chests clear` or the next read, so the bot
+  minute freshness window) still counts as full until `!chests clear all` or the next read, so the bot
   may compact when it did not need to (harmless: storage blocks) or skip a compaction for a chest
   filled since (the unload then reports the overflow as before).
 - A table is set down on a built floor only when no natural ground is free within 6 blocks; it is

@@ -6,8 +6,9 @@
 //     `!chests scan` (3 chests south of home, read by a probe from home) walks once, marks none, says the shut words.
 //     Before: the gather tried the oak over and over (the Realm: 82 times in 226 s); every container walked to and marked
 //     unreachable for the hour.
-//   near: the bot in a closed room of bedrock 12 east of home (7 x 7 inside: a region, not a pocket), `!chests scan`
-//     marks the 3 chests south of home from the room's cell; the room's west wall taken away, the bot 3 west in it
+//   near: the bot in a closed room of bedrock 12 east of home (7 x 7 inside), `!chests scan` says it is shut in (Track
+//     RF60: by region, whatever its size) and marks none; the 3 chests south of home are marked from the room's cell as a
+//     failed walk marks them, with a read of 16 glass each; the room's west wall taken away, the bot 3 west in it
 //     (within MARK_MOVED of the mark's cell), `!build fill <4 glass in a row> fetch`: the fetch probes the marks again
 //     before its bill, reads the chests and takes their glass; no sand. Before: the build's reprobe chose the marks by
 //     the body's distance (none past 8) and the bill counted none of the glass (`!get 4 sand`). (An explicit `!chests
@@ -122,15 +123,24 @@ describe.skipIf(!E2E)('@bds Track RF58: a start shut in; the marks made near the
     const lg = homeControlOf(b.task)!.logistics;
     const chest = { x: home.x, y: F, z: home.z + 3 };
     const rec = () => lg.records().find((r) => r.x === chest.x && r.y === chest.y && r.z === chest.z);
-    await scan(b, 'near: scan from the room');
+    // (Track RF60: a closed room is a start shut in whatever its size: the scan from it marks none and says so; the marks
+    // a walk from the room makes are set below as such a walk leaves them, with the chests' last read)
+    const s = await scan(b, 'near: scan from the room');
+    expect(s.said.join(' ')).toMatch(new RegExp(`I am shut in at ${c.x} ${F} ${c.z}: no way out without digging`));
+    expect(rec()?.unreachable).toBeUndefined();
     say(`near: the chest's record: ${JSON.stringify({ unreachable: rec()?.unreachable, from: rec()?.unreachableFrom, shut: rec()?.unreachableShut })}`);
-    expect(rec()?.unreachable).toBeDefined();
-    expect(rec()?.unreachableFrom).toEqual({ x: c.x, y: F, z: c.z });
-    expect(rec()?.unreachableShut).toBeUndefined(); // (a room, not a pocket)
     // the west wall taken away; the bot 3 west, still in the room (within MARK_MOVED of the mark's cell)
     await truthLoaded(b.truth, 'fill', [c.x - 4, F, c.z - 3, c.x - 4, F + 2, c.z + 3, 'air']);
     await teleport(b, centre({ x: c.x - 3, y: F, z: c.z }));
     await sleep(2000);
+    const hc = homeControlOf(b.task)!;
+    const mem = hc.memory();
+    for (let i = 0; i < 3; i++) {
+      const p = { x: home.x - 2 + 2 * i, y: F, z: home.z + 3 };
+      const r = mem.get(p);
+      mem.set({ ...(r ?? { ...p, kind: 'chest', size: 27, free: 26, stacks: 1, room: {}, boxes: { empty: 0, full: 0 }, double: false }), contents: { glass: 16 }, readAt: Date.now() - 60_000, unreachable: 'goto: unreachable', unreachableAt: Date.now(), unreachableFrom: { x: c.x, y: F, z: c.z } });
+    }
+    hc.chore.pending.clear(); // (the scan left them pending: the chore would read them now the room is open)
     const row = { x: c.x - 6, z: c.z - 1 };
     const from = b.said.length;
     const logFrom = b.logs.length;
@@ -145,7 +155,7 @@ describe.skipIf(!E2E)('@bds Track RF58: a start shut in; the marks made near the
     say(`near: ${b.said.slice(from).join(' || ')}`);
     say(`near: steps ${steps.join(' || ')}`);
     say(`near: the chest's record: ${JSON.stringify({ unreachable: rec()?.unreachable, readAt: rec()?.readAt, glass: rec()?.contents.glass })}`);
-    expect(steps.some((l) => /probed again: [1-3] read/.test(l))).toBe(true);
+    expect(steps.some((l) => /probed again: [1-3] reachable by plan/.test(l))).toBe(true); // (Track RF59: by plans)
     expect(b.said.slice(from).filter((l) => l.includes('sand'))).toEqual([]);
     expect(end).toMatch(/: done/);
     expect(rec()?.unreachable).toBeUndefined();

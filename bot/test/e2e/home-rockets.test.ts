@@ -49,7 +49,7 @@ describe.skipIf(!E2E)('@bds home: rockets on hand (Track R9)', () => {
   /** Forget what an earlier read saw and read the chest again (the chest memory: Supply.available's home counts). */
   async function scan(b: HomeBot): Promise<void> {
     let from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await b.reply((s) => s.startsWith('chests: forgot '), from);
     from = b.said.length;
     await b.command('!chests scan');

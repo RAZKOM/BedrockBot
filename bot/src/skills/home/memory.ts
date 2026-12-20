@@ -199,7 +199,7 @@ export function unreachableLines(records: readonly ChestRecord[], now: number, o
   let first = true;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
-    const more = ` ... and ${parts.length - i} more (!chests clear forgets them, !chests scan tries again)`;
+    const more = ` ... and ${parts.length - i} more (!chests clear unreachable forgets them, !chests scan tries again)`;
     const sep = first ? '' : ' | ';
     if (cur.length + sep.length + part.length <= maxLength && (lines.length < maxLines - 1 || cur.length + sep.length + part.length + more.length <= maxLength || i === parts.length - 1)) {
       cur += sep + part;
@@ -222,7 +222,20 @@ export function unreachableLines(records: readonly ChestRecord[], now: number, o
  * `!stock [item]` from memory (decision 0065: the counting is stock.ts, shared with the storage index; this only words the
  * reply). Track EC1: `ender`, the bot's ender chest as last seen, is counted too and said apart (`in my ender chest`).
  */
-export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | undefined, origin?: Vec3, radius = Infinity, ender?: Pick<EnderMemory, 'readAt' | 'counts'>): string {
+/**
+ * Track RF60 (Realm check 56): of a hit, the plain pieces the wear rule (`worn`: true for a piece too worn to use) calls
+ * worn by their uses left read with the chest (ChestRecord.gearLeft, RF59): ` (1 worn: 10 uses left)`; empty with none.
+ * `!stock iron_shovel` said `2 in double chest 332 59 -57`, one of them the 10/250 shovel `!get` turns down.
+ */
+export function wornWords(r: ChestRecord, q: string, worn: ((item: string, left: number) => boolean) | undefined): string {
+  if (!worn || !r.gearLeft) return '';
+  const lefts = Object.entries(r.gearLeft).filter(([k]) => itemMatches(q, k)).flatMap(([k, v]) => v.filter((left) => worn(k, left)));
+  if (!lefts.length) return '';
+  const sorted = [...lefts].sort((a, b) => b - a);
+  return lefts.length === 1 ? ` (1 worn: ${sorted[0]} uses left)` : ` (${lefts.length} worn: ${sorted.slice(0, 3).join(', ')}${lefts.length > 3 ? ' ...' : ''} uses left)`;
+}
+
+export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | undefined, origin?: Vec3, radius = Infinity, ender?: Pick<EnderMemory, 'readAt' | 'counts'>, worn?: (item: string, left: number) => boolean): string {
   const list = stockRecords(store.all(), origin, radius);
   const q = raw ? itemQuery(raw) : undefined;
   const e = ender ? enderStockPart(ender, q ? (k) => itemMatches(q, k) : undefined) : undefined;
@@ -242,7 +255,7 @@ export function stockLine(store: Pick<ChestMemoryStore, 'all'>, raw: string | un
   // `478 in double chest 331 58 -57, 10 in double chest 334 57 -57 (all in boxes)` read as if all 488 were boxed
   // Track RF53: a Silk Touch query names the kinds (`1 diamond_pickaxe in ...`); a plain one how many have Silk Touch
   const silkWords = (h: StockHit): string => (h.kinds ? '' : !h.silk ? '' : h.silk === h.n ? (h.n === 1 ? ' (with Silk Touch)' : ' (all with Silk Touch)') : ` (${h.silk} with Silk Touch)`);
-  const parts = hits.map((h) => `${h.n} ${h.kinds ? `${h.kinds.join(' and ')} ` : ''}in ${h.boxed > 0 && h.boxed === h.n ? 'boxes in ' : ''}${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 && h.boxed < h.n ? ` (${h.boxed} of them in boxes)` : ''}${silkWords(h)}`);
+  const parts = hits.map((h) => `${h.n} ${h.kinds ? `${h.kinds.join(' and ')} ` : ''}in ${h.boxed > 0 && h.boxed === h.n ? 'boxes in ' : ''}${chestName(h.r)}${h.empty !== undefined ? ` (${h.empty} empty)` : ''}${h.boxed > 0 && h.boxed < h.n ? ` (${h.boxed} of them in boxes)` : ''}${silkWords(h)}${h.kinds ? '' : wornWords(h.r, q, worn)}`);
   if (e) parts.push(e.text);
   return `${q}: ${parts.join(', ')}${parts.length > 1 ? ` (${total} in all)` : ''}`;
 }

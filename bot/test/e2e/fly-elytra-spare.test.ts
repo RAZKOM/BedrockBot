@@ -187,7 +187,7 @@ describe.skipIf(!E2E)('@bds fly: an elytra on hand (Track K4)', () => {
     await truthLoaded(b.truth, 'chestput', [chest.x, chest.y, chest.z, 'elytra', 1, 1]);
     b.task.home!.set({ x: area.x, y: F, z: area.z });
     const from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await sleep(500);
     await b.command('!chests scan');
     await b.reply((s) => /^chests: \d+ within/.test(s), from, 60_000).catch(() => undefined);
@@ -199,7 +199,7 @@ describe.skipIf(!E2E)('@bds fly: an elytra on hand (Track K4)', () => {
     await toHome(b);
     await noChest(b);
     b.task.home!.set(undefined);
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     if (BEFORE) return;
     flownOnNew(r);
     expect(left.counts['minecraft:elytra'] ?? 0).toBe(0);
@@ -227,7 +227,7 @@ describe.skipIf(!E2E)('@bds fly: an elytra on hand (Track K4)', () => {
     await b.truth.ok('give', [b.name, 'cobblestone', 64]);
     await until(() => (inv(b).slots[10]?.name === 'elytra' && inv(b).slots.some((x) => x?.name === 'cobblestone') ? true : undefined), 5000, 'the kit');
     const from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await sleep(500);
     await b.command('!chests scan');
     await b.reply((s) => /^chests: \d+ within/.test(s), from, 60_000).catch(() => undefined);
@@ -239,7 +239,7 @@ describe.skipIf(!E2E)('@bds fly: an elytra on hand (Track K4)', () => {
     note(`unload (${BEFORE ? 'before' : 'after'}): ${start} -> ${end}; the chest holds ${JSON.stringify(box.counts)}; elytra: ${fmtE(after)}`);
     await noChest(b);
     b.task.home!.set(undefined);
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     if (BEFORE) return;
     expect(box.counts['minecraft:elytra'] ?? 0).toBe(1);
     expect(after.slots.map((x) => x.left)).toEqual([432]);

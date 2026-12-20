@@ -598,6 +598,9 @@ export function jobHomeAt(names: readonly string[], chestRadius: number): number
 }
 /** `jobHome`: idle this long after the last job ended before the walk home (ms): a next command usually comes sooner. */
 export const JOB_HOME_IDLE_MS = 60_000;
+/** Track RF60: how long a cell a walk judged shut in keeps the bow from walking off it for a line (ms). */
+export const BOW_SHUT_MS = 60_000;
+
 /** `jobHome`: farther than this from home (blocks, level) the idle bot walks home (the chores at home run within 8). */
 export const JOB_HOME_AT = 8;
 /** `jobHome`: farther than this (blocks, level) it stays where the job ended (no long walk: a far site is left to the owner). */
@@ -1363,6 +1366,10 @@ export class PveController {
     const v = b ? this.bowView() : undefined;
     if (!b || !v) return undefined;
     // the search is kept a second while neither the bot nor the mob changes cell (wants() asks every tick)
+    // Track RF60 (Realm check 56): a walk judged the body's cell shut in (navigator.ts shutCell) within BOW_SHUT_MS: no
+    // place a walk off is offered (shut in a pocket the bow chose one 5 times in 25 s, each walk failing at once)
+    const sc = this.mover.nav.shutCell;
+    if (sc && Date.now() - sc.at < BOW_SHUT_MS && sc.x === Math.floor(v.me.x) && sc.y === Math.floor(v.me.y + 1e-3) && sc.z === Math.floor(v.me.z)) return { e: b.e, why: b.why, dist: b.dist, at: undefined, from: v.me };
     const key = `${b.e.runtimeId}:${Math.floor(v.me.x)},${Math.floor(v.me.y)},${Math.floor(v.me.z)}:${Math.floor(b.e.pos.x)},${Math.floor(b.e.pos.y)},${Math.floor(b.e.pos.z)}`;
     const now = performance.now();
     let at: Vec3 | undefined;

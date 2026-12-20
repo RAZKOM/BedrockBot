@@ -324,7 +324,7 @@ describe.skipIf(!E2E)('@bds home: room in the inventory (Track V1)', () => {
     await truthLoaded(b.truth, 'container', [L.boxes.x, L.boxes.y, L.boxes.z, 'clear']);
     if (spares > 0) await b.truth.chestPut(L.boxes, 'undyed_shulker_box', 1, spares);
     const fromClear = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await b.reply(() => true, fromClear, 10_000).catch(() => undefined);
     const fromScan = b.said.length;
     await b.command('!chests scan');

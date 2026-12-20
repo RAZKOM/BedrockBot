@@ -28,7 +28,7 @@ All these commands are for the owner and need a bot that can walk.
 | `!chests scan` | walk to every container and look inside again |
 | `!chests sort` | move stored stacks so each chest holds one family, where there is room; not while a build runs |
 | `!chests unreachable` | the containers the bot cannot walk to, and why |
-| `!chests clear` | forget every container; they are read again the next time the bot is near home |
+| `!chests clear [all \| unreachable]` | bare: says what it would forget and asks again; `all` forgets every container (they are read again the next time the bot is near home); `unreachable` takes only the unreachable marks off, the reads kept |
 | `!chests label x y z <text>` / `none` | give a container a label (up to 32 characters); a family word in it says which family goes in it |
 | `!boxes` | the spare empty shulker boxes the bot knows and its own `bot_loot` boxes |
 | `!bring <item> [n] [to <player>\|home]` | take stored items out of the chests and bring them to you ("Bring stored items") |
@@ -46,21 +46,23 @@ same memory and sends `!bring` and `!chests scan` from its buttons ([storage.md]
 
 | You type | The bot says |
 |---|---|
-| `!unload` | `unloading 8 stacks into 5 known containers` (with what it empties out of carried boxes counted: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`), then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread` |
+| `!unload` | `unloading 8 stacks into 5 known containers` (the stacks the plan moves, counted as the end line counts them: what is kept is not in it; with what it empties out of carried boxes counted: `unloading 24 stacks (19 of them out of 1 shulker box) into 90 known containers`), then `unloaded: 176 cobblestone -> double chest -3 -60 -1, 32 dirt -> barrel 0 -60 -4, 128 coal -> chest 3 -60 -2, 128 oak_log -> chest 3 -60 2 (wood); kept 16 cobblestone, 1 iron_pickaxe, 5 bread` |
 | `!unload`, a long reply | in the game at most 160 bytes, in counts: `unloaded: 4 stacks into 1 container; boxed 27 stacks into 1 shulker`; the whole line (what went where, what it kept) in the web panel and the log. Something it meant to store and still carries is named: `not stored 63 carrot (still carried)`. Ended away from home (at a field's chest), the bot walks home a minute later when nothing else comes |
 | `!unload`, every chest full | `unloaded: 1904 cobblestone -> shulker box (into chest -3 -60 3); 2 shulker boxes filled and stored; kept ...` |
 | `!unload`, a full box's worth carried | `unloaded: 960 cobbled_deepslate -> chest 2 -60 1; boxed 1 full box of cobbled_deepslate into chest 2 -60 1; kept 4 bot_loot boxes` |
 | `!unload`, a chest holding 27 full stacks of one item | `...; boxed 27 stacks of cobblestone from double chest 3 -60 -1 into a shulker (box from chest -2 -60 2)` |
 | `!unload`, junk carried | `...; threw away 40 rotten_flesh, 1 iron_sword (junk)` |
 | `!unload`, a long list | more than one chat message holds (256 characters) becomes `unloaded: 14 stacks into 3 containers` |
-| `!stock iron_ingot` | `iron_ingot: 128 in chest 100 63 -48 (ores), 64 in barrel 90 63 -48 (192 in all)`; none: `stock: no diamond in the 5 containers I know` |
+| `!stock iron_ingot` | `iron_ingot: 128 in chest 100 63 -48 (ores), 64 in barrel 90 63 -48 (192 in all)`; a tool, weapon or armour piece worn to `toolWearLimit` says so (`iron_shovel: 2 in chest 1 0 0 (1 worn: 10 uses left)`); none: `stock: no diamond in the 5 containers I know` |
 | `!stock shulker` | `shulker_box: 3 in chest 1 2 3 (3 empty)` |
 | `!stock torch`, some in shulker boxes | `torch: 478 in double chest 331 58 -57, 10 in boxes in double chest 334 57 -57 (488 in all)`; a chest holding both: `cobblestone: 2368 in chest 1 0 0 (1728 of them in boxes)` |
 | `!chests` | `chests: 6 remembered (5 reachable, 1 unreachable: !chests unreachable): 4 chests (ores, wood), 1 barrel, 1 double chest \| 3 families, 1 mixed, 1 empty`, then one line per family with its containers, nearest first, and how full they are: `ores and ingots: 2 containers, 12 of 54 slots used: chest 3 -60 2 (ores) 4/27, barrel 0 -60 -4 8/27 (mixed)`; then `empty: ...`, `shulker boxes: ...` (the chest of spares) and, when a container holds more than one family, `1 container holds more than one family: !chests sort moves the stacks to their family's chest` |
 | `!chests sort` | `chests sort: moving stored stacks so each chest holds one family`, then `chests sort: moved 128 oak_log -> chest 3 -60 2 (wood and logs), 10 bread -> chest 5 -60 2 (food)`; with no room: `...; 1 kind stay where they are (no chest of their family and no empty chest has room: add a chest; 10 bread in barrel 0 -60 -4)`; while a build runs: `chests sort: not while a build runs (it takes its blocks from these chests); after the build ends` |
 | `!chests scan` | `chests: reading the containers within 16 blocks of home (walks of up to 64 blocks)`, then `chests: 181 within 16 blocks, 140 reachable within 64 path blocks, read 64 (76 pending: the home chore reads them next), 41 unreachable, in 95 s`; in chat `chests: read 64 of 181 within 16 blocks, 76 read later, 41 unreachable, in 95 s` |
-| `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear forgets them, !chests scan tries again)`; none: `chests: none unreachable` |
-| `!chests clear` | `chests: forgot 181 containers (41 unreachable); I read them again the next time I stand near home (or !chests scan)` |
+| `!chests unreachable` | `chests: 3 unreachable: chest -6 -60 5: no path within 4000 nodes (0 min ago) \| chest 12 -60 0: path 38 blocks (0 min ago) \| ...`, at most 3 messages, the last ending `... and 12 more (!chests clear unreachable forgets them, !chests scan tries again)`; none: `chests: none unreachable` |
+| `!chests clear` | `chests: that would forget all 181 containers I know (140 read, 41 marked unreachable): !chests clear all to forget them, !chests clear unreachable for the marks only` |
+| `!chests clear all` | `chests: forgot 181 containers (41 unreachable); I read them again the next time I stand near home (or !chests scan)` |
+| `!chests clear unreachable` | `chests: took the unreachable mark off 41 containers; what I read of them stays (the next scan or walk tries the way again)` |
 | `!chests label 3 -60 2 wood` | `chests: chest 3 -60 2 (wood) labelled` |
 | `!boxes` | `boxes: 4 spare (1 carried, 3 in chest 1 2 3); carrying 2 bot_loot boxes (1 empty, 1 holding 1728 sand)`; none: `boxes: no spare empty box known (carried or in the chests I know); no bot_loot box carried` |
 
@@ -144,15 +146,15 @@ tries them again at once. A mark says only that no walk from where the bot stood
 from where the bot stands now is tried again at once, and a bot shut in somewhere (a pit, a closed room) marks nothing
 a walk from home reaches. Marks made from one spot nearer than that are tried again as a group: the nearest of them is
 probed from where the bot stands, and when a way reaches it all of them are read (the bot climbed out of the trench it
-marked them from, or the room was opened). A bot in a pocket where it cannot take a step (no walk leaves its cell
-or the few cells round it) marks nothing at all: the scan walks once, says `I am shut in at x y z: no way out without
+marked them from, or the room was opened). A bot shut in where no walk leads out without digging (a pocket, a pit, a closed room of
+any size) marks nothing at all: the scan walks once, says `I am shut in at x y z: no way out without
 digging` and leaves the rest for later; the unreachable lines say where they were judged from (`3 unreachable from x
 y z`; marks from several spots name the nearest one or two, `19 unreachable from x y z and 1 more place`). The home
 chore does not scan again while the bot still stands where a scan found it shut in; once it moves, it does. A chest on
 a pillar or on top of a 3-high stack is read from the floor.
 
-A build's fetch asks again only about the marked chests whose last read holds what the build lacks (the blocks, or
-what they are made of), nearest first until that is covered, and it asks by planning the way, not by walking there: a
+A build's fetch asks again only about the marked chests whose last read holds what the build lacks (the blocks
+themselves first, what they are made of only while those fall short), nearest first until that is covered, and it asks by planning the way, not by walking there: a
 plan that finds the way clears the mark and the last read counts. Its line comes first (`build wall 10x4 glass: 2 home
 chests marked unreachable hold what it lacks: probing them before the fetch; about 40 s in all`).
 
@@ -334,7 +336,9 @@ The job ends instead, with the reason, when:
 
 With `autoUnload` on, the bot unloads by itself when it is idle within 8 blocks of home and carries more than 8 stacks
 to put away, a full shulker box, or has fewer than 4 free slots. It also unloads after a `!get` job that ends at home
-(its `unloaded: ...` line comes after the job's reply), puts spare empty boxes back into the chest of spares, and boxes
+(its `unloaded: ...` line comes after the job's reply), but never the item that job got: that stays carried for 5
+minutes, or until `!unload` (Track RF60: on a Realm the chore put a `!get`'s items back a second after the job's
+reply), as a build keeps its materials. It puts spare empty boxes back into the chest of spares, and boxes
 a chest's 27 full stacks of one item. An unload that left items waits 5 minutes before the next; a box job that did
 nothing waits 10 minutes.
 

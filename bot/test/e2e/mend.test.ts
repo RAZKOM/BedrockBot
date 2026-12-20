@@ -1107,7 +1107,7 @@ describe.skipIf(!E2E)('@bds mend: the elytra mended from experience the bot gath
       await truthLoaded(b.truth, 'set', [chest.x, chest.y, chest.z, 'chest']);
       await truthLoaded(b.truth, 'chestput', [chest.x, chest.y, chest.z, 'raw_iron', 8, 1]);
       b.task.home!.set({ x: area.x, y: F, z: area.z });
-      await say(b, '!chests clear', () => true, 3000).catch(() => '');
+      await say(b, '!chests clear all', () => true, 3000).catch(() => '');
       await say(b, '!chests scan', (s) => /^chests: \d+ within/.test(s), 60_000).catch(() => '');
       const e0 = await elytraIn20(b);
       const logFrom = b.logs.length;

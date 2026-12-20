@@ -915,16 +915,22 @@ blocks from home, met once) holds the body until someone comes.
 
 ### A start shut in
 
-Track RF58 (skills/nav/shut.ts `shutNodes`, `shutWords`, `SHUT_NODES` 32; navigator.ts `finish`; SkillResult `shut`).
-A walk that ends `unreachable` after every plan was an exhaustive `none` from a standable start (at least one node),
-none cut by its budget or by unloaded world, none expanding more than 32 nodes, and no segment walked, failed for
-where it starts, not for its goal: the body stands in a pocket (a 1 x 1 hole, a shaft, a pit) whose few cells no
-walk leaves, with the dig-out above refused or spent (the base, built blocks, bedrock). Its result carries `shut`, the
-largest count of nodes a plan expanded (the places the body can stand). A walk refused by a held rule
-(`heldRefused`) is not shut in. The callers say it in one form (`I am shut in at x y z: no way out without digging`,
-` (N places to stand)` past one) and stop trying other goals from there: the feller after two such walks
-([wood.md](wood.md) "Shut in"), the gather, `!chests scan` and the marks it makes ([home.md](home.md) "A start shut
-in"). A room or a pit of more than 32 cells is a region: its walks fail as before, for each goal.
+Track RF58, RF60 (skills/nav/shut.ts `shutVerdict`, `shutNodes`, `shutWords`, `shutOver`, `SHUT_NODES` 4096;
+astar.ts `PathResult.bounded`; navigator.ts `finish`, `shutCell`; SkillResult `shut`). A walk that ends `unreachable`
+after every plan was an exhaustive `none` from a standable start (at least one node), none cut by its node budget or
+by unloaded world, and no segment walked, failed for where it starts, not for its goal: every cell the body can reach
+without digging was searched and none leads out, with the dig-out refused or spent (the base, built blocks, bedrock).
+That is a region, whatever its size: a 1 x 1 hole, a shaft, a pit, a closed room. Its result carries `shut`, the
+largest count of nodes a plan expanded (the places the body can stand). A plan that skipped nodes by its cost or range
+bound (`bounded`: a probe's `maxWay`) proves nothing and is left out; at least one unbounded plan must prove it. Past
+`SHUT_NODES` places the start is not judged shut in, for the cost, and the navigator logs `goto: no way out found
+within N places to stand (more than 4096: not judged shut in)`. A walk refused by a held rule (`heldRefused`) is not
+shut in. The callers say it in one form (`I am shut in at x y z: no way out without digging`, ` (N places to stand)`
+past one) and stop trying other goals from there: the feller after two such walks ([wood.md](wood.md) "Shut in"), the
+gather, `!get`'s take, `!chests scan` and the marks it makes ([home.md](home.md) "A start shut in"). The navigator
+keeps the cell (`shutCell`) for a minute: the bow's step-place (tasks/pve.ts `BOW_SHUT_MS`) takes no walk from it.
+Before RF60 the bound was 32 nodes: on the Realm a closed 7 x 7 x 2 room (49 places) was no start shut in, so `!get
+glass 2` from it fell to `!mine sand` and `!chests scan` walked to all 19 containers.
 
 The miner is not looped by it: its walks dig (`allowBreak`), so a pocket is no pocket for them, and after a second
 no-path from the same cell it blacklists every candidate it has.

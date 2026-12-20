@@ -11,7 +11,8 @@
 //                                      only those within homeChestWalk path blocks (probe plans first), at
 //                                      most 64 per scan, and the unreachable ones are probed again
 //   !chests unreachable                the containers the bot could not get to, with the reasons
-//   !chests clear                      forget every container (read and unreachable)
+//   !chests clear [all|unreachable]    bare: what `all` would forget, nothing forgotten (Track RF60); `all`: forget
+//                                      every container (read and unreachable); `unreachable`: the marks only
 //   !chests label x y z <text>|none    give a container a label (a family word: `ores`, `wood`, `stone`, `food` ...)
 //   !chests sort                       move stored stacks so each chest holds one family (decision 0166; refused while a build runs)
 //   !boxes                             the spare empty shulker boxes known (carried, in the chests) and
@@ -27,11 +28,11 @@ import { guardedNames, ownedGearSlots } from '../skills/inventory/owned.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { claimedItems } from '../skills/inventory/claims.ts';
 import type { Logger } from '../log.ts';
-import { ChestMemory, type ChestMemoryStore } from '../world/cache/chests.ts';
+import { ChestMemory, type ChestMemoryStore, type ChestRecord } from '../world/cache/chests.ts';
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HomeLogistics, junkCleanLine, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, reachableAgain, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { toolKind } from '../skills/items/wear.ts';
@@ -174,13 +175,46 @@ export function homeControlOf(task: object): HomeControl | undefined {
   return controls.get(task);
 }
 
+/** Track RF60: how long what a `!get` brought at home stays out of the chore's unloads (ms). */
+export const GET_KEEP_MS = 5 * 60_000;
+
+/**
+ * Track RF60 (Realm check 56): `!chests clear`. Bare (`ask`): nothing forgotten, the line says what `all` would forget
+ * (on the Realm the bare word forgot all 288 containers, read over weeks, with no question; the coordinator put them
+ * back from a backup). `all`: every container forgotten (read and unreachable), as the bare word did. `unreachable`: the
+ * unreachable marks only (reachableAgain): what was read stays, the next scan or walk judges the way again.
+ */
+export function clearChests(mem: { all(): ChestRecord[]; delete(p: Vec3): boolean; set(r: ChestRecord): void }, what: 'ask' | 'all' | 'unreachable'): string {
+  const all = mem.all();
+  const bad = all.filter((r) => r.unreachable);
+  const read = all.filter((r) => r.readAt > 0).length;
+  if (what === 'unreachable') {
+    for (const r of bad) mem.set(reachableAgain(r));
+    return bad.length ? `chests: took the unreachable mark off ${plural(bad.length, 'container')}; what I read of them stays (the next scan or walk tries the way again)` : 'chests: no container is marked unreachable';
+  }
+  if (what === 'all') {
+    for (const r of all) mem.delete(r);
+    return `chests: forgot ${plural(all.length, 'container')} (${bad.length} unreachable); I read them again the next time I stand near home (or !chests scan)`;
+  }
+  if (!all.length) return 'chests: I know no container; nothing to forget';
+  return `chests: that would forget all ${plural(all.length, 'container')} I know (${read} read, ${bad.length} marked unreachable): !chests clear all to forget them, !chests clear unreachable for the marks only`;
+}
+
+/**
+ * Track RF60 (Realm check 56): a scan from a start shut in marks nothing; the unreachable it counts are marks kept from
+ * earlier scans and walks (the log said `none marked` and the chat `3 unreachable from ...`): said as such.
+ */
+function unreachableWord(r: ScanReport): string {
+  return r.shutIn ? 'marked unreachable earlier' : 'unreachable';
+}
+
 /** `chests: 181 within 16 blocks, 140 reachable within 32 path blocks, read 64 (76 pending), 41 unreachable, in 95 s` */
 export function scanLine(r: ScanReport): string {
   if (r.reason === 'no_home') return 'chests: no home set (!home set)';
   const parts = [`chests: ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.walk !== undefined) parts.push(`${r.reachable ?? 0} reachable within ${r.walk} path blocks`);
   parts.push(`read ${r.read.length}${r.pending?.length ? ` (${r.pending.length} pending: the home chore reads them next)` : ''}`);
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable, r.at)}`); // (Track RF58: from where; Track RF59: the nearest two named)
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} ${unreachableWord(r)}${unreachableFrom(r.unreachable, r.at)}`); // (Track RF58: from where; Track RF59: the nearest two named)
   if (r.fresh) parts.push(`${r.fresh} read less than 10 min ago`);
   if (r.forgotten) parts.push(`${r.forgotten} forgotten`);
   // Track RF58: a scan whose walks found the bot shut in says so once (no walk to each container, none marked)
@@ -204,7 +238,7 @@ export function scanShort(r: ScanReport): string {
   const parts = [`chests: read ${r.read.length} of ${r.found} within ${r.radius ?? '?'} blocks`];
   if (r.shutIn) parts.push(shutWords(r.shutIn.at, r.shutIn.places)); // (Track RF58)
   if (r.pending?.length) parts.push(`${r.pending.length} read later`); // (Track RF54: past MAX_READS_PER_SCAN, the chore's next)
-  if (r.unreachable?.length) parts.push(`${r.unreachable.length} unreachable${unreachableFrom(r.unreachable, r.at, 1)}`); // (Track RF59: the nearest one named)
+  if (r.unreachable?.length) parts.push(`${r.unreachable.length} ${unreachableWord(r)}${unreachableFrom(r.unreachable, r.at, 1)}`); // (Track RF59: the nearest one named)
   const open = r.shutIn ? r.failed.filter((f) => !f.reason.endsWith('(shut in)')) : r.failed;
   if (open.length) parts.push(`${open.length} did not open`);
   if (r.reason) parts.push(r.reason === 'interrupted' ? 'interrupted' : r.reason);
@@ -386,6 +420,14 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     hold: () => survivalKitOf(d.task)?.holdEat() ?? (() => undefined),
     waitTicks: (n) => mob.loop.waitTicks(n),
   };
+  // Track RF60 (Realm check 56): what a `!get` brought at home is the owner's for a while: the chore's unload right after
+  // the get (and the idle ones) leaves it carried for GET_KEEP_MS; the owner's `!unload` stores it (it lets it go first)
+  const gotKeep = new Map<string, number>();
+  const withGot = (claimed: ReadonlySet<string>): ReadonlySet<string> => {
+    const now = Date.now();
+    for (const [k, until] of gotKeep) if (until <= now) gotKeep.delete(k);
+    return gotKeep.size ? new Set([...claimed, ...gotKeep.keys()]) : claimed;
+  };
   const logistics = new HomeLogistics({
     skills: {
       goto: (g, o) => mover.goto(g, o),
@@ -420,7 +462,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     anvil: homeAnvilNow, // Track RF23: the home area reaches round the anvil by home too
     blockEntityAt: (p) => world.blockEntityAt(p), // a chest's own name, a sign on it
     // decision 0166: while a build runs, the digging tools it carries are its own (it fetches and crafts several): never spare
-    claimed: () => claimedItems(d.task), // Track RF37: a running user job's input (a `!smelt`'s) is never stored
+    claimed: () => withGot(claimedItems(d.task)), // Track RF37: a running user job's input (a `!smelt`'s) is never stored; Track RF60: nor what a `!get` just brought
     bite, // Track RF49
     gearKeep: () => new Set([...(building() ? world.inventory.slots.slice(0, 36).flatMap((st, i) => (st && st.count > 0 && (toolKind(st.name) ?? 'sword') !== 'sword' ? [i] : [])) : []), ...(d.settings.get('mobBow') ? bowGearSlots(world.inventory.slots) : [])]), // decision 0172: `mobBow`, the best bow and the arrows stay
     log,
@@ -489,6 +531,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         const job = getControllerOf(d.task)?.job;
         if (!job || job === seenJob || !job.process?.done) return false;
         seenJob = job;
+        gotKeep.set(job.item.item, Date.now() + GET_KEEP_MS); // (Track RF60: kept from the unload that follows)
         return true;
       },
       onGetUnload: (r: UnloadReport) => {
@@ -884,8 +927,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         void p.result.then((r) => reply(r?.kind === 'unload' ? withReturned(junkCleanLine(lessReturned(r.report, back())), back()) : 'unload junk: stopped', END_LINE));
         return;
       }
-      // Track RF8 (W12): the count includes what the unload empties out of the carried boxes first
-      reply(unloadStartLine(logistics.load(), logistics.emptied(a === 'all'), known, processes.paused));
+      gotKeep.clear(); // (Track RF60: the owner's unload stores what a `!get` brought too)
+      // Track RF8 (W12): the count includes what the unload empties out of the carried boxes first; Track RF60: counted as
+      // the end line counts (the plan's items by kind over a stack), unless boxes are emptied first
+      const emptied = logistics.emptied(a === 'all');
+      const load = logistics.load();
+      reply(unloadStartLine(emptied.boxes > 0 ? load : { ...load, stacks: logistics.planStacks(a === 'all') }, emptied, known, processes.paused));
       const p = start({ kind: 'unload', all: a === 'all' });
       const back = backFrom();
       void p.result.then((r) => {
@@ -1044,14 +1091,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
       // Track EC1: `!stock ender` lists it (Track RF35: `!stock ender_chest` counts the ender chest items, as any item)
       if (enderListing(args[0])) return reply(enderStatusLine(enderMemory()));
       const h = home();
-      reply(stockLine(memory(), args[0], h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : undefined, h ? d.settings.get('homeChestRadius') + 1 : Infinity, enderMemory()));
+      // (Track RF60: the plain pieces the wear rule calls worn are said with their chest, as `!get` says them)
+      const limit = d.settings.get('toolWearLimit');
+      reply(stockLine(memory(), args[0], h ? { x: h.x + 0.5, y: h.y, z: h.z + 0.5 } : undefined, h ? d.settings.get('homeChestRadius') + 1 : Infinity, enderMemory(), (_item, left) => left <= Number(limit)));
     },
   });
 
   d.chat.register({
     name: 'chests',
     tier: 'more', group: 'home', example: '!chests scan', auto: 'the first time each session the bot stands near home it reads every container within homeChestRadius',
-    help: '[scan | sort | unreachable | clear | label x y z <text>|none] (the containers at home by family; scan: look inside again; sort: move stacks so each chest holds one family; unreachable: the ones I cannot walk to; clear: forget them all)',
+    help: '[scan | sort | unreachable | clear [all | unreachable] | label x y z <text>|none] (the containers at home by family; scan: look inside again; sort: move stacks so each chest holds one family; unreachable: the ones I cannot walk to; clear all: forget them all; clear unreachable: forget the marks only)',
     run: ({ args, reply }) => {
       const a = (args[0] ?? '').toLowerCase();
       const h = home();
@@ -1095,12 +1144,16 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         return;
       }
       if (a === 'clear') {
-        const all = memory().all();
-        const bad = all.filter((r) => r.unreachable).length;
-        for (const r of all) memory().delete(r);
-        chore.pending.clear();
-        chore.newSession(); // the first scan of the session is due again
-        return reply(`chests: forgot ${plural(all.length, 'container')} (${bad} unreachable); I read them again the next time I stand near home (or !chests scan)`);
+        // Track RF60 (Realm check 56): the bare word forgot all 288 containers with no question; it now says what it would
+        // forget and asks for `all`; `unreachable` takes the marks off and keeps what was read
+        const what = (args[1] ?? '').toLowerCase();
+        if (args.length > 2 || !['', 'all', 'unreachable'].includes(what)) return reply('usage: !chests clear [all | unreachable]');
+        const r = clearChests(memory(), what === '' ? 'ask' : (what as 'all' | 'unreachable'));
+        if (what === 'all') {
+          chore.pending.clear();
+          chore.newSession(); // the first scan of the session is due again
+        }
+        return reply(r);
       }
       if (a === 'label') {
         const pos = d.parseBlock(args.slice(1, 4));
@@ -1120,7 +1173,7 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
         reply(next.label ? `chests: ${chestName(next)} labelled` : `chests: label of ${chestName(next)} removed`);
         return;
       }
-      reply('usage: !chests [scan | sort | unreachable | clear | label x y z <text>|none]');
+      reply('usage: !chests [scan | sort | unreachable | clear [all | unreachable] | label x y z <text>|none]');
     },
   });
   d.chat.register({

@@ -790,12 +790,14 @@ digging`). Before, a fetch read the home chests from a trench the build had dug 
 marked all 17 unreachable for an hour; the next round felled three trees up to 170 blocks off for 12 oak logs while a
 home chest held 128, and walked 170 blocks home for 2 sand while another held 128 glass.
 
-The probe asks only about the marked chests whose last read holds what the bill lacks (the blocks, else what they are
-made of), nearest first until that is covered, and it plans the way rather than walking there: a plan that finds the
+The probe asks only about the marked chests whose last read holds what the bill lacks: first those holding the blocks
+themselves, then, while those fall short, what they are made of, nearest first until that is covered, and it plans the way rather than walking there: a plan that finds the
 way clears the mark and the chest's last read counts (`2 marked unreachable from elsewhere probed again: 2 reachable by
 plan, 0 read, 0 unreachable`). When there are any, the job's line with its estimate comes first (`build wall 10x4
 glass: 2 home chests marked unreachable hold what it lacks: probing them before the fetch; about 40 s in all`). Track
 RF59: on the Realm a `!build fill` of 4 glass said nothing for 33 s while it walked to and read all 17 marked chests.
+Track RF60: one pass over both, nearest first, took the chest of sand, met the sand and left the chest of glass marked;
+the bill then planned to smelt the sand.
 
 The wood a craft of the fetch uses (the planks of a chest, a crafting table, sticks) comes from what is carried or
 stocked: spare logs or planks of a kind the build does not place first, then the build's own kind (the next bill takes

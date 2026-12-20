@@ -69,7 +69,7 @@ describe.skipIf(!E2E)('@bds craft: !compact and the compaction step of !unload (
     expect((await b.truth.box(chest)).free).toBe(1);
     await loadKit(b, [['raw_iron', 27]]);
     let from = b.said.length;
-    await b.command('!chests clear'); // a chest read less than 10 min ago is not read again by a scan
+    await b.command('!chests clear all'); // a chest read less than 10 min ago is not read again by a scan
     await b.reply((s) => s.startsWith('chests: forgot'), from);
     from = b.said.length;
     await b.command('!chests scan');
@@ -110,7 +110,7 @@ describe.skipIf(!E2E)('@bds craft: !compact and the compaction step of !unload (
     await b.truth.chestPut(chest, 'raw_iron', 64, 10);
     await loadKit(b, [['raw_iron', 18]]);
     let from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await b.reply((s) => s.startsWith('chests: forgot'), from);
     from = b.said.length;
     await b.command('!chests scan');
@@ -131,7 +131,7 @@ describe.skipIf(!E2E)('@bds craft: !compact and the compaction step of !unload (
     await b.truth.chestPut(chest, 'raw_iron', 64, 26);
     await loadKit(b, [['raw_iron', 27]]);
     from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await b.reply((s) => s.startsWith('chests: forgot'), from);
     from = b.said.length;
     await b.command('!chests scan');

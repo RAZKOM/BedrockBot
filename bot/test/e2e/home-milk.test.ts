@@ -131,7 +131,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
     await reset(b);
     await b.truth.chestPut(L.chest, 'milk_bucket', 1, 2);
     let from = b.said.length;
-    await b.command('!chests clear'); // forget what an earlier read saw: the scan reads the chest again
+    await b.command('!chests clear all'); // forget what an earlier read saw: the scan reads the chest again
     await b.reply((s) => s.startsWith('chests: forgot '), from);
     from = b.said.length;
     await b.command('!chests scan');
@@ -222,7 +222,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
     await until(async () => ((await cowsInPen(b)) >= 2 ? true : undefined), 10_000, 'two adult cows in the pen');
     await b.truth.chestPut(L.chest, 'bucket', n, 1);
     let from = b.said.length;
-    await b.command('!chests clear');
+    await b.command('!chests clear all');
     await b.reply((s) => s.startsWith('chests: forgot '), from);
     from = b.said.length;
     await b.command('!chests scan');
@@ -232,7 +232,7 @@ describe.skipIf(!E2E)('@bds home: milk on hand (Track K1)', () => {
   }
   async function forget(b: HomeBot): Promise<void> {
     const from = b.said.length;
-    await b.command('!chests clear'); // the later cases see no buckets at home
+    await b.command('!chests clear all'); // the later cases see no buckets at home
     await b.reply((s) => s.startsWith('chests: forgot '), from).catch(() => undefined);
   }
 

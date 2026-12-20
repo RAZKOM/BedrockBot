@@ -38,6 +38,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/eggs.ts`, `bot/src/tasks/process/eggs.ts` | `eggCounts`, `eggRoom` (stacks of 16), `eggTargets`, `EggPicker.pick` (the pen walked into, its gate closed behind), `EggsProcess` (user: `!eggs`), `EggsChore` (auto: `autoEggs`) (Track FD2) |
 | `bot/src/chat/commands-shear.ts` | `registerShearCommands(deps, { clock })`: `!shear [n] [colour] [r<radius>] \| stop \| status`, `!eggs [r<radius>] \| stop \| status`, the eggs chore and its standing goal, `shearControlOf(task)` (`canShear(colour)` for the obtain job) |
 | `bot/test/unit/rf57.test.ts`, `bot/test/e2e/rf57-smelt-home.test.ts` (`RF57_ONLY=input,stocked`, `RF57_BEFORE=1`, `RF57_LOG=<file>`) | Track RF57: the split takes the cookers the home chests hold before any craft (2 blast furnaces and 14 furnaces stocked: the 2 blast furnaces, none made; stocked furnaces with no blast furnace; a carried one, one fetched, the rest crafted; the one-furnace smelt), `!smelt` takes its input out of the home chests (`smeltFromHome`, the job's fetch, `not_fetched`), `smeltEta`; on bds-home: `!smelt raw_iron 12` with the iron and coal in a chest and none carried, `!smelt raw_iron 16` with 2 blast furnaces stocked |
+| `bot/test/unit/rf60.test.ts`, `bot/test/e2e/rf60-probe.test.ts` (`RF60_ONLY=probe,busy,room`, `RF60_LOG=1`, `RF60_NOTES=<file>`) | Track RF60: the build's probe of the block's own chest first; a smelt step at a busy furnace sets its own furnace down (`foreignAt`); the fuel from home and the no-fuel line; on bds-home a build of glass whose sand and glass chests are marked, a furnace holding another's coal, `!get glass` and `!chests scan` from a closed 7 x 7 room |
 | `bot/test/unit/fd2.test.ts`, `bot/test/e2e/fd2-shear-eggs.test.ts` (`FD2_NOTES=<file>`) | the tracker, the choice of sheep, the shears, the Shearer on a fake pen, the job's shears, the replies, the eggs and their chore, `!get <colour>_wool`; on bds-home: a pen of 4 sheep (white, red, a lamb, a sheared one) and a chicken pen, the gates checked shut after each run |
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
@@ -110,6 +111,19 @@ the chores and jobs near home walk home (the home-return process, when a home is
   run ends `furnace_busy` (`the furnaces there hold things that are not mine`). The cooker remembers what it put into
   each cooker (the input, the fuel, and the input's output as its own) until it closes that cooker empty; the furnace of
   an interrupted run (`at`) is the bot's own. A restart forgets it: a cooker the bot left something in is then anyone's.
+- **A busy furnace is no refusal** (Track RF60, cook.ts `foreignAt`, tasks/process/smelt.ts): the cooker keeps the
+  cookers it found holding another's things until it opens one empty. A one-furnace smelt (a build's or `!get`'s
+  `!smelt` step included) whose run ended `furnace_busy` with nothing put sets the bot's own furnace down once (a
+  carried or stocked one, else crafted: `Smelter.placeOne`) and smelts in it alone (`CookOptions.only`), picking it up
+  at the end; the furnace the job chooses at the start (`furnaceThere`) passes over a cooker known to hold another's
+  things. On the Realm a build's `!smelt sand 4` met a furnace by the demo base holding 1 coal that was not the bot's,
+  ended `changed nothing (furnace busy)` and the build was refused.
+- **Fuel from home** (Track RF60, `SmeltDeps.fetchFuel`, commands-smelt.ts `fetchFuel`, `noFuelWords`, smelt.ts
+  `fuelNeedWords`): at home a smelt whose carried fuel is short of what the input needs takes coal, then charcoal, out
+  of the home chests before its furnace step, whatever else it fetched (before, only a smelt that fetched its input
+  took fuel: `!smelt raw_iron 12` with the iron carried and 746 coal at home fetched a furnace and ended `no fuel`).
+  With none to be had the line names the fuel: `smelt: no fuel for 12 raw_iron: 2 coal or charcoal (or 8 planks or
+  logs) wanted; none carried and none loose in the chests at home`.
 - **No furnace** (`cookFurnace`, on): with raw food and no furnace where the cook looks, the bot crafts one from 8
   cobblestone and sets it down (skills/food/furnace.ts): `!cook` always, a hunt only within reach of home and keeping 16
   cobblestone. It goes next to the bot once it stands within 3 of home (it walks there first), or next to the bot

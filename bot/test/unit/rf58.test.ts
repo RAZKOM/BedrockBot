@@ -107,10 +107,11 @@ const gotos = (calls: readonly string[]): string[] => calls.filter((c) => c.star
 describe('Track RF58 (1): a start shut in, and the marks made near the body', () => {
   it('shutNodes: every plan an exhaustive none from a standable start over at most SHUT_NODES nodes, no segment walked', () => {
     const none = (expanded: number, o: object = {}) => ({ status: 'none' as const, nodes: 1, expanded, ...o });
-    expect(SHUT_NODES).toBe(32);
+    expect(SHUT_NODES).toBe(4096); // (Track RF60: by region, whatever its size; was 32)
     expect(shutNodes([none(1), none(1), none(1)], 0)).toBe(1); // (the Realm's pocket: `no move from the start`)
     expect(shutNodes([none(12), none(30)], 0)).toBe(30);
-    expect(shutNodes([none(1), none(33)], 0)).toBeUndefined(); // a big region: only the goal is out of reach
+    expect(shutNodes([none(1), none(33)], 0)).toBe(33); // (Track RF60: an exhaustive region of 33 is shut in too)
+    expect(shutNodes([none(1), none(SHUT_NODES + 1)], 0)).toBeUndefined(); // past the bound: not judged
     expect(shutNodes([none(1, { limited: true })], 0)).toBeUndefined();
     expect(shutNodes([none(1, { unknown: true })], 0)).toBeUndefined();
     expect(shutNodes([{ status: 'none', nodes: 0, expanded: 0 }], 0)).toBeUndefined(); // (no standable start)

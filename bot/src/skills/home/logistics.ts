@@ -309,30 +309,43 @@ export function markedAway(r: ChestRecord, from: Vec3 | undefined): boolean {
 
 /**
  * Track RF59 (Realm check 55): the marked containers a build's bill asks about: those read before and marked unreachable
- * from a cell (a failed walk or a probe) whose last read holds what the bill lacks, nearest to `from` first, until the
- * build's own blocks (`need`) are met; while one is not, the inputs it is made of (`inputs`: the bill's gets) count too.
- * On the Realm a `!build fill` of 4 glass read all 17 marked chests (32.4 s) before its first line.
+ * from a cell (a failed walk or a probe) whose last read holds what the bill lacks. On the Realm a `!build fill` of 4
+ * glass read all 17 marked chests (32.4 s) before its first line.
+ * Track RF60 (Realm check 56): first those that hold the build's own blocks (`need`), nearest to `from` first until the
+ * need is met; only while it is not, those that hold the inputs it is made of (`inputs`: the bill's gets), nearest first
+ * until they are met. RF59 went nearest-first over both and stopped once the inputs were met: from the demo home the
+ * sand chest stood nearer than the glass chest, the glass chest was never probed, and the fetch planned `4 sand; smelt 4
+ * sand -> glass` with 128 glass 6 blocks off.
  */
 export function marksFor(records: readonly ChestRecord[], need: ReadonlyMap<string, number>, inputs: ReadonlyMap<string, number>, from: Vec3 | undefined): Vec3[] {
-  const left = new Map(need);
-  const leftIn = new Map(inputs);
   const holds = (r: ChestRecord, item: string): number => (r.contents[item] ?? 0) + (r.inBoxes?.[item] ?? 0);
   const d = (r: ChestRecord): number => (from ? Math.hypot(r.x + 0.5 - from.x, r.y + 0.5 - from.y, r.z + 0.5 - from.z) : 0);
+  const marked = records.filter((x) => !!x.unreachable && !!x.unreachableFrom && x.readAt > 0).sort((a, b) => d(a) - d(b));
   const out: Vec3[] = [];
+  const taken = new Set<ChestRecord>();
   const met = (m: ReadonlyMap<string, number>): boolean => [...m.values()].every((n) => n <= 0);
-  for (const r of records.filter((x) => !!x.unreachable && !!x.unreachableFrom && x.readAt > 0).sort((a, b) => d(a) - d(b))) {
-    // (the build's blocks met, or the inputs that make the rest)
-    if (met(left) || (inputs.size > 0 && met(leftIn))) break;
-    let useful = false;
-    for (const m of [left, leftIn])
-      for (const [item, n] of m) {
+  /** the marks holding what `want` still lacks, nearest first, until it is met: false when it never was. */
+  const pass = (want: ReadonlyMap<string, number>): boolean => {
+    const left = new Map(want);
+    for (const r of marked) {
+      if (met(left)) break;
+      if (taken.has(r)) continue;
+      let useful = false;
+      for (const [item, n] of left) {
         const h = n > 0 ? holds(r, item) : 0;
         if (h <= 0) continue;
         useful = true;
-        m.set(item, n - h);
+        left.set(item, n - h);
       }
-    if (useful) out.push({ x: r.x, y: r.y, z: r.z });
-  }
+      if (!useful) continue;
+      taken.add(r);
+      out.push({ x: r.x, y: r.y, z: r.z });
+    }
+    return met(left);
+  };
+  // (the build's own blocks met by the marks: the inputs that would make them are no reason to probe more)
+  if (pass(need) && need.size > 0) return out;
+  if (inputs.size > 0) pass(inputs);
   return out;
 }
 
@@ -351,7 +364,7 @@ export function markedElsewhere(r: ChestRecord, from: Vec3 | undefined): boolean
 
 /** Track RF58: a probe's search that found its start shut in (navigator.ts shutNodes): the places it holds. */
 export function probeShut(r: PathResult | undefined): number | undefined {
-  return r ? shutNodes([{ status: r.status, nodes: r.path.length, expanded: r.expanded, limited: r.limited, unknown: r.unknown }], 0) : undefined;
+  return r ? shutNodes([{ status: r.status, nodes: r.path.length, expanded: r.expanded, limited: r.limited, unknown: r.unknown, ...(r.bounded ? { bounded: true } : {}) }], 0) : undefined;
 }
 
 /**
@@ -878,6 +891,20 @@ export class HomeLogistics {
 
   /** What the autoUnload chore looks at: unloadable stacks carried and full boxes; Track V1: the spare empty boxes and the free slots. */
   /** Track RF8: the carried boxes an unload (`all`: every full one) empties first, and the stacks they hold (unloader.ts boxesToEmpty). */
+  /**
+   * Track RF60 (Realm check 56): the stacks an unload now stores, measured as its end line measures them (the items of a
+   * kind over the kind's stack size: unloadShort), out of the unload's own plan (its keep rules and the claims): the start
+   * line said `7 stacks` (the slots of unloadableStacks, a slot split by a reserve counted whole) and the end `5 stacks into
+   * 5 containers`. What no chest has room for counts too (the end line names it `left ... (no room)`).
+   */
+  planStacks(all: boolean): number {
+    const plan = this.plan(all);
+    const by = new Map<string, number>();
+    for (const m of [...plan.moves, ...plan.overflow.filter((o) => !isShulkerBox(o.name))]) by.set(m.name, (by.get(m.name) ?? 0) + m.count);
+    for (const st of plan.steps) if (st.kind === 'box' && st.produce > 0) by.set(st.item, (by.get(st.item) ?? 0) + st.produce * maxStackOf(st.item)); // (boxed with the chest's own: the end line's `boxed`)
+    return [...by].reduce((a, [n, c]) => a + Math.ceil(c / maxStackOf(n)), 0);
+  }
+
   emptied(all: boolean): { boxes: number; stacks: number } {
     // Track RF9 (W11): the stacks the emptying adds to what is stored, what the unload keeps of them left out
     const c = startCount(this.slots(), all, this.loadOpts());
@@ -2156,6 +2183,28 @@ export class HomeLogistics {
       const out: typeof reach = [];
       let probes = 0;
       let blind = false;
+      // Track RF60 (Realm check 56): the body's own start judged first: with the body out of the home area the probes start
+      // from home while every walk starts from the body. On the Realm from a closed 7x7x2 room 4 below the demo home the
+      // probes said `17 within 32 path blocks` and the scan walked to all 19 (15.6 s), each walk an exhaustive search of
+      // the room's 49 places. A probe from the body that finds it shut in (nav/shut.ts) ends the scan before any walk.
+      const shutExit = (sh: number): ScanReport => {
+        const cell = { x: Math.floor(pos!.x), y: Math.floor(pos!.y), z: Math.floor(pos!.z) };
+        rep.shutIn = { at: cell, places: sh };
+        for (const f of todo) rep.pending?.push({ ...f.p });
+        rep.probes = probes;
+        rep.probeMs = this.now() - p0;
+        this.log.info(`chests: ${shutWords(cell, sh)} (probed from where I stand): ${plural(todo.length, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
+        return finish();
+      };
+      if (pos && !fromBot && todo.length > 0) {
+        const byBody = (f: FoundContainer): number => Math.hypot(f.p.x + 0.5 - pos.x, f.p.z + 0.5 - pos.z);
+        const first = [...todo].sort((a, b) => byBody(a) - byBody(b))[0]!;
+        const rb = await this.d.probe(chestGoal(first.p), pos);
+        if (lost()) return finish('connection lost');
+        probes++;
+        const sh = probeShut(rb);
+        if (sh !== undefined) return shutExit(sh);
+      }
       // Track RF58 (Realm check 54): the marks made from one cell, within MARK_MOVED of here and in their hour: the nearest
       // of them probed from here, and when a way reaches it now, every mark made from that cell is probed again (the body
       // walks where the marking walk could not). On the Realm a resume 2.5 blocks from the closed pocket the fetch had
@@ -2320,7 +2369,8 @@ export class HomeLogistics {
           rep.shutIn = { at: cell, places: v.shut };
           for (const g of remaining) rep.pending?.push({ ...g.p });
           remaining.length = 0;
-          this.log.info(`chests: ${shutWords(cell, v.shut)}: ${plural(rep.pending?.length ?? 0, 'container')} left for a scan from elsewhere, none marked`);
+          // (Track RF60: `none marked` said of this scan; the marks kept from earlier are its unreachable count)
+          this.log.info(`chests: ${shutWords(cell, v.shut)}: ${plural(rep.pending?.length ?? 0, 'container')} left for a scan from elsewhere, none marked by this scan${rep.unreachable!.length ? ` (${rep.unreachable!.length} kept from earlier)` : ''}`);
           break;
         }
         if (v.reason.startsWith('goto:')) this.markUnreachable(f.p, f.kind, v.reason, rep, before);
@@ -3186,7 +3236,11 @@ export class HomeLogistics {
         return b ? { pos: { x: b.x, y: b.y, z: b.z }, kind: b.kind } : undefined;
       })();
       if (!src) return 'no spare shulker box';
-      const r = await this.takeSpare(src, rep, cancelled);
+      // Track RF60 (Realm check 56): with the hotbar full of what the bot keeps the spare goes into a main slot and the
+      // swap at the chest (hotbarWhileOpen, RF51) brings it into the hotbar: the farm's unload ended `box carrot: no free
+      // hotbar slot to place a shulker box from`
+      const swapIn = !this.hotbarRoom() && exchangeFor(this.d.inventory) !== undefined;
+      const r = await this.takeSpare(src, rep, cancelled, undefined, swapIn);
       if (typeof r === 'string') return r;
       box = r;
       this.stepSpare = chestKey(src.pos); // Track RF5: an empty spare left from a failure goes back there

@@ -280,7 +280,7 @@ describe('chest memory lines', () => {
     expect(lines).toHaveLength(3);
     for (const l of lines) expect(l.length).toBeLessThanOrEqual(256);
     expect(lines[0]).toMatch(/^chests: 40 unreachable: barrel 0 70 0: no path within 4000 nodes \(0 min ago\) \| /);
-    expect(lines[2]).toMatch(/ \.\.\. and \d+ more \(!chests clear forgets them, !chests scan tries again\)$/);
+    expect(lines[2]).toMatch(/ \.\.\. and \d+ more \(!chests clear unreachable forgets them, !chests scan tries again\)$/);
     const listed = lines.join(' | ').split(' | ').filter((s) => s.includes(': no path')).length;
     expect(Number(/and (\d+) more/.exec(lines[2]!)![1]) + listed).toBe(40);
     // kinds

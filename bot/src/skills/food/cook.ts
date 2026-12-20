@@ -379,6 +379,8 @@ export class Cooker {
   private readonly mine = new Map<string, Set<string>>();
   /** Track SB2: the cookers the input left by itself (a hopper or cart out of sight): left alone until a restart. */
   private readonly drained = new Set<string>();
+  /** Track RF60: the cookers last seen holding something not the bot's (left alone; seen with nothing foreign again: forgotten). */
+  private readonly foreign = new Set<string>();
 
   constructor(deps: CookerDeps) {
     this.d = deps;
@@ -589,11 +591,13 @@ export class Cooker {
       // owner's lava bucket in the fuel slot, burned by the bot's smelt): closed again, the next one
       const foreign = foreignIn(world.inventory.window(opened.id)?.slots ?? [], this.mine.get(keyOf(opened.pos)), own);
       if (foreign) {
+        this.foreign.add(keyOf(opened.pos));
         await this.close(opened);
         this.log.info(`cook: the ${opened.block.replace(/^lit_/, '')} at ${p.x} ${p.y} ${p.z} holds ${foreign} that is not mine: left alone`);
         busy = true;
         continue;
       }
+      this.foreign.delete(keyOf(opened.pos));
       res.furnace = opened.pos;
       res.block = opened.block;
       const put0 = this.put;
@@ -633,6 +637,7 @@ export class Cooker {
       }
       // Track SB1: one holding another's input (the owner's in the smoker) before anything of this run went in: the next
       // cooker that takes it (the fastest is tried first now, and a busy one ended the run with the furnace free)
+      if (r === 'furnace_busy' && this.put === put0) this.foreign.add(keyOf(opened.pos)); // (Track RF60: another's input in it)
       if (r === 'furnace_busy' && this.put === put0 && i < list.length - 1) {
         this.log.info(`cook: the ${opened.block.replace(/^lit_/, '')} at ${p.x} ${p.y} ${p.z} holds something else: the next one`);
         this.seen = undefined;
@@ -643,6 +648,14 @@ export class Cooker {
     }
     if (res.drained) return done('drained');
     return done(busy ? 'furnace_busy' : reached ? 'open_failed' : machine ? 'no_furnace' : 'unreachable');
+  }
+
+  /**
+   * Track RF60 (Realm check 56): the cooker at p held an input, fuel or output that is not the bot's when last opened (the
+   * demo furnace's 1 coal): a smelt sets down its own rather than walk to it again.
+   */
+  foreignAt(p: Vec3): boolean {
+    return this.foreign.has(keyOf(p));
   }
 
   /** Track SB2: the cooker the input left by itself this session (left alone until a restart). */

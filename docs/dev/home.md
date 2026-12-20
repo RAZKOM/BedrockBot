@@ -140,7 +140,7 @@ so a container is home storage only when a walk from home reaches it (decision 0
   bill ignored a fresh record).
 - **Unreachable memory**: the record keeps `unreachable` (the reason), `unreachableAt` and (Track RF56)
   `unreachableFrom`, the cell the probe or the walk started from, in `chests.json`; scans skip it for an hour,
-  `!chests scan` probes it again at once, a read clears it, `!chests clear` forgets it with the rest. A walk that fails
+  `!chests scan` probes it again at once, a read clears it, `!chests clear unreachable` takes the mark off, `!chests clear all` forgets it with the rest. A walk that fails
   during a scan (`goto: ...`) marks it too. Unreachable containers are never unload targets; `!stock` still counts what
   they held when read.
 - **A mark from elsewhere** (Track RF56, logistics.ts `markedAway`, `MARK_MOVED` 8): a mark whose start cell lies more
@@ -161,20 +161,26 @@ so a container is home storage only when a walk from home reaches it (decision 0
   mark with a start cell and lets the scan judge them from where the bot stands; before it chose the marks by the
   body's distance and the scan judged them from home, so a mark made 4 blocks off was never tried again.
 - **A start shut in** (Track RF58, skills/nav/shut.ts `shutNodes`, `shutWords`, `SkillResult.shut`): a walk whose
-  every plan was an exhaustive `none` from a standable start over at most `SHUT_NODES` 32 nodes, and that walked no
-  segment, failed for its start, not its goal (the bot stands in a pocket; a room or a pit of more cells is a region
-  and its marks are kept as before). A scan whose walk fails so marks nothing, puts the rest in `pending`, logs
-  `chests: I am shut in at x y z: no way out without digging: N containers left for a scan from elsewhere, none
-  marked` once and stops walking; the end line says the shut words (`ScanReport.shutIn`). Unreachable entries carry
+  every plan was an exhaustive `none` from a standable start, and that walked no segment, failed for its start, not
+  its goal: the region the body stands in has no way out, whatever its size (Track RF60: a closed room counts; the
+  bound is `SHUT_NODES` 4096, for the cost; docs/dev/pathfinding.md "A start shut in"). A scan whose walk fails so
+  marks nothing, puts the rest in `pending`, logs `chests: I am shut in at x y z: no way out without digging: N
+  containers left for a scan from elsewhere, none marked by this scan` (` (N kept from earlier)` when older marks
+  stand) once and stops walking; a scan whose probes start at home while the bot stands elsewhere first probes the
+  nearest container from the body (Track RF60: on the Realm the probes from home said 17 reachable and the walks from a
+  closed room 4 below then failed one by one), and a probe that finds the start shut in ends it the same way with no
+  walk; the end line says the shut words (`ScanReport.shutIn`). Unreachable entries carry
   `from` (`unreachableFrom`: ` from x y z`; with more places the nearest one or two to where the scan stood,
   `ScanReport.at`: ` from x y z and 1 more place`, Track RF59). On the Realm a `!chests scan` from a 1 x 1 pocket
   walked to all 19 containers, marked each for the hour and said `19 unreachable`. The home chore (Track RF59,
   `HomeChore.shutAt`) keeps the cell a scan found shut in and starts no scan of its own while the feet stand in it (on
   the Realm it scanned again 1 s after `!chests scan` had said shut in); `!get`'s take from such a start ends with the
   shut words (`WithdrawReport.shutIn`, `EnsureResult.shutIn`, commands-get.ts `shutGetLine`).
-- **The build's probe** (Track RF59, logistics.ts `marksFor`, `ScanOptions.probeOnly`, commands-build.ts `billLacks`):
-  the build's reprobe hands the scan only the marks whose last read holds what the bill lacks (its blocks to make or
-  short, else the materials it gets), nearest the body first until those are covered, and the scan runs `probeOnly`: a
+- **The build's probe** (Track RF59, RF60, logistics.ts `marksFor`, `ScanOptions.probeOnly`, commands-build.ts
+  `billLacks`): the build's reprobe hands the scan only the marks whose last read holds what the bill lacks: first
+  those holding the blocks themselves (to make or short), nearest the body first until those are covered, and only
+  when they fall short those holding the materials it gets (on the Realm the nearest-first pass over both took the sand
+  chest, met the sand, and left the chest of glass marked: the bill planned a smelt), and the scan runs `probeOnly`: a
   probe that finds the way clears the mark and the last read stands (`ScanReport.cleared`, `reprobeLine`'s `N reachable
   by plan`); nothing is walked to or read. Before any probe the controller says the job's line with its estimate
   (`BuildHost.reprobe`'s `first`). On the Realm a `!build fill` of 4 glass walked to and read all 17 marked chests in

@@ -31,7 +31,7 @@ import { FURNACE_RECALL, placedOf } from '../skills/items/placed.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { HOME_RETURN_NEAR } from '../tasks/process/food.ts';
-import { SmeltJob, SmeltProcess, type SmeltDeps, type SmeltJobResult } from '../tasks/process/smelt.ts';
+import { fuelNeedWords, SmeltJob, SmeltProcess, type SmeltDeps, type SmeltJobResult } from '../tasks/process/smelt.ts';
 import type { ItemStack } from '../world/types.ts';
 import { SmeltShell } from '../tasks/smelt-shell.ts';
 import { isShulkerBox } from '../skills/container/chest.ts';
@@ -182,8 +182,19 @@ export function smeltLine(r: SmeltJobResult): string {
   if (c.ok && !out.length && goneWords) return `smelt: ${goneWords}${where}${placed}`;
   if (c.ok) return `smelted ${out.join(', ') || 'nothing'}${where} (${Math.round(c.ticks / 20)} s${fuel.length ? `, fuel ${fuel.join(', ')}` : ''})${rest}${drained}${placed}`;
   if (c.reason === 'drained' && c.drained) return `smelt: ${drainLine(c.drained)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
+  // Track RF60 (Realm check 56): no fuel names the fuel missing, not the furnace (`no fuel (...) in the furnace at x`)
+  if (c.reason === 'no_fuel' && r.noFuel) return `smelt: ${noFuelWords(r.noFuel)}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${rest}${placed}`;
   const why = c.reason === 'no_fuel' ? 'no fuel (coal, charcoal, planks or logs)' : c.reason === 'nothing_to_cook' ? (goneWords ?? 'nothing to smelt') : c.reason === 'no_furnace' ? 'no furnace within 16 blocks of home' : c.reason === 'furnace_busy' ? 'the furnaces there hold things that are not mine' : c.reason.replace(/_/g, ' ');
   return `smelt: ${why}${out.length ? ` (smelted ${out.join(', ')} first)` : ''}${where}${rest}${drained}${placed}`;
+}
+
+/**
+ * Track RF60: the fuel a smelt lacked, in words: `no fuel for 8 raw_iron: 1 coal or charcoal (or 6 planks or logs) wanted;
+ * none carried and none loose in the chests at home` (away from home: `none carried (the chests at home are not in reach)`).
+ */
+export function noFuelWords(f: { items: number; name: string; home: number | undefined }): string {
+  const where = f.home === undefined ? 'none carried (the chests at home are not in reach)' : f.home > 0 ? 'none carried and the coal at home did not come out' : 'none carried and none loose in the chests at home';
+  return `no fuel for ${f.items} ${f.name}: ${fuelNeedWords(f.items)} wanted; ${where}`;
 }
 
 /** Inputs carried among `names` (all planned smeltables without names). */
@@ -341,6 +352,26 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     return sp.loose(item) >= before + n;
   };
   /**
+   * Track RF60 (Realm check 56): the fuel for `items` out of the home chests when the carried fuel smelts fewer (coal,
+   * else charcoal); the smelt value of the coal and charcoal loose there before (undefined: not at home).
+   */
+  const fetchFuel = async (items: number, cancelled: () => boolean): Promise<number | undefined> => {
+    const stock = homeLoose((x) => x === 'coal' || x === 'charcoal');
+    if (!stock) return undefined;
+    const atHome = [...stock].reduce((a, [k, v]) => a + v * fuelValue(k), 0);
+    const fuelItems = (): number => world.inventory.slots.slice(0, 36).reduce((a, s) => a + (s && isSmeltFuel(s.name) ? s.count * fuelValue(s.name) : 0), 0);
+    for (const f of ['coal', 'charcoal']) {
+      if (cancelled() || fuelItems() >= items) break;
+      const short = Math.ceil((items - fuelItems()) / fuelValue(f));
+      const there = stock.get(f) ?? 0;
+      if (there > 0) {
+        log.info(`smelt: ${Math.min(short, there)} ${f} out of the chests at home for ${items} items (fuel carried smelts ${fuelItems()})`);
+        await fetch(f, Math.min(short, there), cancelled);
+      }
+    }
+    return atHome;
+  };
+  /**
    * Track RF57: the input out of the home chests until `want` of `names` are carried (in their order: raw metal first),
    * then the fuel for them (coal, else charcoal) when the carried fuel smelts fewer; what is carried of `names` after.
    */
@@ -351,14 +382,7 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
       if (homeInputs([x]) <= 0) continue;
       await fetch(x, want - carriedOf(), cancelled);
     }
-    const have = carriedOf();
-    const fuelItems = (): number => world.inventory.slots.slice(0, 36).reduce((a, s) => a + (s && isSmeltFuel(s.name) ? s.count * fuelValue(s.name) : 0), 0);
-    for (const f of ['coal', 'charcoal']) {
-      if (cancelled() || fuelItems() >= have) break;
-      const short = Math.ceil((have - fuelItems()) / fuelValue(f));
-      const there = homeLoose((x) => x === f)?.get(f) ?? 0;
-      if (there > 0) await fetch(f, Math.min(short, there), cancelled);
-    }
+    await fetchFuel(carriedOf(), cancelled);
     return carriedOf();
   };
   /** One furnace crafted from what is carried, its chain first (planks, the table); `keep` cobblestone left over. */
@@ -403,7 +427,10 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     },
     makeShell: () => shell(),
     fetchInputs,
-    furnaceThere: () => furnaces()[0], // Track RF37: a `!smelt` sets its own down (picked up after) only when none stands there
+    fetchFuel, // Track RF60
+    // Track RF37: a `!smelt` sets its own down (picked up after) only when none stands there; Track RF60: one seen holding
+    // another's things is none
+    furnaceThere: () => furnaces().find((p) => !cooker.foreignAt(p)),
     log,
   });
   // the smelt shell (smeltShell): the clock from the night process, the seal from PvE
