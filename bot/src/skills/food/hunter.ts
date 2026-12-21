@@ -15,7 +15,7 @@ import { bareType, entityFeet } from '../combat/hostiles.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { countHerd, foodItemCount, pickTarget, type FoodTarget, type HerdCount } from './finder.ts';
-import { GateMisses, GATE_CROWDED, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, inPenOrRim, insidePen, walkSkips, leaveLine, type Pen } from './pen.ts';
 import type { CollectOptions } from '../collect/collect.ts';
 import { isFoodDrop, isFoodItem, sweepItems } from '../collect/sweep.ts';
 
@@ -44,7 +44,7 @@ export interface HunterDeps {
   /** the pen around a feet position; after hunting in a pen the bot walks out and closes the gate. */
   penAt?(feet: Vec3): Pen | undefined;
   /** walk out of a pen and close its gates (pen.ts leavePen). */
-  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined; open?: Vec3[] | undefined }>;
   /** close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen): true when the bot is in. */
@@ -292,7 +292,7 @@ export class Hunter {
     this.lastPen = undefined;
     if (!pen || !inPenOrRim(pen, me) || cancelled() || !this.d.leavePen) return false;
     const r = await this.d.leavePen(pen, cancelled);
-    this.log.info(`food: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
+    this.log.info(leaveLine('food', r));
     return r.ok;
   }
 }

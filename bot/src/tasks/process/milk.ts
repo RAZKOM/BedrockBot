@@ -21,6 +21,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { BUCKET, bucketCounts, candidateLine, kindsLine, MILK, MILK_RADIUS, MILK_RANGE_MAX, planMilk, type FarCandidate, type MilkResult, type MilkStep, type MilkStockInput } from '../../skills/food/milk.ts';
+import { ThreatHold } from '../../skills/food/pen.ts';
 import { AreaWatch, type ViewSource } from '../../world/seen.ts';
 import type { EntityInfo, ItemStack } from '../../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
@@ -54,7 +55,7 @@ export interface MilkDeps {
   processes: ProcessManager;
   settings: Pick<RuntimeSettings, 'get'>;
   milker: {
-    milk(o: { center: Vec3; radius: number; want: number; far?: boolean }, cancelled: () => boolean): Promise<MilkResult>;
+    milk(o: { center: Vec3; radius: number; want: number; far?: boolean; hold?: ThreatHold }, cancelled: () => boolean): Promise<MilkResult>;
     targets(center: Vec3, radius: number): EntityInfo[];
     /** the range choice (in view and seen); without it `!milk far` looks at the mobs in view only. */
     farChoice?(center: Vec3, radius: number): { target?: FarCandidate; nearest?: FarCandidate };
@@ -129,6 +130,8 @@ export interface MilkJobOptions {
   radius: number;
   /** `!milk far`: the mobs seen count too, the nearest known one is named, and the bot walks home after a far walk. */
   far?: boolean;
+  /** Track RF64: the stands for a hostile over the job's passes (MilkProcess makes one). */
+  hold?: ThreatHold;
 }
 
 /** why the milker milked fewer, in words (the radius of the job). */
@@ -225,7 +228,7 @@ export class MilkJob {
       const want = Math.min(c.empty, Math.max(0, o.keep - c.milk));
       if (want <= 0) continue;
       this.phase = 'milking';
-      const r = await d.milker.milk({ center: o.center(), radius: o.radius, want, ...(o.far ? { far: true } : {}) }, cancelled);
+      const r = await d.milker.milk({ center: o.center(), radius: o.radius, want, ...(o.far ? { far: true } : {}), ...(o.hold ? { hold: o.hold } : {}) }, cancelled);
       rep.milked += r.milked;
       for (const [k, v] of Object.entries(r.kinds)) rep.kinds[k] = (rep.kinds[k] ?? 0) + v;
       if (r.walked) rep.walked = candidateLine(r.walked);
@@ -299,7 +302,7 @@ export class MilkProcess extends BaseProcess {
   constructor(d: MilkDeps, opts: MilkJobOptions) {
     super();
     this.d = d;
-    this.job = new MilkJob(opts);
+    this.job = new MilkJob({ ...opts, hold: opts.hold ?? new ThreatHold() }); // Track RF64: one hold over every pass
     this.startMilk = bucketCounts(d.inventory.slots).milk;
     this.result = new Promise((r) => {
       this.resolve = r;

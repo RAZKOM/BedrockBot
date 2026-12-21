@@ -118,7 +118,7 @@ export type PveLoop = CombatLoop & FollowLoop & { waitTicks?(n: number): Promise
 
 /** BotSkills as PvE uses it (`BotSkills` satisfies it). */
 export interface PveSkills extends CombatMover {
-  collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean }): Promise<unknown>; // the filter (the junk stays on the ground)
+  collect(radius: number, timeoutTicks: number, opts?: { filter?: (item: ItemStack) => boolean; across?: (from: Vec3, to: Vec3) => string | undefined }): Promise<unknown>; // the filter (the junk stays on the ground); Track RF64: no walk across a pen's fence
   /** the seal-in floor places and digs (BotSkills has both). */
   place?(p: Vec3, opts?: { item?: string | string[]; look?: boolean; jump?: boolean; timeoutTicks?: number }): Promise<{ ok: boolean; reason?: string }>;
   /** (`requireHarvest`: Track M13's take-down: no block broken that drops nothing with the tools carried) */
@@ -627,6 +627,11 @@ export const ANIMAL_DEATH_R = 48;
 export const ANIMAL_DEATH_MS = 6000;
 /** Track RF63: the hostiles within this of a dead animal (blocks) are named in its line. */
 export const ANIMAL_DEATH_NEAR = 24;
+/**
+ * Track RF64 (Realm check 60: `animal: zombie_horse ... died ... burning` at dawn): the passive mobs that are undead (they
+ * burn in daylight, nobody pens them): no animal death line.
+ */
+export const UNDEAD_ANIMALS: ReadonlySet<string> = new Set(['zombie_horse', 'skeleton_horse']);
 
 /** Track RF63: what the bot knows of an animal's death (noteAnimalDeath). */
 export interface AnimalDeath {
@@ -954,6 +959,16 @@ export class PveController {
   killPen: ((e: EntityInfo, pens: boolean) => 'penned' | 'keep' | undefined) | undefined;
   /** Track RF30: a walk's crowded pen gate crossed another way (set by the food commands: food/cross.ts crossAfter). */
   penCross: ((r: SkillResult, cancelled: () => boolean) => Promise<boolean>) | undefined;
+  /**
+   * Track RF64 (registry: skills/food/gate.ts PenGateGuard.closeLeft): the pen gates a walk left open shut before the
+   * guard's fight takes the body away (RC60: a gate stood open 64 ticks while the guard fought in its gateway).
+   */
+  gateLeft: ((cancelled: () => boolean) => Promise<number> | undefined) | undefined;
+  /**
+   * Track RF64 (registry: PenGateGuard.across): why a chore's walk from `from` to `to` would go into or out of a pen, or
+   * undefined. The guard's walk to a fight's drops leaves such a drop where it lies (RC60: it walked into a pen for wool).
+   */
+  penAcross: ((from: Vec3, to: Vec3) => string | undefined) | undefined;
   /**
    * `workGuard`: the witch a fight for the work went for and has not killed: since (the first fight's end), the
    * last fight's end, the fights, the fights in a row that ended unreachable (performance.now() ms). Cleared at her death,
@@ -2053,7 +2068,7 @@ export class PveController {
     // (Track K12: the walk to the drops crosses the kill's orbs: the Mending watcher holds its piece meanwhile)
     this.collecting = true;
     try {
-      await this.mover.collect(this.collectRadius, 200, this.pickupFilter());
+      await this.mover.collect(this.collectRadius, 200, { ...this.pickupFilter(), ...(this.penAcross ? { across: this.penAcross } : {}) });
     } finally {
       this.collecting = false;
     }
@@ -2133,6 +2148,7 @@ export class PveController {
   private noteAnimalDeath(rid: bigint, st: MobState): void {
     const e = this.d.world.entities.get(rid);
     if (!e || classify(e.type) !== 'passive') return;
+    if (UNDEAD_ANIMALS.has(bareType(e.type))) return;
     const at = entityFeet(e);
     const me = this.position();
     if (dist(at, me) > ANIMAL_DEATH_R) return;
@@ -4833,8 +4849,12 @@ class GuardProcess extends BaseProcess {
     const start = c.position();
     const startedHome = home0 !== undefined && dist(start, { x: home0.x + 0.5, y: home0.y, z: home0.z + 0.5 }) <= c.guardRadius + CHASE_EXTRA;
     const held = c.junkSnapshot(); // what the fight and its collect pick up is judged against this
-    void c.combat.fight(e.runtimeId, opts).then(async (r) => {
-      if (t !== this.token) return;
+    // Track RF64 (Realm check 60: a pen gate stood open 64 ticks while the guard fought in its gateway): a gate a walk
+    // left open (the job's walk this fight took over) is shut first; none open: the fight starts at once as before
+    const shut = c.gateLeft?.(() => t !== this.token);
+    const fight: Promise<FightResult | undefined> = shut ? shut.catch(() => 0).then(() => (t === this.token ? c.combat.fight(e.runtimeId, opts) : undefined)) : c.combat.fight(e.runtimeId, opts);
+    void fight.then(async (r) => {
+      if (t !== this.token || !r) return;
       this.endedAt = performance.now();
       c.countFight(r);
       targeting.afterFight(c, e, r); // 10 s for out_of_range, none for creeper_avoided / interrupted; 30 s for unreachable, with the reason

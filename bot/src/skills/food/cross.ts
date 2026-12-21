@@ -706,7 +706,13 @@ async function step(d: PenCrossDeps, pen: Pen, dir: 'out' | 'in', cancelled: () 
 export interface LeaveResult {
   ok: boolean;
   walked: boolean;
+  /**
+   * Gates of the pen shut by the end that were open when the leave began or that its own close shut (Track RF64: by the
+   * world, so a gate the guard's watch closed during the walk out counts).
+   */
   closed: number;
+  /** Track RF64: gates of the pen still open at the end. */
+  open?: Vec3[];
   reason?: string | undefined;
   /** How the bot got out past a crowded gate: `the lure (wheat_seeds)`, `over the fence at x y z`, `forced (...)`. */
   how?: string;
@@ -728,6 +734,7 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
   // before the job leaves
   if (insidePen(pen, me)) await pickLitter(d, pen, cancelled);
   const gates = penGates(d.world, pen);
+  const open0 = gates.filter((g) => g.open).map((g) => g.p);
   const exit = penExit(pen, me, gates.map((g) => g.p));
   const walkOut = (o: GotoOptions = {}): Promise<SkillResult> => d.mover.goto({ type: 'near', p: exit, r: 1 }, { timeoutTicks: 400, closeDoors: true, ...o });
   // the gate the walk out takes: crowded already (an animal resting at it), the bot does not walk up to it and wait
@@ -796,9 +803,21 @@ export async function leavePen(d: PenCrossDeps, pen: Pen, cancelled: () => boole
     if (how) log.info(`pen: out of the pen past the crowded gate by ${how}`);
   }
   if (cancelled()) return { ok: false, walked: r.ok, closed: 0, reason: 'interrupted' };
-  const closed = await closePenGates(d, pen, cancelled);
+  const shutBy: Vec3[] = [];
+  await closePenGates(d, pen, cancelled, shutBy);
   if (r.ok && !cancelled()) await pickLitter(d, pen, cancelled); // Track RF31: a step block's drop out here
-  return { ok: r.ok, walked: true, closed, reason: r.ok ? undefined : r.reason, ...(how ? { how } : {}) };
+  const g = gatesShut(penGates(d.world, pen), open0, shutBy);
+  return { ok: r.ok, walked: true, closed: g.closed, ...(g.open.length ? { open: g.open } : {}), reason: r.ok ? undefined : r.reason, ...(how ? { how } : {}) };
+}
+
+/**
+ * Track RF64: the pen's gates by the world at the end of a leave (`end`), against those open when it began (`open0`) and
+ * those its own close shut (`shutBy`): how many of them are shut now (each gate once) and which gates are still open.
+ */
+export function gatesShut(end: readonly { p: Vec3; open: boolean }[], open0: readonly Vec3[], shutBy: readonly Vec3[]): { closed: number; open: Vec3[] } {
+  const openNow = new Set(end.filter((g) => g.open).map((g) => cellText(g.p)));
+  const shut = new Set([...open0, ...shutBy].map(cellText).filter((k) => !openNow.has(k)));
+  return { closed: shut.size, open: end.filter((g) => g.open).map((g) => g.p) };
 }
 
 /**

@@ -68,8 +68,13 @@ After a fight the walk to the drops gives way to a command you give meanwhile: t
 **An animal's death near the bot** (within 48 blocks) has a log line with what the bot knows of it: its last hurt and
 the cause the server gave, the nearest hostile, and the bot's own arrow or fight in the seconds before (`animal: chicken
 #30 died at 20261 95 -455 (hurt 0.4 s before: projectile; skeleton #42 9.1 off; no strike or arrow of mine)`). An
-animal the bot kills itself (a hunt, `!kill`) is a debug line. A pen job says every pickup that is not its own (a
-feather on `!eggs`) in the log.
+animal the bot kills itself (a hunt, `!kill`) is a debug line; an undead horse is none. A pen job says every pickup that
+is not its own (a feather on `!eggs`) in the log.
+
+**Pens.** Before a fight takes the bot away from a pen gate a walk left open, the bot shuts it. The walk to a fight's
+drops never goes into a pen with animals, nor out of one: a drop on the other side of the fence is left where it lies.
+A fight's chase waits at a pen gate with an animal at it like any walk; only the bot's own danger (low health, a
+creeper's fuse lit close by) opens it at once (docs/food.md "The pen gate").
 
 How it fights: the best sword or axe in the hotbar (it moves one in from the inventory when the hotbar has none, even with
 a full inventory); it sprints at archers; it hits a creeper and backs off until the fuse goes out, then hits again; below 10

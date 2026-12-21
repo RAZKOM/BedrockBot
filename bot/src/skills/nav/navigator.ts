@@ -736,8 +736,13 @@ export interface GateGuard {
   opened?(p: Vec3): void;
   /** the walk saw the gate at p shut again after `ticks` open. */
   closed?(p: Vec3, ticks: number): void;
-  /** a hostile near the gate at p, in words: the gate opens at once (no wait for the animals at it). */
+  /** a hostile near the gate at p, in words: a clear gate is gone through with the hand as it is (no arrive). */
   threat?(p: Vec3): string | undefined;
+  /**
+   * Track RF64: the bot's own real danger in words (low health, a creeper's fuse lit in reach): only this opens a crowded
+   * gate at once. An urgent walk or a hostile near (`threat`) waits at a crowded gate like any walk.
+   */
+  danger?(): string | undefined;
 }
 /** Track RF29: ticks a walk waits at a crowded pen gate (GateGuard.crowd) before it ends `gate_crowded` (or opens it: gateForce). */
 export const GATE_WAIT = 100;
@@ -4620,32 +4625,39 @@ export class Navigator {
   /**
    * Track RF29 (skills/food/gate.ts): the wait at a pen's gate before the walk opens it. The guard's `arrive` once, then
    * `crowd` every tick; clear, the gate may open (false). Crowded, the body stands (true) up to GATE_WAIT ticks; then the
-   * walk ends `gate_crowded` with what stood there, or with gateForce the gate opens all the same.
+   * walk ends `gate_crowded` with what stood there, or with gateForce the gate opens all the same. Track RF64 (Realm
+   * check 60: a chicken and a sheep out by gates opened at once for a zombie 6.3 off and a phantom 6.1 off): only the
+   * bot's own real danger (`danger`) opens a crowded gate at once, seen at any tick of the wait; an urgent walk or a
+   * hostile near goes through a clear gate with no wait and the hand as it is, and waits at a crowded one.
    */
   private gateWait(a: Active, run: ActionRun, p: Vec3): boolean {
     const g = this.gateGuard!;
     const at = `(${p.x}, ${p.y}, ${p.z})`;
-    // an urgent walk (the flee, a shelter run) or a hostile near: no wait for sheep, no hand swapped; closed behind all
-    // the same (scheduleClose) and an animal out still said (opened / closed)
+    // an urgent walk (the flee, a shelter run) or a hostile near: no hand swapped; closed behind all the same
+    // (scheduleClose) and an animal out still said (opened / closed)
     const hurry = a.opts.urgent ? 'an urgent walk' : g.threat?.(p);
-    if (hurry) {
+    const who = g.crowd(p);
+    if (!who && hurry) {
       run.gateOk = true;
-      const who = g.crowd(p);
-      if (who) this.log.info(`goto: the gate ${at} opened at once (${hurry}), ${who}`);
+      return false;
+    }
+    const danger = who ? g.danger?.() : undefined;
+    if (who && danger) {
+      run.gateOk = true;
+      this.log.info(`goto: the gate ${at} opened at once (${danger}), ${who}`);
       return false;
     }
     if (run.gateSince === undefined) {
       run.gateSince = a.t;
-      g.arrive?.(p);
+      g.arrive?.(p); // (a hurried walk at a crowded gate waits too: a food that tempts the animals leaves the hand)
     }
-    const who = g.crowd(p);
     const waited = a.t - run.gateSince;
     if (!who) {
       run.gateOk = true;
       if (run.gateWho !== undefined) this.log.info(`goto: the gate ${at} is clear after ${plural(waited, 'tick')}`);
       return false;
     }
-    if (run.gateWho === undefined) this.log.info(`goto: waiting at the gate ${at}: ${who}`);
+    if (run.gateWho === undefined) this.log.info(`goto: waiting at the gate ${at}: ${who}${hurry ? ` (${hurry}: no danger to me, the gate stays shut)` : ''}`);
     run.gateWho = who;
     run.started = a.t; // the wait is no overrun of the use, nor its timeout
     if (waited < (a.opts.gateWait ?? GATE_WAIT)) return true;

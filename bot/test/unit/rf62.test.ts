@@ -124,6 +124,7 @@ describe('Track RF62 (1): a job\'s walk home has the idle walk\'s bound', () => 
       picker: { pick: async () => ({ ok: true, reason: 'done', picked: { egg: 2 }, seen: 2, left: 0, pens: 0, ms: 10 }), targets: () => [] },
       position: () => ({ x: 20_100.5, y: 64, z: -380.5 }),
       home: () => ({ x: 0, y: 64, z: 0 }),
+      inventory: { slots: [] }, // (Track RF64: the job counts the eggs that came in by the world)
       afterJob: (from?: Vec3) => void froms.push(from),
     } as unknown as EggsDeps;
     const p = new EggsProcess(d, 16);

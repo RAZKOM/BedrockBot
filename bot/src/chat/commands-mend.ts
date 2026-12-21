@@ -140,6 +140,9 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
   const walkBlocked = (to: Vec3): { why: string; pending?: boolean } | undefined => {
     // Track RF31: not into a pen past its crowded gate (the walk waited there 5 s after each pen job on the Realm)
     const guard = mobility.skills.nav.gateGuard;
+    // Track RF64: nor into or out of a pen at all (RC60: the walk to orbs left a pen by its gate and a sheep went out)
+    const across = guard instanceof PenGateGuard ? guard.across(mobility.loop.state.pos, to) : undefined;
+    if (across) return { why: across };
     const penned = guard instanceof PenGateGuard ? guard.behindCrowded(to, mobility.loop.state.pos) : undefined;
     if (penned) return { why: penned };
     // Track RF34: nor into a place no walk climbs out of (a clear's pit once its stair is gone)

@@ -637,12 +637,16 @@ export function registerSmeltCommands(d: CommandDeps): SmeltControl | undefined 
     // Track RF63 (Realm check 59): planned with the fuel the cook takes out of the home chests first (the line said `a
     // furnace of mine ..., about 2 min` from a plan with no fuel carried; the run split over 2 in 80 s)
     const sw = d.settings.get('cookFurnace') ? smelter.planWhy(have, n, { fuel: plannedFuel(n) }) : {};
-    if (sw.plan) return `in ${planWords(sw.plan)}, ${smeltEta(n, sw.plan.kinds, true)}`;
+    // Track RF64 (Realm check 60: `about 60 s` for a cook of 81 s: the fuel's take, the cooker's set-down and pick-up and
+    // their walks, 19 s, were not counted): the take out of the home chests (SMELT_FETCH_S) and a cooker of its own
+    // (SPLIT_SETUP_S) in the estimate
+    const fetchS = plannedFuel(n).size > 0 ? SMELT_FETCH_S : 0;
+    if (sw.plan) return `in ${planWords(sw.plan)}, ${smeltEta(n, sw.plan.kinds, true, fetchS)}`;
     const own = ownCookerFor(names);
-    if (own) return `in my ${own.block.replace(/_/g, ' ')} at ${fmt(own.p)}, ${smeltEta(n, [own.block], false)}`;
-    if (!d.settings.get('cookFurnace')) return `in a free furnace or smoker near home, ${smeltEta(n, [FURNACE], false)}`;
+    if (own) return `in my ${own.block.replace(/_/g, ' ')} at ${fmt(own.p)}, ${smeltEta(n, [own.block], false, fetchS)}`;
+    if (!d.settings.get('cookFurnace')) return `in a free furnace or smoker near home, ${smeltEta(n, [FURNACE], false, fetchS)}`;
     const smoker = names.every((x) => cookerTakes('smoker', x)) && (carried(world.inventory.slots, 'smoker') > 0 || (homeCookers()?.get('smoker') ?? 0) > 0);
-    return `in a ${smoker ? 'smoker' : 'furnace'} of mine set down near home and picked up after, ${smeltEta(n, [smoker ? 'smoker' : FURNACE], false)}`;
+    return `in a ${smoker ? 'smoker' : 'furnace'} of mine set down near home and picked up after, ${smeltEta(n, [smoker ? 'smoker' : FURNACE], false, SPLIT_SETUP_S + fetchS)}`;
   };
   const stop = d.task.stop.bind(d.task);
   d.task.stop = () => {

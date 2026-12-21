@@ -290,8 +290,20 @@ export const afkTask: TaskDefinition = {
         me: () => mob.loop.state.pos,
         close: (q) => mob.skills.user?.useBlock(q, { want: 'closed', look: false }) ?? Promise.resolve({ ok: false }),
         tell: (m) => void ctx.chat.say(m),
+        // Track RF64: only the bot's real danger opens a crowded gate at once; the step out of a gateway before a fight
+        health: () => p.health(),
+        lowHealth: () => p.fleeHealth,
+        fusing: (rid) => p.mobs.get(rid)?.ignited === true,
+        stepTo: async (q, ticks) => (await mob.skills.goto({ type: 'block', p: q }, { allowBreak: false, allowPlace: false, timeoutTicks: ticks, closeDoors: false })).ok,
         log: ctx.logger('pen'),
       });
+      // Track RF64: a gate a walk left open is shut before the guard's fight takes the body away; a chore never walks into
+      // or out of a pen
+      p.gateLeft = (cancelled) => {
+        const g = mob.skills.nav.gateGuard as PenGateGuard;
+        return g.leftOpen().length > 0 ? g.closeLeft(cancelled) : undefined;
+      };
+      p.penAcross = (from, to) => (mob.skills.nav.gateGuard as PenGateGuard).across(from, to);
       gather = new AfkGather({
         deps: {
           skills: settingsMover(mob.skills, settings),

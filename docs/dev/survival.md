@@ -1065,7 +1065,12 @@ skills/fish/fisher.ts. The place (`findFishSpot`): a standing cell on solid grou
 clear of every block and floats where the water is 2 deep and goes on `FLOAT_MARGIN` (0.7) round it, also when it is
 thrown `FLIGHT_SPREAD` (8 %) slower or faster; the water's top at most `FISH_DROP_MAX` (4) under the feet; nearest
 home first. The stands tried are the cells within 9 of deep water, nearest first, at most 48 of them and 12 000
-flights a search (a dry shore costs no more). Of a stand's casts (the yaws toward the water in reach, 5 degrees apart;
+flights a search (a dry shore costs no more). Track RF64 (`STAND_FAIL_NEAR` 2, `FishSearchInfo`; Realm check 60: `!fish`
+from home said `no open water within 32` with a pond 30 off, its tries spent on the lawn cells by a narrow arm of it):
+only a stand with water in reach counts as one of the 48, a stand none of whose casts works passes over the stands
+within 2 of it (1 up or down) for the rest of the search, and a search that found water but no stand names the water
+(`no stand within 32 blocks casts into the water (12 stands tried); the nearest open water is at x y z, 9 blocks
+off`). Of a stand's casts (the yaws toward the water in reach, 5 degrees apart;
 pitches -10 to 60 by 5) the one with the most water round where it floats (to 1.45) wins, then the one that floats
 nearest 7 blocks out. The spot carries the aim (`FishSpot.aim`: yaw, pitch, where it floats and the eye it was
 planned from); a body more than 0.25 off that eye has its pitch found again from where it stands (`aimFrom`).

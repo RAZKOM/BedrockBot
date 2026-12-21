@@ -43,9 +43,11 @@ kills one. `!stop` ends a hunt, a fishing, a shearing, an egg round, a cook or a
   4 items (none_left); foodStock 40, ...; 1 herd(s) remembered within 200; autoBreed off, chorePen none`.
 - `!food herds`: `food: 2 herd(s) remembered: 120 -60 4 (118 blocks, 3 min ago): cow 4 | ...` (wild counts, then
   `pen cow 3`).
-- `!cook`: `cooking 8 beef in a furnace of mine set down near home and picked up after, about 80 s`, then `cooked 8
+- `!cook`: `cooking 8 beef in a furnace of mine set down near home and picked up after, about 2 min`, then `cooked 8
   cooked_beef in the furnace at 7 -60 9 (80 s, fuel 1 coal); furnace placed at 7 -60 9 and picked up again; food
-  carried 64 points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. A smoker it carries or
+  carried 64 points`. A furnace cooks an item in 10 s, a smoker in 5 s; the bot waits by it. The estimate counts the
+  set-down and pick-up of a cooker of its own (15 s) and the take of fuel out of the home chests (10 s): on a Realm a
+  cook said `about 60 s` and took 81 s before. A smoker it carries or
   finds in the home chests goes down for food before a furnace; more than 8 items are split over up to `smeltCookers`
   cookers of its own (smokers first, as `!smelt` splits). A cooker of its own already standing near home is used and
   left standing. The start line's plan counts the coal the cook takes out of the home chests first, so it says the
@@ -127,14 +129,28 @@ pen, a fight that chases into one, `!goto` and the walk home. For each pass the 
    server the gate stood open about 0.75 s a pass, where it was 1.1 s before.
    When a walk stops just past the gate or is cut short (a fight takes over its chase, a pickup ends there), the bot
    closes the gate itself about half a second after its body is clear of the gateway, within reach. If it is not back
-   within 30 s, it says the gate was left open.
+   within 30 s, it says the gate was left open. Before a fight takes the bot away from such a gate, it shuts the gate
+   first, stepping out of the gateway to the side it stands on (log: `pen: the gate at ... a walk left open is shut
+   before the fight`). On a Realm a gate stood open 64 ticks while the bot fought in its gateway.
 4. **Checks the count.** A second after the gate shut, it looks for any animal of the pen that is now outside. If one
    got out, one line says so: `pen: a chicken got out by the gate at 20264 95 -462; not chased`. The bot does not
    chase or kill it.
 
-**Danger comes first.** When the bot is fleeing, running to shelter or to heal at home, stepping back in a fight, or
-when a hostile is within 16 blocks of the gate, it does not wait for the animals and keeps its hand as it is: the gate
-opens at once. It is still closed behind, and an animal that got out is still said.
+**Only real danger opens a crowded gate.** With an animal at the gate, the bot opens it at once only when it is itself
+in danger: its health is under `fleeHealth`, or a creeper with its fuse lit is within 6 blocks
+(`goto: the gate (...) opened at once (health 5.0, under 8), a chicken 0.4 from it`). A hostile near the gate, a fight's
+chase, the flee, a run to shelter or home is no reason: the bot waits at the crowded gate like any walk, then crosses
+another way (below) or fights from where it stands (`goto: waiting at the gate (...): a sheep 1.0 from it (a zombie
+6.3 off: no danger to me, the gate stays shut)`). On a Realm a chicken and a sheep got out by gates opened at once for a
+zombie 6 blocks off and a phantom. Through a clear gate such a walk goes at once with its hand as it is. The gate is
+still closed behind, and an animal that got out is still said.
+
+**No chore crosses a pen's fence.** Walks the bot makes by itself for a chore (the pickup after a guard's fight, the
+walk to experience orbs for Mending) never go into a pen that holds animals, nor out of one: what lies on the other side
+of the fence is left where it lies (log: `collect: white_wool at ... not walked to (it lies in the pen at ... (no chore
+walks into a pen)): left where it lies`). On a Realm the pickup after a fight walked into a pen for wool, and the orb
+walk then left it by the gate as a sheep went out. A job that works in the pen (shearing, eggs, milk, breeding, the
+hunt in a pen) and your own commands still go in.
 
 Every walk closes a pen's gate behind it, even with `closeDoors` off. Even standing in the open gateway, the bot does
 not stop animals: in a test, chickens and lambs slipped past it.
@@ -289,7 +305,16 @@ shear: 2 sheep sheared (1 white, 1 red), 5 wool picked up (3 white, 2 red) in 12
   attacks a sheep for its wool here; the sheep stays, grows its wool back by eating grass and can be shorn again.
 - **The wool**: a sheep drops 1 to 3 wool of its colour; the bot picks it up round the sheep before the next one.
 - **The pen**: it goes in and out by the pen gate rule ("The pen gate" above) and closes the gate again after each
-  pickup. A sheep that slips out anyway is said and not chased.
+  pickup. A sheep that slips out anyway is said and not chased. The log line for the walk out counts the gates by the
+  world (`shear: left the pen (1 gate closed)`, `...; a gate still open at x y z`), and says `stayed in the pen
+  (<why>; ...)` when the bot did not get out.
+- **A hostile near** (at night): the bot stands where it is up to 10 s for it to go, or for the guard's fight, then
+  shears on; the fight's pause is no end either, the job goes on after it. It stops (`hostile`) only when the hostile
+  stays, or after 4 such stands in one job. On a Realm night shearings ended at the first hostile after 2 of 14 and 1
+  of 14 sheep before.
+- **The count**: a sheep the world shows sheared counts even when a fight cut the pass right after the click, and the
+  wool counted is what came into the inventory since the command (wool the guard's pickup brought in too). On a Realm a
+  shearing of 2 said `1 sheep sheared` before.
 - **The shears**: the best pair carried, else one from its boxes or the chests at home, else it crafts a pair from 2
   iron ingots it carries. With none to be had it refuses before it starts; shears in the home chests out of reach are
   said (`!get shears` there). Unbreaking or Mending first, then the least worn; never a pair worn down to `toolWearLimit`.
@@ -309,6 +334,10 @@ eggs: 5 eggs (4 egg, 1 brown egg) picked up in 9 s, 1.8 s an egg; 19 carried
 ```
 
 - A pen is entered and left by the pen gate rule ("The pen gate" above), and its gate is closed again after the pickup.
+- A hostile near stands the job as for the shearing (up to 10 s, 4 times a job; a fight between is no end). The end
+  line counts the job as a whole by the world: the eggs that came in since the command over every pass, every egg seen
+  once (on a Realm `eggs: none picked up of 1 seen` came after a first pass took 2). An egg laid after the bot's last
+  look is said as new, not as one it failed to reach: `...; 1 left lying, new since I looked`.
 - Eggs are kept: they are never thrown as junk (cake and pumpkin pie need them). They stack to 16, so a full stack
   takes a new slot; with no room for an egg the rest are left lying and the end line says how many.
 - Eggs the bot threw itself are not picked up again.
@@ -344,6 +373,7 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `usage: !food [n 1..64] \| status` | n is 1 to 64 |
 | `cook: no raw food` | nothing to cook |
 | `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea; the hook floats where the water is 2 deep for 0.7 blocks round it, so a pond needs 3 x 3 of water 2 deep when its water is level with the bank (the top a block under the feet); a pond whose water lies lower needs 4 x 4 (its top 2 or 3 under the feet) or 5 x 5 (4 under) for the cast to clear its edge, and the water's top may be at most 4 under the feet |
+| `fish: no stand within 32 blocks casts into the water (12 stands tried); the nearest open water is at x y z, 9 blocks off` | water was found, but no place to stand casts into it (a narrow arm, water under a roof or walled in); a stand whose cast fails passes over the stands round it (2 blocks), so farther water is reached before the 48 tries run out. `!goto` nearer the water you mean, then `!fish` |
 | `...; N stands whose casts did not reach the water left for an hour` | every stand of that water near was tried in the last hour: try another pond, or a bank not beside those |
 | `fish: no stand by the water within 32 blocks that I can walk to without digging (3 stands tried: ...)` | every stand near is walled in or out of a short walk: open a way, or take it to other water |
 | `fish: no fishing rod (carried or in the chests at home)` | give it a rod (3 sticks and 2 string) |

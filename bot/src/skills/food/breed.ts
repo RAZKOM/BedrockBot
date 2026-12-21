@@ -24,7 +24,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { foodKindOf } from './finder.ts';
-import { GateMisses, GatePast, inPenOrRim, insidePen, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GatePast, inPenOrRim, insidePen, walkSkips, leaveLine, type Pen } from './pen.ts';
 
 /** What each food animal eats to breed (Bedrock item ids without the namespace), preferred first. */
 export const BREED_FOOD: Readonly<Record<string, readonly string[]>> = {
@@ -177,7 +177,7 @@ export interface BreederDeps {
   /** The pen around a feet position (the bot's: after feeding inside a pen it walks out, closing the gate). */
   penAt?(feet: Vec3): Pen | undefined;
   /** Walk out of a pen and close its gates (pen.ts leavePen). */
-  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined; open?: Vec3[] | undefined }>;
   /** Close the open gates of a pen within reach (pen.ts closePenGates); after walking into a pen. */
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
@@ -647,7 +647,7 @@ export class Breeder {
     const pen = this.d.penAt?.(mid) ?? this.d.penAt?.(me);
     if (pen && inPenOrRim(pen, me) && this.d.leavePen) {
       const r = await this.d.leavePen(pen, cancelled);
-      this.log.info(`breed: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
+      this.log.info(leaveLine('breed', r));
       return;
     }
     // Track RF31: fed over the fence, the pair in a pen and the bot out of it: the fence keeps it clear (RC31: a walk to

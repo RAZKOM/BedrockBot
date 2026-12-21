@@ -286,16 +286,36 @@ export function ringOf(b: Box, near: Vec3): { cells: { x: number; z: number }[];
  * on the bottom layer's floor (depth - 1 treads). A spiral comes round to a column every perimeter
  * (at least 4) blocks: the 3 cells over each tread stay open for the body.
  */
-export function staircase(b: Box, near: Vec3): Vec3[] {
-  const depth = b.max.y - b.min.y + 1;
+export function staircase(b: Box, near: Vec3, top = b.max.y): Vec3[] {
+  const depth = top - b.min.y + 1;
   const { cells, cycle } = ringOf(b, near);
   const out: Vec3[] = [];
   for (let p = 0; p < depth - 1; p++) {
     if (!cycle && p >= cells.length) break;
     const c = cells[p % cells.length]!;
-    out.push({ x: c.x, y: b.max.y - 1 - p, z: c.z });
+    out.push({ x: c.x, y: top - 1 - p, z: c.z });
   }
   return out;
+}
+
+/**
+ * Track RF64 (Realm check 60: a 5x3x5 box whose top two layers were open air over the grass got its first tread and its
+ * stair head in the air: the climb out pillared 2 cobblestone outside the box up to a head floating at y 98, and the job
+ * stopped after 1 cell, `no way out below y 97: the tread at ... is open (air)`): the layer the stairs start from. The
+ * box's top layer when the ground beside the first tread's column holds a floor there (`floor`) with room over it
+ * (`open`), as a box dug from the surface has; else, down through the layers where that column is open air inside the
+ * box too, the first one with such ground beside it (the layers above are open air: no stairs needed). A column solid
+ * inside the box with no ground beside it (a box by a drop), or no ground found: the top layer, as before.
+ */
+export function stairTop(b: Box, near: Vec3, floor?: (p: Vec3) => boolean, open?: (p: Vec3) => boolean): number {
+  if (!floor) return b.max.y;
+  const c = ringOf(b, near).cells[0]!;
+  const sides = SIDES.map(([dx, dz]) => ({ x: c.x + dx, z: c.z + dz })).filter((q) => q.x < b.min.x || q.x > b.max.x || q.z < b.min.z || q.z > b.max.z);
+  for (let y = b.max.y; y >= b.min.y; y--) {
+    if (sides.some((q) => floor({ x: q.x, y, z: q.z }) && (!open || open({ x: q.x, y: y + 1, z: q.z })))) return y;
+    if (floor({ x: c.x, y, z: c.z })) return b.max.y; // solid inside with no ground beside: as before
+  }
+  return b.max.y;
 }
 
 /**
@@ -303,13 +323,13 @@ export function staircase(b: Box, near: Vec3): Vec3[] {
  * ground at the box's top (y max + 1): an open one (`open`: feet and head clear) first, then the side
  * nearest `near`. The bot steps from it down onto the first tread, and climbs back to it at the end.
  */
-export function stairHead(b: Box, near: Vec3, open?: (p: Vec3) => boolean): Vec3 {
+export function stairHead(b: Box, near: Vec3, open?: (p: Vec3) => boolean, top = b.max.y): Vec3 {
   const c = ringOf(b, near).cells[0]!;
   const out: Vec3[] = [];
   for (const [dx, dz] of SIDES) {
     const x = c.x + dx;
     const z = c.z + dz;
-    if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) out.push({ x, y: b.max.y + 1, z });
+    if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) out.push({ x, y: top + 1, z });
   }
   const d = (p: Vec3) => Math.hypot(p.x + 0.5 - near.x, p.z + 0.5 - near.z) + (open && !open(p) ? 1000 : 0);
   out.sort((p, q) => d(p) - d(q));
@@ -337,6 +357,8 @@ export interface QuarrySpec {
   tunnel?: { dir: Dir; w: number; h: number; len: number };
   /** Quarry: the parts each layer is dug in (slices = layers x parts); 1 or undefined: a layer at once. */
   parts?: number;
+  /** Quarry, Track RF64: the layer the stairs start from (stairTop) when it is under the box's top; undefined: the top. */
+  top?: number;
 }
 
 export type ParseResult = { spec: QuarrySpec } | { error: string };
@@ -349,12 +371,35 @@ const int = (s: string | undefined): number | undefined => {
   return Number(s);
 };
 
-/** A quarry spec over a box, with the staircase from the corner nearest `feet` (`open`: stairHead's). */
-export function quarrySpec(box: Box, feet: Vec3, open?: (p: Vec3) => boolean): QuarrySpec {
+/**
+ * A quarry spec over a box, with the staircase from the corner nearest `feet` (`open`: stairHead's). Track RF64: with
+ * `floor` (a cell holds a floor), the stairs start from stairTop's layer and the stair head stands on ground (a side
+ * with a floor under it first).
+ */
+export function quarrySpec(box: Box, feet: Vec3, open?: (p: Vec3) => boolean, floor?: (p: Vec3) => boolean): QuarrySpec {
   const near = { x: feet.x + 0.5, y: feet.y, z: feet.z + 0.5 };
   const corner = ringOf(box, near).cells[0]!; // the first tread's column: every layer starts at the stairs
   const parts = partsPerLayer(box);
-  return { kind: 'quarry', label: `quarry ${sizeLabel(box)}`, box, slices: quarrySlices(box, corner), keep: staircase(box, near), start: { ...feet }, exit: stairHead(box, near, open), ...(parts > 1 ? { parts } : {}) };
+  const top = stairTop(box, near, floor, open);
+  const stand = floor ? (p: Vec3): boolean => (open?.(p) ?? true) && floor({ ...p, y: p.y - 1 }) : open;
+  return { kind: 'quarry', label: `quarry ${sizeLabel(box)}`, box, slices: quarrySlices(box, corner), keep: staircase(box, near, top), start: { ...feet }, exit: stairHead(box, near, stand, top), ...(parts > 1 ? { parts } : {}), ...(top < box.max.y ? { top } : {}) };
+}
+
+/**
+ * Track RF64 (Realm check 60: the site check took a box the job then left after 1 cell, `no way out below y 97: the tread
+ * at ... is open (air)`): the first tread of the stairs that is open (air, a cave) or holds a liquid now, by wayOut's
+ * own words, and the layer the job would stop above (`below`: the stop's `no way out below y N`). `first`: it is the
+ * first tread the job needs (it would stop at its first layer under the stair top). undefined: every tread is solid.
+ */
+export function stairsBroken(spec: QuarrySpec, blockAt: (p: Vec3) => BlockLike | undefined): { why: string; below: number; first: boolean } | undefined {
+  for (let p = 0; p < spec.keep.length; p++) {
+    const t = spec.keep[p]!;
+    const b = blockAt(t);
+    if (!b) continue; // not loaded: wayOut looks again when it is
+    const why = isLiquid(b) ? `${b.name} in the tread at ${fmtCell(t)}` : b.boxes.length === 0 ? `the tread at ${fmtCell(t)} is open (${b.name})` : undefined;
+    if (why) return { why, below: t.y + 1, first: p === 0 };
+  }
+  return undefined;
 }
 
 /** A box read from the start of a command's words: the box, how many words it took, and the direction of a `here` box. */
@@ -395,7 +440,7 @@ export function parseBoxWords(args: readonly string[], feet: Vec3, yaw: number |
 }
 
 /** `!quarry` arguments (without stop / status). `yaw`: the bot's (the direction of `here` without one); `open`: stairHead's. */
-export function parseQuarryArgs(args: readonly string[], feet: Vec3, yaw: number | undefined, open?: (p: Vec3) => boolean): ParseResult {
+export function parseQuarryArgs(args: readonly string[], feet: Vec3, yaw: number | undefined, open?: (p: Vec3) => boolean, floor?: (p: Vec3) => boolean): ParseResult {
   const here = (args[0] ?? '').toLowerCase() === 'here';
   if (here ? args.length < 4 || args.length > 5 : args.length !== 6) return { error: QUARRY_USAGE };
   const r = parseBoxWords(args, feet, yaw, QUARRY_USAGE);
@@ -403,7 +448,7 @@ export function parseQuarryArgs(args: readonly string[], feet: Vec3, yaw: number
   if (r.used < args.length) return { error: `quarry: "${args[r.used]}" is no direction (north, south, east, west)` };
   const why = checkQuarryBox(r.box);
   if (why) return { error: `quarry: ${why}` };
-  const spec = quarrySpec(r.box, feet, open);
+  const spec = quarrySpec(r.box, feet, open, floor);
   return { spec: here && r.dir ? { ...spec, dir: r.dir } : spec };
 }
 
@@ -737,7 +782,9 @@ export class QuarryJob {
    */
   wayOut(i: number): string | undefined {
     const exit = this.spec.exit;
-    if (exit && i > 0)
+    // Track RF64: the treads a layer needs count from the stair top (stairTop): the layers over it need none
+    const need = Math.max(0, (this.spec.top ?? this.spec.box.max.y) - (this.spec.box.max.y - i));
+    if (exit && need > 0)
       for (const c of [exit, { ...exit, y: exit.y + 1 }]) {
         const a = this.h.blockAt(c);
         if (!a) return `the stair head ${fmtCell(c)} is not loaded`;
@@ -745,7 +792,7 @@ export class QuarryJob {
         const why = a.boxes.length > 0 ? this.climbRule(c, true) : undefined;
         if (why !== undefined && why !== 'air') return `${a.name} at the stair head ${fmtCell(c)} stays (${why})`;
       }
-    for (const t of this.spec.keep.slice(0, i)) {
+    for (const t of this.spec.keep.slice(0, need)) {
       const b = this.h.blockAt(t);
       if (!b) return `the tread at ${fmtCell(t)} is not loaded`;
       if (isLiquid(b)) return `${b.name} in the tread at ${fmtCell(t)}`;

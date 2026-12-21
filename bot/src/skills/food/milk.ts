@@ -23,7 +23,7 @@ import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../world/types.t
 import { bareType, entityFeet, entitySize, isPlayerEntity } from '../combat/hostiles.ts';
 import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
-import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, leaveLine, type Pen, type ThreatHold } from './pen.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
 export const MILK = 'milk_bucket';
@@ -331,7 +331,7 @@ export interface MilkerDeps {
   /** The pen of a mob, and the pen around a feet position (food/pen.ts). */
   penOf?(e: EntityInfo): Pen | undefined;
   penAt?(feet: Vec3): Pen | undefined;
-  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined; open?: Vec3[] | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
@@ -357,6 +357,8 @@ export interface MilkOptions {
    * vertical limit is MILK_FAR_DY, and the nearest known one is named when none is within the radius.
    */
   far?: boolean;
+  /** Track RF64: the job's stands for a hostile (pen.ts ThreatHold); without one a hostile ends the pass at once. */
+  hold?: ThreatHold | undefined;
 }
 
 export type MilkReason = 'done' | 'no_bucket' | 'no_mob' | 'hostile' | 'refused' | 'interrupted' | 'night' | 'walk_failed';
@@ -524,8 +526,14 @@ export class Milker {
       if (cancelled()) return finish('interrupted');
       const threat = this.d.threat?.();
       if (threat) {
-        res.threat = threat;
-        return finish('hostile');
+        // Track RF64: stand for it (the guard fights it meanwhile) and go on, or end when it stays
+        const h = o.hold ? await o.hold.hold({ job: 'milk', why: threat, threat: () => this.d.threat?.(), cancelled, waitTicks: (n) => this.d.loop.waitTicks(n), log: (l) => this.log.info(l) }) : 'stays';
+        if (h === 'cancelled') return finish('interrupted');
+        if (h === 'stays') {
+          res.threat = this.d.threat?.() ?? threat;
+          return finish('hostile');
+        }
+        continue;
       }
       if (bucketCounts(this.d.inventory.slots).empty <= 0) return finish(res.milked > 0 ? 'done' : 'no_bucket');
       const target = this.targets(o.center, o.radius)[0];
@@ -689,7 +697,7 @@ export class Milker {
     const pen = pens.find((p) => inPenOrRim(p, me));
     if (pen && this.d.leavePen) {
       const r = await this.d.leavePen(pen, cancelled);
-      this.log.info(`milk: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
+      this.log.info(leaveLine('milk', r));
       return;
     }
     // outside every pen: a gate it opened and walked back out of is closed when within reach

@@ -10,7 +10,7 @@
 import { foodControllerOf } from './commands-food.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { homeControlOf } from './commands-home.ts';
-import { findFishSpot, findFishSpots, Fisher, FISH_ROD, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
+import { findFishSpots, Fisher, FISH_ROD, type FishCells, type FishSearchInfo, type FishSpot } from '../skills/fish/fisher.ts';
 import { bestRod, FishJob, parseFishArgs, rankStands, rodLeft, FISH_DEFAULT_N, FISH_MAX_MIN, FISH_MAX_N, FISH_PROBE_STANDS, type FishJobDeps } from '../skills/fish/job.ts';
 import { pathBlocks, probePath } from '../skills/home/reach.ts';
 import { nearWay } from '../skills/nav/nearway.ts';
@@ -109,21 +109,28 @@ export function registerFishCommands(d: CommandDeps): FishControl | undefined {
   const keyOf = (p: Vec3): string => `${p.x},${p.y},${p.z}`;
   const markUnreached = (p: Vec3): void => void unreached.set(keyOf(p), { ...p });
   const skipOf = (skip?: (stand: Vec3) => boolean) => (p: Vec3): boolean => isBad(p) || unreached.has(keyOf(p)) || (skip?.(p) ?? false);
-  const noWater = (at: Vec3, r: number): string => {
+  const noWater = (at: Vec3, r: number, info?: FishSearchInfo): string => {
     const left = [...bad.values()].filter((b) => Math.hypot(b.at.x - at.x, b.at.z - at.z) <= r + 1).length;
     const gone = [...unreached.values()].filter((b) => Math.hypot(b.x - at.x, b.z - at.z) <= r + 1).length;
-    return `no open water within ${r} blocks a cast reaches (2 deep, a dry bank by it)${left ? `; ${plural(left, 'stand')} whose casts did not reach the water left for an hour` : ''}${gone ? `; ${plural(gone, 'stand')} no walk reached left` : ''}`;
+    const tail = `${left ? `; ${plural(left, 'stand')} whose casts did not reach the water left for an hour` : ''}${gone ? `; ${plural(gone, 'stand')} no walk reached left` : ''}`;
+    // Track RF64: water was found but no stand cast to it: said with where the water is (`!goto` nearer, then `!fish`)
+    if (info?.water) return `no stand within ${r} blocks casts into the water (${plural(info.tried, 'stand')} tried); the nearest open water is at ${info.water.x} ${info.water.y} ${info.water.z}, ${Math.round(Math.hypot(info.water.x - at.x, info.water.z - at.z))} blocks off${tail}`;
+    return `no open water within ${r} blocks a cast reaches (2 deep, a dry bank by it)${tail}`;
   };
   /** The nearest place to fish by the cast's rules (no walk looked at: the chore's quick look, `!fish`'s first). */
-  const spot = (at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string => findFishSpot(cells, at, r, 8, skipOf(skip)) ?? noWater(at, r);
+  const spot = (at: Vec3, r: number, skip?: (stand: Vec3) => boolean): FishSpot | string => {
+    const info: FishSearchInfo = { tried: 0 };
+    return findFishSpots(cells, at, r, 8, skipOf(skip), 1, info)[0] ?? noWater(at, r, info);
+  };
   /**
    * Track RF62: the place to fish with the shortest walk from the body: up to FISH_PROBE_STANDS stands by the cast's rules,
    * nearest first, each probed by a plan bounded by `nearWay` with no digging (rankStands). A probe cut short (unloaded
    * world, its budget) is kept as a last choice; with none found: why.
    */
   const spotWalk = async (at: Vec3, r: number, skip?: (stand: Vec3) => boolean, cancelled: () => boolean = () => false): Promise<FishSpot | string> => {
-    const cands = findFishSpots(cells, at, r, 8, skipOf(skip), FISH_PROBE_STANDS);
-    if (cands.length === 0) return noWater(at, r);
+    const info: FishSearchInfo = { tried: 0 };
+    const cands = findFishSpots(cells, at, r, 8, skipOf(skip), FISH_PROBE_STANDS, info);
+    if (cands.length === 0) return noWater(at, r, info);
     const nav = d.skills?.nav;
     if (!nav) return cands[0]!;
     const me = { ...mobility.loop.state.pos };

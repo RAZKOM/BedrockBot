@@ -231,16 +231,32 @@ export function walkSkips(r: SkillResult): r is Extract<SkillResult, { ok: false
 // Track RF30: the walk out of a pen (`leavePen`) and into one past a crowded gate (`enterPen`) are in cross.ts.
 
 /** Close every open gate of the pen within reach (4.5 blocks) of the bot. Returns how many were closed. */
-export async function closePenGates(d: PenLeaveDeps, pen: Pen, cancelled: () => boolean): Promise<number> {
+export async function closePenGates(d: PenLeaveDeps, pen: Pen, cancelled: () => boolean, out?: Vec3[]): Promise<number> {
   let closed = 0;
   for (const g of penGates(d.world, pen)) {
     const here = d.position();
     if (!g.open || !d.mover.useBlock || Math.hypot(g.p.x + 0.5 - here.x, g.p.z + 0.5 - here.z) > 4.5) continue;
     const u = await d.mover.useBlock(g.p, { want: 'closed' });
-    if (u.ok) closed++;
+    if (u.ok) {
+      closed++;
+      out?.push(g.p);
+    }
     if (cancelled()) break;
   }
   return closed;
+}
+
+/**
+ * Track RF64 (Realm check 60: `shear: left the pen (ok, 0 gate(s) closed)` while the guard's watch closed the gate the
+ * walk in had left open; `eggs: left the pen (gate_crowded, ...)` while the bot stayed in): a pen job's line for its walk
+ * out (cross.ts leavePen's result), by the world: the gates shut since the leave began (by its walk, its close, or the
+ * guard's watch) and any still open; `stayed in the pen` when it did not get out.
+ */
+export function leaveLine(job: string, r: { ok: boolean; closed: number; reason?: string | undefined; open?: readonly Vec3[] | undefined }): string {
+  const n = r.closed;
+  const open = r.open?.length ? `; ${r.open.length === 1 ? 'a gate' : `${r.open.length} gates`} still open at ${r.open.map((p) => `${p.x} ${p.y} ${p.z}`).join(', ')}` : '';
+  const shut = `${n} gate${n === 1 ? '' : 's'} closed${open}`;
+  return r.ok ? `${job}: left the pen (${shut})` : `${job}: stayed in the pen (${r.reason ?? 'failed'}; ${shut})`;
 }
 
 /** Strictly inside the pen's interior box (not on the fence line). */
@@ -355,5 +371,57 @@ export class GatePast {
       if (l.ok && !cancelled()) r = await o.approach();
     }
     return r;
+  }
+}
+
+/** Track RF64: ticks a pen job stands for a hostile (its fight left to the guard) before the hostile ends the job. */
+export const PEN_THREAT_WAIT = 200;
+/** Track RF64: the stands for a hostile one pen job makes over all its passes; past them a hostile ends it at once. */
+export const PEN_THREAT_WAITS = 4;
+/** Track RF64: the hostile is asked for this often (ticks) during a stand. */
+export const PEN_THREAT_STEP = 5;
+
+/**
+ * Track RF64 (Realm check 60: at night `!eggs` ended after 2 eggs, `!shear` after 2 of 14 and 1 of 14, each at the first
+ * hostile its pass saw right after a guard fight, and none went on): a pen job (eggs, shear, milk) that sees a hostile
+ * stands where it is instead of ending: the guard's fight takes the body meanwhile (the pass ends `interrupted` and the
+ * job goes on after the fight, as after any pre-emption), or the hostile goes and the pass goes on. The job ends
+ * `hostile` only when the hostile stays PEN_THREAT_WAIT ticks, or once it stood PEN_THREAT_WAITS times. One per job (its
+ * process keeps it over its passes).
+ */
+export class ThreatHold {
+  /** Stands made so far. */
+  waits = 0;
+  readonly max: number;
+  readonly ticks: number;
+
+  constructor(max = PEN_THREAT_WAITS, ticks = PEN_THREAT_WAIT) {
+    this.max = max;
+    this.ticks = ticks;
+  }
+
+  /**
+   * `why`: the hostile seen. `clear`: it is gone, the pass goes on; `cancelled`: the pass was stopped (the guard's fight
+   * took the body); `stays`: the job ends `hostile`.
+   */
+  async hold(o: { job: string; why: string; threat: () => string | undefined; cancelled: () => boolean; waitTicks: (n: number) => Promise<void>; log?: (line: string) => void }): Promise<'clear' | 'cancelled' | 'stays'> {
+    const log = o.log ?? (() => undefined);
+    if (this.waits >= this.max) {
+      log(`${o.job}: ${o.why}: stopping (stood for a hostile ${this.max} times in this job)`);
+      return 'stays';
+    }
+    this.waits++;
+    log(`${o.job}: ${o.why}: standing up to ${Math.round(this.ticks / 20)} s for it to go or for the guard's fight (${this.waits} of ${this.max})`);
+    for (let t = 0; t < this.ticks; ) {
+      await o.waitTicks(PEN_THREAT_STEP);
+      t += PEN_THREAT_STEP;
+      if (o.cancelled()) return 'cancelled';
+      if (!o.threat()) {
+        log(`${o.job}: no hostile after ${(t / 20).toFixed(1)} s: going on`);
+        return 'clear';
+      }
+    }
+    log(`${o.job}: ${o.threat() ?? o.why} still there after ${Math.round(this.ticks / 20)} s: stopping`);
+    return 'stays';
   }
 }

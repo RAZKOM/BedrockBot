@@ -217,6 +217,7 @@ export function registerShearCommands(d: CommandDeps, extra: ShearCommandExtra =
     closeGates: (pen, cancelled) => closePenGates(penMove, pen, cancelled),
     ignore: (rid) => thrownFor(inv)?.has(rid) ?? false,
     threat: cuts,
+    waitTicks: (n) => mobility.loop.waitTicks(n), // Track RF64: the stand for a hostile
     log,
   });
   const eggDeps: EggsDeps = {

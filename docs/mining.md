@@ -147,7 +147,11 @@ by block (`[cells: 41 dirt, 9 stone]`), not the drops.
 
 **A shovel first.** A box with 16 or more dirt, sand, gravel or other shovel cells and no usable shovel carried (one
 worn down to `toolWearLimit` does not count) gets one before the first dig: at home the best plain shovel out of the
-home chests (netherite, diamond, iron, stone), else an iron shovel crafted from what is carried, else a stone one. The
+home chests (netherite, diamond, iron, stone), else an iron shovel crafted from what is carried, else a stone one. A
+shovel in a chest that its last read found worn down to `toolWearLimit` is not counted (the plan and the take judge by
+the same rule), and when the kind planned does not come out, the next kind in the chests is tried, then a craft,
+before the cells are dug by hand. On a Realm the start line promised `an iron_shovel from the chests at home` when the
+only one there was worn, and the 2 stone shovels in another chest were never tried. The
 start line says where it comes from, decided before the line is said (`a shovel first for its 54 dirt and sand cells (an
 iron_shovel from the chests at home)`), the step its line (`quarry: took an iron_shovel out of the chests at home for
 the 54 dirt and sand cells`). With none to be had the start line says the cells are dug by hand and why (`its 71 dirt
@@ -155,6 +159,15 @@ and sand cells by hand (home out of reach; no stick to craft a stone one)`), and
 hand`. While 16 or more such cells are left, between two layers the bot crafts one as soon as what the box gave makes
 it possible (a tree's logs for the sticks, the stone's cobblestone): `quarry: crafted a stone_shovel from what the
 quarry dug for the 40 dirt and sand cells left`.
+
+**The stairs start at the ground.** The staircase is cut from the layer that has ground beside the stairs' corner:
+when the top layers of the box are open air (a box drawn above the grass), the treads begin at the grass and the bot
+climbs out onto it, with no block placed outside the box. Before, its first treads were in the air, the job stopped
+after its first layer (`no way out below y 97: the tread at ... is open (air)`) and the climb out pillared cobblestone
+outside the box. The start checks the treads as the job will: a first tread that is open now (a cave, air) is refused
+with the job's own words (`quarry: no way out below y 64: the tread at ... is open (air) (the stairs' first tread: pick a
+box whose stair corner is solid)`), and a later one makes the start line say where the job will stop (`...; it stops
+above y 58 (the tread at ... is open (air))`).
 
 The game chat's end line is a short form that fits the chat: `quarry 5x3x5: 73 dug in 99 s (46 dirt, 25 grass_block, 2
 stone); dirt by hand`, fewer kinds of cell when it is long; the whole line goes to the panel and the log.

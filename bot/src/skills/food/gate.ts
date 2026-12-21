@@ -5,10 +5,13 @@
 //
 //   1. At the gate, a food that tempts animals (wheat, seeds, carrots ...) leaves the hand (`arrive`): they stop
 //      following the bot to the gate.
-//   2. The gate opens only when no animal of the pen stands within GATE_CLEAR (2) blocks of it (not for an urgent
-//      walk, GotoOptions.urgent, nor with a hostile within THREAT_RANGE (16): `threat`; those open it at once) (`crowd`). The walk
+//   2. The gate opens only when no animal of the pen stands within GATE_CLEAR (2) blocks of it (`crowd`). The walk
 //      waits there up to GATE_WAIT_TICKS (5 s); still crowded, it ends `gate_crowded` (Track RF30, cross.ts: leavePen
 //      steps aside, lures the animals away or steps over the fence; it opens the gate anyway only with a real need).
+//      Track RF64: only the bot's own real danger opens a crowded gate at once (`danger`: health under fleeHealth, a
+//      creeper's fuse lit within GATE_DANGER_CREEPER); an urgent walk (GotoOptions.urgent) or a hostile within
+//      THREAT_RANGE (`threat`) goes through a clear gate with no wait and the hand as it is, and waits at a crowded one
+//      like any walk (RC60: a chicken and a sheep out by gates opened `at once` for a zombie 6.3 off and a phantom 6.1 off).
 //   3. The gate is closed as soon as the body is through (GATE_THROUGH past its middle, with no look first), before the
 //      walk goes on: on BDS it stood open 14 to 15 ticks a pass, 22 before (the walk stopped on the next cell first).
 //   4. The animals of the pen when the gate opened are checked GATE_CHECK_TICKS (1 s) after it shut: one out of the pen
@@ -16,7 +19,12 @@
 //   5. A gate a walk opened and did not close (the walk was cancelled through it: a fight takes over its chase, a
 //      replan dropped the close, a collect walk ended just past it) is closed by the guard itself once it stood open
 //      GATE_LEFT_TICKS and the body has been out of the gateway GATE_LEFT_CLEAR ticks and is within reach (`watch`);
-//      out of reach for GATE_LEFT_MAX (30 s), it is said once.
+//      out of reach for GATE_LEFT_MAX (30 s), it is said once. Track RF64: before the guard's fight takes the body
+//      away (`closeLeft`), such a gate within reach is shut at once, the body first out of the gateway to the side it
+//      is on (RC60: a gate stood open 64 ticks while the guard fought in it).
+//   6. Track RF64: a chore's walk (the guard's walk to a fight's drops, the mend's walk to orbs) never goes into or out
+//      of a pen (`across`): what lies on the other side of a pen's fence is left (RC60: the guard's drop walk went into
+//      the pen for the wool, the mend's orb walk then left it by the gate and a sheep walked out).
 //
 // An animal pressed against the fence or the shut gate from inside stands a little in the fence's cell: the pen's
 // animals are the ones within its fence's centre lines (`withinFence`), not its interior cells.
@@ -39,7 +47,7 @@ export const GATE_CLEAR = 2;
 export const GATE_WAIT_TICKS = 100;
 /** Ticks after the gate shut before the pen's animals are checked. */
 export const GATE_CHECK_TICKS = 20;
-/** A hostile this near the gate (horizontal; and THREAT_DY up or down) opens it at once: no wait for the animals. */
+/** A hostile this near the gate (horizontal; and THREAT_DY up or down): a clear gate is gone through with no wait and the hand as it is (Track RF64: a crowded one is waited at all the same). */
 export const THREAT_RANGE = 16;
 export const THREAT_DY = 8;
 /**
@@ -56,6 +64,13 @@ export const GATE_LEFT_MAX = 600;
 export const GATE_LEFT_REACH = 4.5;
 /** One "stays crowded" line per gate within this long. */
 export const GATE_TELL_MS = 60_000;
+/**
+ * Track RF64: a creeper with its fuse lit this near the bot (blocks; pve.ts CREEPER_BLAST_REACH) is real danger: a
+ * crowded pen gate opens at once for it.
+ */
+export const GATE_DANGER_CREEPER = 6;
+/** Track RF64: the step out of the gateway before the guard's own close (`closeLeft`): ticks at most. */
+export const GATE_STEP_TICKS = 30;
 
 /** Items an animal follows (Bedrock's tempt items of the farm animals, horses and llamas). */
 export const TEMPT_ITEMS: ReadonlySet<string> = new Set([...Object.values(BREED_FOOD).flat(), 'carrot_on_a_stick', 'golden_apple', 'enchanted_golden_apple', 'apple', 'sugar', 'hay_block', 'seagrass', 'sweet_berries', 'glow_berries', 'cactus', 'kelp', 'slime_ball', 'warped_fungus_on_a_stick']);
@@ -100,6 +115,13 @@ export interface PenGateDeps {
   close?(p: Vec3): Promise<{ ok: boolean }>;
   /** One line to the owner (an animal out of the pen, a gate that stayed crowded). */
   tell?(line: string): void;
+  /** Track RF64: the bot's health and the mark under which it is in real danger (pve.ts fleeHealth). */
+  health?(): number;
+  lowHealth?(): number;
+  /** Track RF64: the creeper's fuse is lit (the mob tracker's `ignited`). */
+  fusing?(rid: bigint): boolean;
+  /** Track RF64: a short walk to a feet cell (no digging, no placing): the step out of a gateway before the guard's close. */
+  stepTo?(p: Vec3, ticks: number): Promise<boolean>;
   log?: Logger;
   now?(): number;
 }
@@ -166,7 +188,8 @@ export class PenGateGuard {
 
   /**
    * A hostile within THREAT_RANGE of the gate at p (and THREAT_DY up or down), in words (`a zombie 5.2 off`): the walk
-   * does not wait for the animals at it. No reachability is read: one behind a wall counts too, which costs only the wait.
+   * through a clear gate keeps the hand as it is. Track RF64: it no longer opens a crowded gate at once (only `danger`
+   * does). No reachability is read: one behind a wall counts too.
    */
   threat(p: Vec3): string | undefined {
     let best: { e: EntityInfo; d: number } | undefined;
@@ -178,6 +201,117 @@ export class PenGateGuard {
       if (d <= THREAT_RANGE && (!best || d < best.d)) best = { e, d };
     }
     return best ? `${a(bareType(best.e.type))} ${best.d.toFixed(1)} off` : undefined;
+  }
+
+  /**
+   * Track RF64: the bot's own real danger, in words (`health 5.0, under 8`, `a creeper 3.1 off with its fuse lit`): health
+   * under `lowHealth` (the flee's fleeHealth), or a creeper with its fuse lit within GATE_DANGER_CREEPER of the body. Only
+   * this opens a crowded pen gate at once (the navigator's gate step); a hostile near the gate does not.
+   */
+  danger(): string | undefined {
+    const d = this.d;
+    const h = d.health?.();
+    const low = d.lowHealth?.();
+    if (h !== undefined && low !== undefined && h > 0 && h < low) return `health ${h.toFixed(1)}, under ${low}`;
+    const me = d.me?.();
+    if (!me || !d.fusing) return undefined;
+    let best: number | undefined;
+    for (const e of d.entities()) {
+      if (bareType(e.type) !== 'creeper' || !d.fusing(e.runtimeId)) continue;
+      const f = entityFeet(e);
+      const dd = Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z);
+      if (dd <= GATE_DANGER_CREEPER && (best === undefined || dd < best)) best = dd;
+    }
+    return best !== undefined ? `a creeper ${best.toFixed(1)} off with its fuse lit` : undefined;
+  }
+
+  /**
+   * Track RF64: the pen a point is in: the pen whose interior holds it, or (pressed against the fence or a shut gate, a
+   * little in its cell) the pen beside it whose fence's centre lines hold it (chat/commands-food.ts penAround's rule).
+   */
+  penOf(p: Vec3): Pen | undefined {
+    const at = this.pens.penAt(p);
+    if (at) return at;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const q = { x: p.x + dx * 0.6, y: p.y, z: p.z + dz * 0.6 };
+      if (Math.floor(q.x) === Math.floor(p.x) && Math.floor(q.z) === Math.floor(p.z)) continue;
+      const pen = this.pens.penAt(q);
+      if (pen && withinFence(pen, p)) return pen;
+    }
+    return undefined;
+  }
+
+  /**
+   * Track RF64 (Realm check 60: the guard's walk to a fight's drops went into the pen for wool, then the mend's walk to
+   * orbs left it by the gate and a sheep walked out): why a chore's walk from `from` to `to` would go into or out of a pen
+   * (the two on different sides of a pen's fence), in words; undefined: the same side. A chore that did not ask for a pen
+   * never crosses one: what lies on the other side is left. Only a pen that holds an animal counts (a fenced yard with
+   * none has nothing to let out).
+   */
+  across(from: Vec3, to: Vec3): string | undefined {
+    const kept = (pen: Pen | undefined): Pen | undefined => (pen && this.animals([pen]).length > 0 ? pen : undefined);
+    const a0 = kept(this.penOf(from));
+    const b0 = kept(this.penOf(to));
+    if (a0?.id === b0?.id) return undefined;
+    const at = (pen: Pen): string => `${pen.min.x} ${pen.y} ${pen.min.z}`;
+    if (b0 && !a0) return `it lies in the pen at ${at(b0)} (no chore walks into a pen)`;
+    if (a0 && !b0) return `I stand in the pen at ${at(a0)} and it lies outside (no chore walks out of a pen)`;
+    return `it lies in another pen, at ${at(b0!)} (no chore walks from one pen to another)`;
+  }
+
+  /** Track RF64: the gates a walk opened that the guard still sees open (`opened`, not closed since). */
+  leftOpen(): Vec3[] {
+    const out: Vec3[] = [];
+    for (const k of this.open.keys()) {
+      const [x, y, z] = k.split(' ').map(Number) as [number, number, number];
+      const p = { x, y, z };
+      const b = this.d.blockAt(p);
+      const c = b ? classify(b) : undefined;
+      if (c?.openable === 'gate' && c.open) out.push(p);
+    }
+    return out;
+  }
+
+  /**
+   * Track RF64 (Realm check 60: a gate stood open 64 ticks while the guard fought in its gateway; the watch closes only
+   * with the body out of it and in reach): every gate a walk left open within reach shut now, before a fight takes the
+   * body away. In the gateway the body first steps out of it to the side its centre is on (outside the pen when on the
+   * middle). Not in the bot's own real danger (`danger`): the fight or the flight comes first. The gates shut.
+   */
+  async closeLeft(cancelled: () => boolean = () => false): Promise<number> {
+    const d = this.d;
+    if (!d.close || !d.me || this.danger()) return 0;
+    let n = 0;
+    for (const p of this.leftOpen()) {
+      if (cancelled()) break;
+      const k = cellText(p);
+      const g = this.open.get(k);
+      if (!g) continue;
+      let me = d.me();
+      if (!me) break;
+      const cx = p.x + 0.5;
+      const cz = p.z + 0.5;
+      const inGate = (m: Vec3): boolean => Math.abs(m.x - cx) < 0.8 && Math.abs(m.z - cz) < 0.8;
+      if (Math.hypot(me.x - cx, me.y + EYE - (p.y + 0.5), me.z - cz) > GATE_LEFT_REACH + 1) continue; // out of reach: the watch says it
+      if (inGate(me)) {
+        const pen = g.pens[0];
+        const alongZ = pen ? p.z < pen.min.z || p.z > pen.max.z : false;
+        const out = pen ? (alongZ ? (p.z < pen.min.z ? -1 : 1) : p.x < pen.min.x ? -1 : 1) : 1;
+        const side = Math.sign(alongZ ? me.z - cz : me.x - cx) || out;
+        const to = alongZ ? { x: p.x, y: p.y, z: p.z + side } : { x: p.x + side, y: p.y, z: p.z };
+        if (!d.stepTo || !(await d.stepTo(to, GATE_STEP_TICKS)) || cancelled()) continue;
+        me = d.me();
+        if (!me || inGate(me)) continue;
+      }
+      if (!g.closing) {
+        g.closing = true;
+        this.totals.leftOpen++;
+      }
+      this.log.info(`pen: the gate at ${k} a walk left open is shut before the fight`);
+      const r = await d.close(p).catch(() => ({ ok: false }));
+      if (r.ok) n++;
+    }
+    return n;
   }
 
   /**

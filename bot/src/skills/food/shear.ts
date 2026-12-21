@@ -22,7 +22,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { ENCH_MENDING, enchantLevel, ENCH_UNBREAKING } from '../survival/tools.ts';
 import { feedTransaction, PullUndo, type BreedHotbar, type BreedLoop, type BreedMover, type BreedPuller } from './breed.ts';
 import { wetCell } from './milk.ts';
-import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GatePast, insidePen, inPenOrRim, walkSkips, leaveLine, type Pen, type ThreatHold } from './pen.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
 export const SHEARS = 'shears';
@@ -310,7 +310,7 @@ export interface ShearerDeps {
   blockAt?(p: Vec3): BlockInfo | undefined;
   penOf?(e: EntityInfo): Pen | undefined;
   penAt?(feet: Vec3): Pen | undefined;
-  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined; open?: Vec3[] | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
@@ -333,6 +333,8 @@ export interface ShearOptions {
   /** Sheep to shear at most (default every one of the areas). */
   max?: number | undefined;
   colour?: string | undefined;
+  /** Track RF64: the job's stands for a hostile (pen.ts ThreatHold); without one a hostile ends the pass at once. */
+  hold?: ThreatHold | undefined;
 }
 
 export type ShearReason = 'done' | 'no_shears' | 'no_sheep' | 'hostile' | 'refused' | 'interrupted';
@@ -458,8 +460,14 @@ export class Shearer {
       if (cancelled()) return finish('interrupted');
       const threat = this.d.threat?.();
       if (threat) {
-        res.threat = threat;
-        return finish('hostile');
+        // Track RF64: stand for it (the guard fights it meanwhile) and go on, or end when it stays
+        const h = o.hold ? await o.hold.hold({ job: 'shear', why: threat, threat: () => this.d.threat?.(), cancelled, waitTicks: (n) => this.d.loop.waitTicks(n), log: (l) => this.log.info(l) }) : 'stays';
+        if (h === 'cancelled') return finish('interrupted');
+        if (h === 'stays') {
+          res.threat = this.d.threat?.() ?? threat;
+          return finish('hostile');
+        }
+        continue;
       }
       if (this.shearsSlot() === undefined) return finish(res.sheared > 0 ? 'done' : 'no_shears');
       const target = this.count(o).targets[0];
@@ -548,10 +556,13 @@ export class Shearer {
             }
             if (!cancelled()) await this.closeBehind(rid, cur, pen0, cancelled);
           }
-          return cancelled() ? 'interrupted' : 'sheared';
+          // Track RF64 (Realm check 60: `1 sheep sheared (1 black)` for 2: the gray one's wool pickup was cut by the guard
+          // and the sheep went uncounted): a sheep the world shows sheared counts, whatever cut the pickup
+          return 'sheared';
         }
-        if (cancelled()) return 'interrupted';
+        // (Track RF64: the click is sent: its flag is waited for even when stopped meanwhile; nothing is moved)
       }
+      if (cancelled()) return 'interrupted';
       this.totals.refused++;
       this.log.info(`shear: ${colour} sheep #${rid} was not sheared (attempt ${attempt + 1})`);
     }
@@ -596,7 +607,7 @@ export class Shearer {
     const pen = pens.find((p) => inPenOrRim(p, me));
     if (pen && this.d.leavePen) {
       const r = await this.d.leavePen(pen, cancelled);
-      this.log.info(`shear: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
+      this.log.info(leaveLine('shear', r));
       return;
     }
     for (const p of this.pens.values()) {

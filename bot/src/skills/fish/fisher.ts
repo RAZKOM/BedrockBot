@@ -332,6 +332,17 @@ const SPOT_STANDS = 48;
 const SPOT_FLIGHTS = 12_000;
 /** A stand is tried only this near (blocks across) a deep surface cell. */
 const STAND_NEAR_WATER = 9;
+/**
+ * Track RF64: a stand whose cast found no way to the water passes over the stands this near it (blocks across, and 1 up
+ * or down) for the rest of the search: they share its view of the water.
+ */
+export const STAND_FAIL_NEAR = 2;
+
+/** Track RF64: what a search that found no stand saw: stands tried, and the deep water nearest the start. */
+export interface FishSearchInfo {
+  tried: number;
+  water?: Vec3;
+}
 
 /**
  * A place to fish near `around`: a feet cell on solid ground (not in water, nothing over the head) from which a cast's
@@ -349,7 +360,7 @@ export function findFishSpot(cells0: FishCells, around: Vec3, r: number, dy = 8,
  * them by the walk to each (chat/commands-fish.ts: a stand on a planter inside the owner's trapdoors was the nearest and no
  * walk reached it).
  */
-export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean, max = 1): FishSpot[] {
+export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean, max = 1, info?: FishSearchInfo): FishSpot[] {
   const found: FishSpot[] = [];
   const memo = new Map<string, ReturnType<FishCells>>();
   const cells: FishCells = (x, y, z) => {
@@ -385,6 +396,16 @@ export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8
     }
   }
   if (deep.length === 0) return found;
+  if (info) {
+    let best = Infinity;
+    for (const w of deep) {
+      const dd = Math.hypot(w.x - ax, w.z - az);
+      if (dd < best) {
+        best = dd;
+        info.water = { ...w };
+      }
+    }
+  }
   // (how far each column is from deep water, in blocks across: two passes)
   for (let i = 0; i < W; i++)
     for (let j = 0; j < W; j++) {
@@ -415,16 +436,23 @@ export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8
   stands.sort((a, b) => a.near - b.near);
   const budget = { flights: SPOT_FLIGHTS };
   let tried = 0;
+  // Track RF64 (Realm check 60: `!fish` from the home point said `no open water within 32` with a pond 30 off: its 48
+  // tries went to the nearer lawn cells by a narrow arm of the pond, all of whose casts failed): only a stand with water
+  // in reach counts as a try, and a failed stand passes over the stands round it (STAND_FAIL_NEAR) uncounted
+  const failed: Vec3[] = [];
   for (const s of stands) {
-    if (tried++ >= SPOT_STANDS || budget.flights <= 0) break;
+    if (tried >= SPOT_STANDS || budget.flights <= 0) break;
+    if (failed.some((f) => Math.abs(f.x - s.p.x) <= STAND_FAIL_NEAR && Math.abs(f.z - s.p.z) <= STAND_FAIL_NEAR && Math.abs(f.y - s.p.y) <= 1)) continue;
     const surface = deep.filter((w) => w.y < s.p.y && w.y >= s.p.y - FISH_DROP_MAX && Math.hypot(w.x - s.p.x, w.z - s.p.z) <= CAST_REACH);
     if (surface.length === 0) continue;
+    tried++;
     const plan = planCast(cells, s.p, surface, budget);
     if (plan) {
       found.push({ stand: s.p, water: plan.water, aim: plan.aim });
       if (found.length >= max) break;
-    }
+    } else failed.push(s.p);
   }
+  if (info) info.tried = tried;
   return found;
 }
 

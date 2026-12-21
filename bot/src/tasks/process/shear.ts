@@ -6,7 +6,8 @@
 // - ShearProcess (user, `!shear`): guard, night and flee pre-empt it like any command; it goes on afterwards with the
 //   sheep it has not sheared yet (the count asked is kept across the passes).
 import type { Logger } from '../../log.ts';
-import { colourLine, SHEARS, shearsLine, type SheepCount, type ShearArea, type ShearResult } from '../../skills/food/shear.ts';
+import { ThreatHold } from '../../skills/food/pen.ts';
+import { colourLine, SHEARS, shearsLine, woolCounts, type SheepCount, type ShearArea, type ShearResult } from '../../skills/food/shear.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { plural } from '../../chat/style.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
@@ -38,7 +39,7 @@ export function noShearsWords(worn: boolean, farHome = 0): string {
 
 export interface ShearDeps {
   shearer: {
-    shear(o: { areas: readonly ShearArea[]; max?: number | undefined; colour?: string | undefined }, cancelled: () => boolean): Promise<ShearResult>;
+    shear(o: { areas: readonly ShearArea[]; max?: number | undefined; colour?: string | undefined; hold?: ThreatHold | undefined }, cancelled: () => boolean): Promise<ShearResult>;
     shearsSlot(): number | undefined;
     count(o: { areas: readonly ShearArea[]; colour?: string | undefined }): SheepCount;
   };
@@ -59,6 +60,8 @@ export interface ShearJobOptions {
   /** Sheep at most (undefined: every one of the areas). */
   max?: number | undefined;
   colour?: string | undefined;
+  /** Track RF64: the stands for a hostile over the job's passes (ShearProcess makes one). */
+  hold?: ThreatHold | undefined;
 }
 
 export interface ShearReport {
@@ -153,7 +156,7 @@ export class ShearJob {
       return end('no_shears');
     }
     this.phase = 'shearing';
-    const r = await d.shearer.shear({ areas: d.areas(o.radius), max: o.max, colour: o.colour }, cancelled);
+    const r = await d.shearer.shear({ areas: d.areas(o.radius), max: o.max, colour: o.colour, ...(o.hold ? { hold: o.hold } : {}) }, cancelled);
     rep.sheared = r.sheared;
     rep.sheep = r.sheep;
     rep.wool = r.wool;
@@ -222,6 +225,20 @@ export function shearResult(r: ShearReport, want: number | undefined, stoppedWhy
   return failed(r.short ?? 'no sheep sheared', { got: 0 });
 }
 
+/**
+ * Track RF64 (Realm check 60: wool picked up by the guard's walk after a fight cut a pass came in uncounted): the wool of a
+ * job by colour, by the world: what came into the inventory since the command (`now` against `before`), and never less
+ * than its passes counted (wool stored meanwhile).
+ */
+export function shearWool(passes: Readonly<Record<string, number>>, before: Readonly<Record<string, number>>, now: Readonly<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of new Set([...Object.keys(passes), ...Object.keys(now)])) {
+    const n = Math.max(passes[k] ?? 0, (now[k] ?? 0) - (before[k] ?? 0));
+    if (n > 0) out[k] = n;
+  }
+  return out;
+}
+
 /** `!shear`: a user process around ShearJobs; after a pause it goes on with what is left. */
 export class ShearProcess extends BaseProcess {
   readonly kind = 'user' as const;
@@ -234,13 +251,16 @@ export class ShearProcess extends BaseProcess {
   readonly opts: ShearJobOptions;
   private readonly sum: ShearReport = blank();
   private readonly t0: number;
+  /** Track RF64: the wool carried when the command came (the end line counts what came in during the job). */
+  private readonly wool0: Record<string, number>;
 
   constructor(d: ShearDeps, opts: ShearJobOptions) {
     super();
     this.d = d;
-    this.opts = opts;
-    this.job = new ShearJob(opts);
+    this.opts = { ...opts, hold: opts.hold ?? new ThreatHold() }; // Track RF64: one hold over every pass
+    this.job = new ShearJob(this.opts);
     this.t0 = (d.now ?? (() => performance.now()))();
+    this.wool0 = woolCounts(d.inventory.slots);
     this.result = new Promise((r) => {
       this.resolve = r;
     });
@@ -290,7 +310,7 @@ export class ShearProcess extends BaseProcess {
 
   private final(last: ShearReport): ShearReport {
     const s = this.sum;
-    return { ...s, sheep: { ...s.sheep }, wool: { ...s.wool }, perSheep: [...s.perSheep], ok: s.sheared > 0, reason: last.reason, ms: (this.d.now ?? (() => performance.now()))() - this.t0, ...(last.short ? { short: last.short } : {}), ...(last.seen ? { seen: last.seen } : {}) };
+    return { ...s, sheep: { ...s.sheep }, wool: shearWool(s.wool, this.wool0, woolCounts(this.d.inventory.slots)), perSheep: [...s.perSheep], ok: s.sheared > 0, reason: last.reason, ms: (this.d.now ?? (() => performance.now()))() - this.t0, ...(last.short ? { short: last.short } : {}), ...(last.seen ? { seen: last.seen } : {}) };
   }
 
   protected halt(): void {

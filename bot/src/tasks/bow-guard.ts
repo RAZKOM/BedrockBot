@@ -30,6 +30,12 @@ export const STAND_SAY_MS = 30_000;
  */
 export const NO_STAND_SAID_MAX = 64;
 /**
+ * Track RF64 (Realm check 60: 73 such lines in 100 min, 71 mobs, most of them in caves 25 or more off with no way to them
+ * on foot): a mob with no place with a line is said at info only within this (blocks) and with a way to it on foot; past
+ * it, or out of reach on foot, at debug.
+ */
+export const NO_STAND_INFO_MAX = 20;
+/**
  * Track BW3: a mob the bow was shooting that came close is the sword's this long (ms): one hand-over a mob, not a flip
  * each time the map loses the way to it (RC18: a spider on a wall 4.4 off, bow and sword 4 times in 1.5 s).
  */
@@ -145,7 +151,9 @@ export class BowProcess extends BaseProcess {
       if (!this.noStandSaid.has(id)) {
         this.noStandSaid.add(id);
         if (this.noStandSaid.size > NO_STAND_SAID_MAX) this.noStandSaid.delete(this.noStandSaid.values().next().value!);
-        this.log.info(`bow: ${what}: no clear line from here, nor from a place a short walk off`);
+        const line = `bow: ${what}: no clear line from here, nor from a place a short walk off`;
+        if (s.why === 'out_of_reach' || s.dist > NO_STAND_INFO_MAX) this.log.debug(line);
+        else this.log.info(line);
       }
       return false;
     }

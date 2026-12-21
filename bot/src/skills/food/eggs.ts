@@ -12,7 +12,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
 import type { BreedMover } from './breed.ts';
-import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, type Pen } from './pen.ts';
+import { GateMisses, GATE_CROWDED, insidePen, inPenOrRim, walkSkips, leaveLine, type Pen, type ThreatHold } from './pen.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 
 /** The eggs a chicken lays (the temperate one, the cold and warm variants). */
@@ -114,7 +114,7 @@ export interface EggPickerDeps {
   collect(origin: Vec3, r: number, cancelled: () => boolean, o?: { gateWait?: number }): Promise<{ gained: Record<string, number>; reason?: string | undefined }>;
   /** The pen an egg lies in (food/pen.ts at its cell), and the one round the bot. */
   penAt?(p: Vec3): Pen | undefined;
-  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined }>;
+  leavePen?(pen: Pen, cancelled: () => boolean): Promise<{ ok: boolean; closed: number; reason?: string | undefined; open?: Vec3[] | undefined }>;
   closeGates?(pen: Pen, cancelled: () => boolean): Promise<number>;
   /** Track RF30: into a pen whose gate a walk found crowded (cross.ts enterPen: the lure, the step over the fence). */
   enterPen?(pen: Pen, r: SkillResult, cancelled: () => boolean): Promise<{ ok: boolean }>;
@@ -122,10 +122,20 @@ export interface EggPickerDeps {
   canStep?(pen?: Pen): boolean;
   /** The bot's own throws (never walked to). */
   ignore?(rid: bigint): boolean;
-  /** A hostile near that can reach the bot or shoot it ends the pass. */
+  /** A hostile near that can reach the bot or shoot it ends the pass (Track RF64: with a hold, after a stand for it). */
   threat?(): string | undefined;
+  /** Track RF64: the stand for a hostile (none: a hostile ends the pass at once). */
+  waitTicks?(n: number): Promise<void>;
   log?: Logger;
   now?: () => number;
+}
+
+/** Track RF64: what one `!eggs` keeps over its passes (EggsProcess). */
+export interface EggPickOptions {
+  /** The stands for a hostile (pen.ts ThreatHold). */
+  hold?: ThreatHold | undefined;
+  /** Every egg actor seen while the job looked (runtime id -> its count): `seen` counts them all, once. */
+  seen?: Map<bigint, number> | undefined;
 }
 
 export type EggReason = 'done' | 'no_eggs' | 'full' | 'hostile' | 'interrupted';
@@ -135,10 +145,12 @@ export interface EggResult {
   reason: EggReason;
   /** Eggs that came into the inventory by kind. */
   picked: Record<string, number>;
-  /** Eggs seen lying at the start. */
+  /** Eggs seen lying while the job looked (Track RF64: at its start and at each round, over every pass of the job). */
   seen: number;
   /** Eggs left lying (no room, not reached). */
   left: number;
+  /** Track RF64: of those left, the eggs not seen before the end (laid or come into view since the job's last look). */
+  fresh?: number;
   /** Pens walked into. */
   pens: number;
   threat?: string;
@@ -176,13 +188,20 @@ export class EggPicker {
     return eggTargets(this.d.entities().values(), { areas, me: this.d.position(), ignore: (r) => (!all && this.skip.has(r)) || (this.d.ignore?.(r) ?? false) });
   }
 
-  async pick(areas: readonly EggArea[], cancelled: () => boolean): Promise<EggResult> {
+  async pick(areas: readonly EggArea[], cancelled: () => boolean, o: EggPickOptions = {}): Promise<EggResult> {
     const t0 = this.now();
     this.totals.runs++;
     this.skip.clear();
     const before = eggCounts(this.d.inventory.slots).by;
-    const seen = this.targets(areas).reduce((a, e) => a + (e.item?.count ?? 1), 0);
-    const res: EggResult = { ok: false, reason: 'done', picked: {}, seen, left: 0, pens: 0, ms: 0 };
+    // Track RF64: every egg seen while the job looks, once (the first `!eggs` of Realm check 60 said `none picked up of 1
+    // seen` for its second pass after its first took 2)
+    const seenIds = o.seen ?? new Map<bigint, number>();
+    const look = (eggs: readonly EntityInfo[]): void => {
+      for (const e of eggs) if (!seenIds.has(e.runtimeId)) seenIds.set(e.runtimeId, e.item?.count ?? 1);
+    };
+    look(this.targets(areas));
+    const seenN = (): number => [...seenIds.values()].reduce((a, b) => a + b, 0);
+    const res: EggResult = { ok: false, reason: 'done', picked: {}, seen: seenN(), left: 0, pens: 0, ms: 0 };
     const pens = new Map<string, Pen>();
     const misses = new GateMisses();
     const entered = new Set<string>();
@@ -193,20 +212,33 @@ export class EggPicker {
       for (const k of EGG_KINDS) if ((now[k] ?? 0) > (before[k] ?? 0)) res.picked[k] = (now[k] ?? 0) - (before[k] ?? 0);
       const got = Object.values(res.picked).reduce((a, b) => a + b, 0);
       this.totals.picked += got;
-      res.left = eggTargets(this.d.entities().values(), { areas, me: this.d.position(), ignore: (r) => this.d.ignore?.(r) ?? false }).reduce((a, e) => a + (e.item?.count ?? 1), 0);
+      const lying = eggTargets(this.d.entities().values(), { areas, me: this.d.position(), ignore: (r) => this.d.ignore?.(r) ?? false });
+      res.left = lying.reduce((a, e) => a + (e.item?.count ?? 1), 0);
+      const fresh = lying.filter((e) => !seenIds.has(e.runtimeId)).reduce((a, e) => a + (e.item?.count ?? 1), 0);
+      if (fresh > 0) res.fresh = fresh;
+      const seen = Math.max(seenN(), got); // (an egg picked up on the way was seen by the world)
+      res.seen = seen;
       res.reason = reason === 'done' && got === 0 && seen === 0 ? 'no_eggs' : reason;
       res.ok = got > 0;
       res.ms = this.now() - t0;
-      this.log.info(`eggs: ${eggLine(res.picked)} picked up of ${seen} seen, ${res.left} left (${res.reason}${res.threat ? `: ${res.threat}` : ''}) in ${secs(res.ms)}`);
+      this.log.info(`eggs: ${eggLine(res.picked)} picked up of ${seen} seen, ${res.left} left${fresh ? ` (${fresh} new since I looked)` : ''} (${res.reason}${res.threat ? `: ${res.threat}` : ''}) in ${secs(res.ms)}`);
       return res;
     };
     for (let round = 0; round < 64; round++) {
       if (cancelled()) return finish('interrupted');
       const t = this.d.threat?.();
       if (t) {
-        res.threat = t;
-        return finish('hostile');
+        // Track RF64: stand for it (the guard fights it meanwhile) and go on, or end when it stays
+        const d = this.d;
+        const h = o.hold && d.waitTicks ? await o.hold.hold({ job: 'eggs', why: t, threat: () => d.threat?.(), cancelled, waitTicks: (n) => d.waitTicks!(n), log: (l) => this.log.info(l) }) : 'stays';
+        if (h === 'cancelled') return finish('interrupted');
+        if (h === 'stays') {
+          res.threat = this.d.threat?.() ?? t;
+          return finish('hostile');
+        }
+        continue;
       }
+      look(this.targets(areas));
       const egg = this.targets(areas).find((e) => eggRoom(this.d.inventory.slots, e.item?.name ?? 'egg') > 0);
       if (!egg) return finish(this.targets(areas).length > 0 ? 'full' : 'done');
       const pen = this.d.penAt?.({ x: egg.pos.x, y: egg.pos.y, z: egg.pos.z });
@@ -274,7 +306,7 @@ export class EggPicker {
     const pen = [this.d.penAt?.(me), ...pens.values()].filter((p): p is Pen => !!p).find((p) => inPenOrRim(p, me));
     if (pen && this.d.leavePen) {
       const r = await this.d.leavePen(pen, cancelled);
-      this.log.info(`eggs: left the pen (${r.ok ? 'ok' : (r.reason ?? 'failed')}, ${r.closed} gate(s) closed)`);
+      this.log.info(leaveLine('eggs', r));
       return;
     }
     for (const p of pens.values()) {

@@ -175,8 +175,9 @@ describe('junk rule: the collect after a fight skips junk', () => {
     expect(src.match(/c\.mover\.collect\(/g) ?? []).toEqual([]);
     expect((src.match(/await c\.collectAfterFight\(held\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
     // the snapshot is taken before each fight starts (the bot picks up what lies at its feet during the fight)
-    expect((src.match(/const held = c\.junkSnapshot\(\);[^\n]*\n\s*(void|const r = await) c\.combat\.fight\(/g) ?? []).length).toBe(2);
-    expect(src).toContain('this.mover.collect(this.collectRadius, 200, this.pickupFilter())');
+    // (Track RF64: the guard's fight may first shut a pen gate a walk left open: the snapshot still comes before it)
+    expect((src.match(/const held = c\.junkSnapshot\(\);[^\n]*\n(\s*\/\/[^\n]*\n)*\s*((void|const r = await) |const shut = c\.gateLeft\?\.\([^\n]*\n\s*const fight: [^\n]*?)c\.combat\.fight\(/g) ?? []).length).toBe(2);
+    expect(src).toContain('this.mover.collect(this.collectRadius, 200, { ...this.pickupFilter(), ...(this.penAcross ? { across: this.penAcross } : {}) })');
     // Track M13: the shell's blocks after its take-down, the shell's kinds only (no fight, no junk)
     expect(src).toContain("this.mover.collect(SHELL_PICKUP_R, SHELL_PICKUP_TICKS, { filter: (it) => SEAL_BLOCKS.includes(it.name.replace(/^minecraft:/, '')) })");
     const home = fs.readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');

@@ -128,6 +128,13 @@ export interface CollectOptions {
    * found no way planned once more with such falls (`no way without a fall that hurts; planning with it`), 2 ticks.
    */
   hurtFalls?: false;
+  /**
+   * Track RF64 (Realm check 60: the guard's pickup after a fight walked into a pen for 3 wool, and the next chore's walk
+   * left it by the gate as a sheep went out): why a walk from the body to an item would go into or out of a pen (the
+   * gate guard's `across`), or undefined. Such an item is left where it lies: the chores' collects never cross a pen's
+   * fence; a pen job's own pickups do not pass it.
+   */
+  across?: (from: Vec3, to: Vec3) => string | undefined;
 }
 
 /**
@@ -368,7 +375,7 @@ export async function collectItems(radius: number, timeoutTicks: number, deps: C
     // a hole beside the garden was walked to 3 times from its edge, within `near`'s 1.5, and left: `giving up`)
     // Track RF34: never a fall into a place no walk climbs out of (RC34: the pickup after a fight dropped 6.9 into a
     // clear's new pit for 2 cobblestone and sat on its floor)
-    const trap = deps.wayBack?.(pos, e.pos);
+    const trap = deps.wayBack?.(pos, e.pos) ?? opts.across?.(pos, e.pos);
     if (trap) {
       giveUp(e);
       log.info(`collect: ${e.item!.name} at ${e.pos.x.toFixed(1)} ${e.pos.y.toFixed(1)} ${e.pos.z.toFixed(1)} not walked to (${trap}): left where it lies`);

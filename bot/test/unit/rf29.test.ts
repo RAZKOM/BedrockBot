@@ -341,21 +341,34 @@ describe('RF29 the navigator at a pen gate', () => {
     expect(r2.lines.some((l) => l.includes('stayed crowded (a sheep 1.0 from it); opened all the same'))).toBe(true);
   });
 
-  it('an urgent walk (the flee, a shelter run) or a hostile near opens a crowded pen gate at once: no wait, no hand swapped; closed behind, the guard told', async () => {
+  it('an urgent walk (the flee, a shelter run) or a hostile near goes through a clear pen gate at once with the hand as it is; (Track RF64) a crowded one only in real danger', async () => {
     for (const how of ['urgent', 'threat'] as const) {
-      const f = fakeGuard(Infinity);
+      // clear: no wait, no arrive (the hand as it is), closed behind
+      const f = fakeGuard(0);
       const g: GateGuard = how === 'threat' ? { ...f.g, threat: () => 'a zombie 3.0 off' } : f.g;
       const r = await walk({ guard: g, goto: how === 'urgent' ? { urgent: true } : {} });
       expect(r.result).toEqual({ ok: true });
       expect(r.clicks.map((c) => c.what)).toEqual(['open', 'close']);
       expect(f.calls[0]).toBe('opened'); // no arrive: the hand as it is
-      expect(f.calls.slice(1)).toEqual([expect.stringMatching(/^closed \d+$/)]);
-      expect(r.lines.some((l) => l === `goto: the gate (0, -60, 5) opened at once (${how === 'urgent' ? 'an urgent walk' : 'a zombie 3.0 off'}), a sheep 1.0 from it`)).toBe(true);
-      expect(r.lines.some((l) => l.startsWith('goto: waiting at the gate'))).toBe(false);
       expect(r.gen.blockAt(0, -60, 5)?.states.open_bit).toBe(0);
-      // and through in about the time of an uncrowded gate: no 5 s wait
+      // crowded with no danger: waited at like any walk (Track RF64: RC60's chicken and sheep out by such openings)
+      const c = fakeGuard(Infinity);
+      const gc: GateGuard = how === 'threat' ? { ...c.g, threat: () => 'a zombie 3.0 off' } : c.g;
+      const rc = await walk({ guard: gc, goto: how === 'urgent' ? { urgent: true } : {} });
+      expect(rc.result).toEqual({ ok: false, reason: GATE_CROWDED, note: 'the gate at 0 -60 5 stayed crowded: a sheep 1.0 from it' });
+      expect(rc.clicks).toEqual([]);
+      expect(rc.lines.some((l) => l === `goto: waiting at the gate (0, -60, 5): a sheep 1.0 from it (${how === 'urgent' ? 'an urgent walk' : 'a zombie 3.0 off'}: no danger to me, the gate stays shut)`)).toBe(true);
+      expect(rc.lines.some((l) => l.includes('opened at once'))).toBe(false);
+      // crowded in real danger: opened at once, closed behind, the guard told
+      const dz = fakeGuard(Infinity);
+      const gd: GateGuard = { ...dz.g, ...(how === 'threat' ? { threat: () => 'a zombie 3.0 off' } : {}), danger: () => 'health 5.0, under 8' };
+      const rd = await walk({ guard: gd, goto: how === 'urgent' ? { urgent: true } : {} });
+      expect(rd.result).toEqual({ ok: true });
+      expect(rd.clicks.map((x) => x.what)).toEqual(['open', 'close']);
+      expect(rd.lines.some((l) => l === 'goto: the gate (0, -60, 5) opened at once (health 5.0, under 8), a sheep 1.0 from it')).toBe(true);
+      expect(rd.gen.blockAt(0, -60, 5)?.states.open_bit).toBe(0);
       const clear = await walk({ guard: fakeGuard(0).g });
-      expect(r.ticks).toBeLessThan(clear.ticks + 10);
+      expect(rd.ticks).toBeLessThan(clear.ticks + 10);
     }
   });
 

@@ -22,7 +22,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/src/skills/food/stock.ts` | the hunt window and the home bounds (`HUNT_TICKS`, `HUNT_BACK_BY`, `HUNT_HOME_START`, `HUNT_HOME_RADIUS`), `LONG_JOB_MS` |
 | `bot/src/skills/food/pen.ts` | `detectPen` (flood fill), `PenDetector` (10 s memory per cell), `PEN_KEEP` 2, `penGates`, `penExit`, `closePenGates`, `inPenOrRim`, `insidePen`, `GATE_CROWDED`, `walkSkips`, `crowdedGate`, `GateMisses` (Track RF30) |
 | `bot/src/skills/food/cross.ts` | Track RF30, past a crowded pen gate: `leavePen`, `enterPen`, `PenCrossDeps`, the lure (`lureFood`, `lurePlaces`, `lureEnd`, `LURE_FROM_GATE` 4, `LURE_REACH` 12, `LURE_STOP` 2.5, `LURE_TICKS` 100, `LURE_GATE_WAIT` 20), `canStepOver` (a step block or the lure's food: no stand at a crowded gate), the step over the fence (`stepSpots`, `stepOver`, `stepBlock`, `STEP_SOFT`, `STEP_STONE`, `STEP_CLEAR` 2, `STEP_HEAD` 3, `STEP_TRIES` 3, `STEP_WAIT_TICKS` 200, `HOP_TICKS` 40, the step's drop: `stepLitter`, `pickLitter`), `sideCells`, `gateCrowd`, `AT_START_TICKS` 40, `crossAfter` (a walk's crowded gate: `PveController.penCross`, GotoProcess `cross`) |
-| `bot/src/skills/food/gate.ts` | Track RF29, the pen gate rule: `PenGateGuard` (the navigator's `gateGuard`: `pen`, `crowd`, `arrive`, `gaveUp`, `opened`, `closed`), `GATE_CLEAR` 2, `GATE_CHECK_TICKS` 20, `GATE_LEFT_TICKS` 12, `GATE_LEFT_CLEAR` 6, `GATE_LEFT_MAX` 600, `TEMPT_ITEMS`, `penAnimal`, `withinFence`; the navigator's side: `GateGuard`, `GATE_WAIT` 100, `GATE_THROUGH` 0.75 (nav/navigator.ts `gateWait`, `doorReached`, `gateThrough`) |
+| `bot/src/skills/food/gate.ts` | Track RF29, the pen gate rule: `PenGateGuard` (the navigator's `gateGuard`: `pen`, `crowd`, `arrive`, `gaveUp`, `opened`, `closed`, `danger`; Track RF64: `closeLeft`, `across`, `leftOpen`, `penOf`, `GATE_DANGER_CREEPER` 6, `GATE_STEP_TICKS` 30), `GATE_CLEAR` 2, `GATE_CHECK_TICKS` 20, `GATE_LEFT_TICKS` 12, `GATE_LEFT_CLEAR` 6, `GATE_LEFT_MAX` 600, `TEMPT_ITEMS`, `penAnimal`, `withinFence`; the navigator's side: `GateGuard`, `GATE_WAIT` 100, `GATE_THROUGH` 0.75 (nav/navigator.ts `gateWait`, `doorReached`, `gateThrough`) |
 | `bot/test/unit/rf29.test.ts`, `bot/test/e2e/rf29-pen-gate.test.ts` (`RF29_NOTES=<file>`, `RF29_MEASURE=1`, `RF29_RUNS`) | the guard on a fake pen, the navigator's wait, `gate_crowded`, `gateForce` and early close in a walled room with a gate, the RC29 wording; on bds-home: 10 pen runs (`!shear`, `!eggs`, `!milk`, `!breed`, `!get red_wool`, `!food 1 pen`, the eggs chore) with the animals crowded behind the gate, none out |
 | `bot/test/unit/rf30.test.ts`, `bot/test/e2e/rf30-pen-cross.test.ts` (`RF30_NOTES=<file>`, `RF30_MEASURE=1`, `RF30_RUNS`, `RF30_ONLY=resting,get,hunt,measure`) | Track RF30: the way out past a resting chicken (no walk up to the gate, the lure, the step over the fence, the probed step aside, the force only with a need), the way in, the kill's pen rule, drops before a new kill, the end lines, the guard's sooner close, the hotbar put back; on bds-home: 10 pen runs with a chicken held at the inside of the gate, `!get white_wool 1` with only penned sheep, `!food 1 pen` from outside the crowded fence |
 | `bot/test/unit/rf31.test.ts`, `bot/test/e2e/rf31-pen.test.ts` (`RF31_NOTES=<file>`, `RF31_MEASURE=1`, `RF31_ROUNDS`, `RF31_ONLY=eave,slot8,measure`) | Track RF31: the step's head room and its next place, the drop picked up, the lure's place and its log lines, the crowded shear line, the breed's outcome and `no_hand`, the pull owning the slots (the keeper's race, a slot taken, a milk bucket put back), no stand-clear walk over the fence, `GatePast`, the orbs behind a crowded gate; on bds-home: `!shear` from outside with the north fence under an eave of stairs 3 up, `!breed sheep 1` with slot 8 a milk bucket and 600 ms after each move's answer, the lure's range |
@@ -477,9 +477,14 @@ red_wool` that fell back to `kill sheep` left the gate open and 5 animals walked
 
 - First the hurry (`gateWait`): `GotoOptions.urgent` (set by the flee's legs, the creeper rise, the walk to heal at home
   and a fight's step back and to cover: pve.ts, combat.ts) or `threat(p)` (a hostile within `THREAT_RANGE` 16 of the
-  gate, `THREAT_DY` 8 up or down; no reachability is read, a boxed one counts too) opens the gate at once with no
-  `arrive` and no wait (`goto: the gate (x, y, z) opened at once (a zombie 6.3 off), a sheep 0.8 from it`). The close
-  behind and the escape check are as for any pass.
+  gate, `THREAT_DY` 8 up or down; no reachability is read, a boxed one counts too) goes through a **clear** gate with no
+  `arrive`. Track RF64: a **crowded** gate opens at once only for the guard's `danger()`: the bot's health under
+  `lowHealth` (the pve's `fleeHealth`) or a creeper with its fuse lit (`fusing`: the mob tracker's `ignited`) within
+  `GATE_DANGER_CREEPER` 6 of the body (`goto: the gate (x, y, z) opened at once (health 5.0, under 8), a sheep 0.8
+  from it`), looked at every tick of the wait. With a hurry and no danger the walk waits like any (`arrive` too) and the
+  wait line says why it stays shut (`goto: waiting at the gate (x, y, z): a sheep 1.0 from it (a zombie 6.3 off: no
+  danger to me, the gate stays shut)`). Realm check 60: a chicken and a sheep got out by gates opened at once for a
+  zombie 6.3 off and a phantom 6.1 off under RF29's rule. The close behind and the escape check are as for any pass.
 - `arrive` once, when the body stands at the gate: a held item in `TEMPT_ITEMS` (`BREED_FOOD` and the other tempt
   items) is swapped for an empty hotbar slot, else one with no such item.
 - `crowd` every tick before the click: the pen's animal (`penAnimal`: passive or neutral, not a player, fish, bat or
@@ -502,6 +507,19 @@ red_wool` that fell back to `kill sheep` left the gate open and 5 animals walked
   goto cancelled after the open (a fight's `takeOver` of its chase), or a replan that dropped its `a.doors`, closes
   nothing itself. Out of reach for `GATE_LEFT_MAX` 600 ticks, the gate is said once (`pen: the gate at x y z was left
   open (out of reach for 30 s)`).
+- Track RF64 (`closeLeft`; Realm check 60: a gate stood open 64 ticks while the guard fought in its gateway, the watch
+  waiting for the body to leave it): before the guard's fight starts (pve.ts `GuardProcess.run`, the pve's `gateLeft`
+  set by the registry), every gate the guard saw opened and still open (`leftOpen`) within `GATE_LEFT_REACH` + 1 of the
+  eye is shut at once; a body in the gateway first steps out of it (`stepTo`, a walk of at most `GATE_STEP_TICKS` 30
+  with no digging or placing) to the side its centre is on (outside the pen on the middle). Not in `danger()`: the
+  fight or the flight first. None left open: the fight starts in the same tick as before.
+- Track RF64 (`across`; Realm check 60: the guard's pickup after a fight walked into a pen for 3 wool, and the mend's
+  walk to orbs then left it by the gate as a sheep went out): why a chore's walk from one point to another goes into
+  or out of a pen that holds an animal (`penOf`: the pen whose interior holds the point, or the one beside it whose
+  fence's centre lines hold it), or from one pen to another. The guard's `collectAfterFight` passes it to the collect
+  (`CollectOptions.across`: such an item is given up, `not walked to (<why>): left where it lies`), and the mend
+  watcher's `walkBlocked` refuses the orb walk with it. A pen job's own pickups, and the owner's commands, do not pass
+  it.
 
 The chores skip a target whose walk ended `gate_crowded` as one with no way (`walkSkips`): the sheep, cow or pair is
 left for 30 s, the egg for the pass.
@@ -653,6 +671,13 @@ gate open and the guard closed it after 50 ticks. A body standing in the
 open gateway does not hold the animals in: with the gate held open 30 s and the crowd behind it, 3 walked out past the
 bot and 6 with no body there.
 
+Measured on BDS 1.26.60 (bds-home, `rf64-pen`, the 6 named animals put in the two rows behind the gate, the bot in the
+pen): on 3b457a31 (RF29's hurry rule) `!goto` out with a zombie boxed 6.3 off the gate and the guard's fight with a
+husk 4.9 off each opened the crowded gate at once, 16 ticks open (no animal got out in that run; on a Realm a chicken
+and a sheep did). With Track RF64 the gate never opened in either: the walk waited 100 ticks with `no danger to me`,
+then stayed in the pen (no lure, no block to step over the fence on), and the guard killed the husk over the fence
+from inside.
+
 ## Breeding
 
 `!breed [type] [n]` is a user process (40; `!stop` ends it, guard / flee / night pre-empt it and it goes on with the
@@ -723,7 +748,22 @@ left and sums the counts. The job gets the shears first and only then walks:
    click (`feedTransaction`, the same right click as a feed and the milk). The sheared flag comes in 3 to 4 ticks; with
    no flag in 20 ticks the sheep is left for 30 s. Then the wool round it is picked up (`collect` within 4 of the sheep,
    `closeDoors`, 100 ticks) and the pen's gates closed again. At the end `leavePen`.
-4. A hostile within 16 that can reach the bot (the chore threat rule) ends the run with what it has.
+4. A hostile within 16 that can reach the bot (the chore threat rule): Track RF64, the pass stands for it
+   (`ThreatHold.hold` in food/pen.ts: asked every `PEN_THREAT_STEP` 5 ticks, up to `PEN_THREAT_WAIT` 200): gone, the
+   pass goes on; the guard's fight pre-empting the process cuts the pass (`cancelled`) and the process runs it again
+   after the fight; still there, or past `PEN_THREAT_WAITS` 4 stands in the job (the process keeps one hold over its
+   passes), the run ends `hostile` with what it has. A caller with no hold (the obtain job's shear step) ends at once
+   as before. `!milk` and `!eggs` do the same (`MilkProcess`, `EggsProcess`). Realm check 60: at night `!eggs` ended
+   after 2 eggs, `!shear` after 2 of 14 and 1 of 14, each at the first hostile its pass saw after a guard fight.
+5. Track RF64, the count by the world: a sheep whose sheared flag came after the click counts even when the pass was
+   cut meanwhile (the flag is waited for; nothing is moved), and `ShearProcess` counts the wool by colour as what came
+   into the inventory since the command (`shearWool`: never less than the passes counted). `EggsProcess` sums the
+   passes the same way (`final`: the eggs that came in, every egg actor seen once in the job's `seen` map, the time
+   since the command); an egg lying at the end that no look saw is `fresh` (`1 left lying, new since I looked`). The
+   walk out of a pen (`leavePen`) counts its gates by the world (`gatesShut`: the gates open at its start or shut by
+   its close that are shut now, the guard's watch included) and the jobs log `leaveLine`: `shear: left the pen (1
+   gate closed)` or `eggs: stayed in the pen (gate_crowded; 0 gates closed)`. Realm check 60: `1 sheep sheared` for 2,
+   `none picked up of 1 seen` after 2 eggs, `left the pen (ok, 0 gate(s) closed)` while the watch closed it.
 
 `!get <colour>_wool`: the obtain job's wool leaf is a `shear <ceil(n/2)> <colour>` step when `canShear(colour)` (a
 woolly sheep of the colour in the areas and shears carried, stored or 2 iron ingots to craft them), else `kill sheep
@@ -831,6 +871,8 @@ BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e food- --silent=false  
 | `bot/test/e2e/early-round2.test.ts` | the cook's fuel and the batch's time (`mix`, `short`) |
 | `bot/test/unit/rf62.test.ts` | the cook as a smelt (its own cooker set down and picked up, one standing used, no fuel no cooker, no spot no old ring rule, the food job's route near and away), the foreign bound, the fuel keep, the fish stands by walk |
 | `bot/test/e2e/rf62-home-cook-fish.test.ts` | on bds-home: no walk home from 400 out, the cook by a planks house, the fish stand walled in (`RF62_ONLY=far,cook,fish`) |
+| `bot/test/unit/rf64.test.ts` | the gate's `danger`, `closeLeft`, `across` (the collect and the guard's fight), the pen jobs' hold and counts, the quarry's shovel and stairs, the cook's estimate, the fish stand search |
+| `bot/test/e2e/rf64-pen.test.ts` | on bds-home: the bot in a pen with its animals at the gate and a hostile near (a boxed zombie for `!goto` out, a husk for the guard): the gate never opened for the hostile, none out |
 
 Env: `FOOD_BDS_HOST` (127.0.0.1), `FOOD_BDS_PORT` (19190), `FOOD_BDS_CONTAINER` (`bds-food`), `FOOD_VERBOSE=1` (bot
 logs); version and transport from `bot/test/e2e/env.ts`. Every run works in its own random 256-block cell from x, z =
