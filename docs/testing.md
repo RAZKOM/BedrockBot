@@ -98,3 +98,12 @@ pnpm install --frozen-lockfile && pnpm lint && pnpm test && node scripts/docs-in
 
 The unit run reads no config file of yours; to be sure, point `BEDROCKBOT_CONFIG` at an empty one
 (`echo {} > /tmp/bb-ci.json; BEDROCKBOT_CONFIG=/tmp/bb-ci.json pnpm test`).
+
+## Private places and words
+
+The repository is public and is developed against a real world. `scripts/check-private.mjs` finds the places of that
+world (three numbers of a line inside a box, in any notation) and words (names, machines) in files and commit messages.
+Its list is private too, so it is `private.json` in the git folder (the script's head has the format); without it, as
+in CI or a fresh clone, nothing is checked. `node scripts/check-private.mjs --install` writes two hooks: a commit is
+checked with its message, a push with every commit it sends. The check cannot see a place told one axis at a time or
+one in a picture: it lists new pictures, to be looked at. Tests, docs and messages use made-up places (100 64 -50).
