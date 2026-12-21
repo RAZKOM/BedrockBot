@@ -223,7 +223,10 @@ export function registerQuarryCommands(d: CommandDeps): void {
     // Track RF63 (Realm check 59): where the shovel comes from is decided before the start line (it said `a shovel first`
     // in the same millisecond the step found none to be had); with none, why the dirt is dug by hand
     const src = cells.shovel >= QUARRY_SHOVEL_MIN && !shovelled ? shovelSource(toolOk) : undefined;
-    if (src && !('why' in src)) p.prep = (cancelled) => shovelStep(cells.shovel, toolOk, cancelled, src);
+    if (src && !('why' in src)) {
+      p.prep = (cancelled) => shovelStep(cells.shovel, toolOk, cancelled, src);
+      p.cancelPrep = () => mob.skills.cancel();
+    }
     const byHand = src && 'why' in src ? src.why : undefined;
     // Track RF63: a box whose own digging gives what a shovel is crafted from (a tree's logs, the stone's cobblestone): one
     // crafted between two layers while enough dirt and sand cells are left for it to pay

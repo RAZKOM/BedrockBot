@@ -463,6 +463,22 @@ describe('Track RF62 (7): a quarry of many dirt cells gets a shovel first', () =
     expect(cmd).toMatch(/p\.prep = \(cancelled\) => shovelStep\(/);
   });
 
+  it('a stop or a pause in the step before the first dig cancels its walk (before: it walked on to the chest)', async () => {
+    for (const end of ['stop', 'pause'] as const) {
+      const job = { spec: { kind: 'quarry' }, stats: { dug: 0, skipped: new Set() }, start: () => new Promise(() => undefined), stop: () => undefined, pause: () => undefined, summary: () => 'quarry', throwawayShort: () => 0 } as unknown as QuarryJob;
+      const p = new QuarryProcess(job);
+      let cancels = 0;
+      p.prep = () => new Promise(() => undefined);
+      p.cancelPrep = () => void cancels++;
+      p.start();
+      await tick();
+      if (end === 'stop') p.stop('stopped');
+      else p.pause();
+      expect(cancels, end).toBeGreaterThan(0);
+    }
+    expect(src('chat/commands-quarry.ts')).toMatch(/p\.cancelPrep = \(\) => mob\.skills\.cancel\(\)/);
+  });
+
   it('the end line counts the cells dug by block (`[cells: 41 dirt, ...]`, before `[41 dirt, ...]` read as items)', () => {
     const job = { stats: { dugBy: { dirt: 41, stone: 9 }, startedAt: Date.now() }, summary: () => 'quarry 6x6x3: 50 dug' } as unknown as QuarryJob;
     expect(quarryEndLine(job, 'done')).toMatch(/^quarry 6x6x3: 50 dug done in \d+ s \[cells: 41 dirt, 9 stone\]$/);

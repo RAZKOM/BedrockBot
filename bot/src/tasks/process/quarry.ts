@@ -50,6 +50,8 @@ export class QuarryProcess extends BaseProcess {
    * it again on the resume.
    */
   prep: ((cancelled: () => boolean) => Promise<string | undefined>) | undefined;
+  /** Cancels the skill `prep` is running. */
+  cancelPrep: (() => void) | undefined;
   private prepped = false;
 
   constructor(job: QuarryJob, keepStone: () => boolean = () => true) {
@@ -130,7 +132,8 @@ export class QuarryProcess extends BaseProcess {
   }
 
   protected halt(why: 'pause' | 'stop'): void {
-    if (why === 'pause') this.job.pause();
+    if (!this.started) this.cancelPrep?.(); // the step before the first dig: its walk or craft ends now
+    else if (why === 'pause') this.job.pause();
   }
 
   protected override onStopped(_reason: StopReason): void {
