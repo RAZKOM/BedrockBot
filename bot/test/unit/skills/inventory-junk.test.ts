@@ -290,6 +290,23 @@ describe('the unload never stores junk', () => {
     expect(h.inv.filter((x) => x).map((x) => x!.name)).toEqual(['diamond_sword']);
   });
 
+  it('what a `!get` brought (holdCount) is never junk, whatever kind it is: list junk, mob gear, a capped item (before: thrown away by the next unload)', () => {
+    const gets: [string, number, Record<string, number>][] = [['string', 20, { string: 10 }], ['spider_eye', 8, {}], ['iron_leggings', 1, {}], ['phantom_membrane', 5, { phantom_membrane: 20 }]];
+    for (const [name, count, contents] of gets) {
+      const slots = [s(0, 'diamond_leggings', 1), s(10, name, count)];
+      const at = [chest({ key: 'e', contents })];
+      expect(planUnload(slots, at).junk.map((x) => x.name), name).toEqual([name]); // (not asked for: junk as ever)
+      const p = planUnload(slots, at, { holdCount: new Map([[name, count]]) });
+      expect(p.junk, name).toEqual([]);
+      expect(p.moves.filter((m) => m.name === name), name).toEqual([]);
+      expect(p.kept.find((k) => k.name === name), name).toMatchObject({ count });
+    }
+    // one rule for the unload, the room chore and the pickups: what the owner asked for, by a take from home too
+    const cmd = fs.readFileSync(new URL('../../../src/chat/commands-home.ts', import.meta.url), 'utf8');
+    expect(cmd).toMatch(/const getProduce = [^;]*;[^;]*;\s*return new Set\(\[.*\.\.\.gotKept\(\)\.keys\(\)\]\);/s);
+    expect(cmd.match(/getProduce\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('with no dropper the junk stays carried and the line says why', async () => {
     const h = fakeHome({ containers: { '3,0,0': { kind: 'chest' } }, inv: [item('rotten_flesh', 30), item('coal', 20)] });
     await h.logistics.scan(never);

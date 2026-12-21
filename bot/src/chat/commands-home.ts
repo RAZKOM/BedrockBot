@@ -287,12 +287,12 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
   const home = (): Vec3 | undefined => d.task.home?.get();
   const chest = () => mob.skills.chest;
   const containers = extra.containers;
-  // what a `!get` of the last hour was getting is never dropped as stone (mining stone gives cobblestone)
+  // what the owner asked for with `!get` is never junk nor dropped for room, whichever way it came: the item of a mine,
+  // gather or farm job of the last hour (stone gives cobblestone), and what a get brought within GET_KEEP_MS (gotKept)
   const getProduce = (): Set<string> => {
     const job = getControllerOf(d.task)?.job;
-    if (!job || Date.now() - job.startedAt > 60 * 60_000) return new Set();
-    const n = job.item.item;
-    return new Set([n, ...(n === 'stone' ? ['cobblestone'] : n === 'deepslate' ? ['cobbled_deepslate'] : [])]);
+    const n = job && Date.now() - job.startedAt <= 60 * 60_000 ? job.item.item : undefined;
+    return new Set([...(n ? [n] : []), ...(n === 'stone' ? ['cobblestone'] : n === 'deepslate' ? ['cobbled_deepslate'] : []), ...gotKept().keys()]);
   };
   // decision 0137: the junk rule's settings (the kit's junk list, keepMobGear) and what a running job wants (a
   // build's bill, a `!get`'s item: never junk)

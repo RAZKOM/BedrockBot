@@ -602,66 +602,27 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
   };
 
   const held = heldBack(slots, opts); // shared with the logistics' box and fill steps
-  const reserve = held.throwaway;
-  // hold the reserve back from the last slots of each kind
-  const movable = new Map<number, number>();
-  for (const s of slots) movable.set(s.slot, s.count);
-  for (const [kind, r] of reserve) {
-    let hold = r;
-    for (const s of [...slots].filter((x) => x.name === kind).sort((a, b) => b.slot - a.slot)) {
-      if (hold <= 0) break;
-      const h = Math.min(hold, s.count);
-      movable.set(s.slot, s.count - h);
-      hold -= h;
+  // what stays carried is held back from the last slots of its kind; each holder takes its share on top of the others'
+  const movable = new Map<number, number>(slots.map((s) => [s.slot, s.count]));
+  const holdLast = (counts: Iterable<readonly [string, number]>, why: KeepReason): void => {
+    for (const [kind, r] of counts) {
+      let hold = r;
+      for (const s of slots.filter((x) => bareName(x.name) === bareName(kind)).sort((x, y) => y.slot - x.slot)) {
+        if (hold <= 0) break;
+        const h = Math.min(hold, movable.get(s.slot)!);
+        movable.set(s.slot, movable.get(s.slot)! - h);
+        hold -= h;
+      }
+      keep(kind, r - hold, why);
     }
-    keep(kind, r, 'reserve');
-  }
-  // the food reserve's crops and the farm's seeds, held back the same way
-  for (const [kind, r] of held.crops) {
-    let hold = r;
-    for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
-      if (hold <= 0) break;
-      const h = Math.min(hold, movable.get(s.slot) ?? s.count);
-      movable.set(s.slot, (movable.get(s.slot) ?? s.count) - h);
-      hold -= h;
-    }
-    if (r - hold > 0) keep(kind, r - hold, 'food_reserve');
-  }
-  // the milk on hand and the empty buckets that refill it, held back the same way
-  for (const [kind, r] of held.milk) {
-    let hold = r;
-    for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
-      if (hold <= 0) break;
-      const h = Math.min(hold, movable.get(s.slot) ?? s.count);
-      movable.set(s.slot, (movable.get(s.slot) ?? s.count) - h);
-      hold -= h;
-    }
-    if (r - hold > 0) keep(kind, r - hold, 'milk_reserve');
-  }
-  // the rocket materials of one craft round to fireworksKeep, held back the same way
-  for (const [kind, r] of held.rockets) {
-    let hold = r;
-    for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
-      if (hold <= 0) break;
-      const h = Math.min(hold, movable.get(s.slot) ?? s.count);
-      movable.set(s.slot, (movable.get(s.slot) ?? s.count) - h);
-      hold -= h;
-    }
-    if (r - hold > 0) keep(kind, r - hold, 'rocket_reserve');
-  }
-  // Track RF61: what a `!get` just brought, held back the same way (on top of the reserves: the get's count is the owner's)
-  for (const [kind, r] of opts.holdCount ?? []) {
-    let hold = r;
-    for (const s of [...slots].filter((x) => bareName(x.name) === kind).sort((a, b) => b.slot - a.slot)) {
-      if (hold <= 0) break;
-      const h = Math.min(hold, movable.get(s.slot) ?? s.count);
-      movable.set(s.slot, (movable.get(s.slot) ?? s.count) - h);
-      hold -= h;
-    }
-    if (r - hold > 0) keep(kind, r - hold, 'kept');
-  }
+  };
+  holdLast(held.throwaway, 'reserve');
+  holdLast(held.crops, 'food_reserve');
+  holdLast(held.milk, 'milk_reserve');
+  holdLast(held.rockets, 'rocket_reserve');
+  holdLast(opts.holdCount ?? [], 'kept'); // what a `!get` just brought: the owner's, on top of the reserves
   // decision 0137: junk is never stored: planned as drops (plan.junk), held out of every move, box and fill step;
-  // the capped items (arrows, phantom membranes) count what the chests hold first
+  // the capped items (arrows, phantom membranes) count what the chests hold first; what `holdCount` holds is never junk
   const junkSlots = new Set<number>();
   if (!opts.spares) {
     const stored: Record<string, number> = {};
@@ -671,7 +632,7 @@ export function planUnload(slots: readonly UnloadSlot[], chests: readonly PlanCh
     for (const sl of slots) for (const [k, v] of Object.entries(sl.boxItems ?? {})) boxed[k] = (boxed[k] ?? 0) + v;
     plan.junk = junkOf(
       slots.filter((s) => s.count > 0 && !isShulkerBox(s.name) && !s.flightKit),
-      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), ...(opts.protect ? { protect: opts.protect } : {}), ...(opts.keepGear || opts.ownedGear ? { keep: new Set([...(opts.keepGear ?? []), ...(opts.ownedGear ?? [])]) } : {}), stored, boxed, stockedKept: opts.stockedKept !== false },
+      { ...(opts.junk ? { junk: opts.junk } : {}), ...(opts.worn ? { worn: opts.worn } : {}), ...(opts.keepMobGear ? { keepMobGear: true } : {}), ...(opts.bowGear ? { bowGear: true } : {}), protect: [...(opts.protect ?? []), ...(opts.holdCount?.keys() ?? [])], ...(opts.keepGear || opts.ownedGear ? { keep: new Set([...(opts.keepGear ?? []), ...(opts.ownedGear ?? [])]) } : {}), stored, boxed, stockedKept: opts.stockedKept !== false },
     );
     for (const j of plan.junk) {
       const s = slots.find((x) => x.slot === j.slot);
