@@ -874,7 +874,7 @@ export function wetShot(a: Pick<Aim, 'wet' | 'arrive'>): boolean {
 }
 
 /**
- * The mob the bow goes for, and why, or undefined (the sword's turn, or nothing to shoot). Docs/dev/pve.md "The bow":
+ * The mob the bow goes for, and why, or undefined (the sword's turn, or nothing to shoot). See docs/dev/pve.md "The bow":
  * nothing while a melee threat (not an archer, witch or flyer) is within MELEE_NEAR; then the threats within reach of
  * an arrow and `range`, with a full-draw aim, an arrow path no block stops and no bystander near: an archer or witch
  * from RANGED_NEAR on, a flyer, a creeper from MELEE_NEAR to CREEPER_SHOOT, any other threat the sword cannot get at

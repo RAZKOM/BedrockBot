@@ -4249,7 +4249,7 @@ class FleeProcess extends BaseProcess {
       c.log.info(`flee: a long leg from ${bareType(archer.type)} at ${dist(entityFeet(archer), me).toFixed(1)} (to ${followRunRadius(nearest).toFixed(0)} from it)`);
     }
     const jump = phase === 'far' && archer !== undefined && c.rules.sprintJump && c.food() > SPRINT_JUMP_FOOD;
-    const legOpts: GotoOptions = { timeoutTicks: 1200, sprint: true, urgent: true, ...(jump ? { sprintJump: true } : {}), ...(phase === 'home' && ahead ? { closeDoors: true } : {}) }; // urgent: Track RF29, no wait at a pen gate
+    const legOpts: GotoOptions = { timeoutTicks: 1200, sprint: true, urgent: true, ...(jump ? { sprintJump: true } : {}), ...(phase === 'home' && ahead ? { closeDoors: true } : {}) }; // urgent: no wait at a clear pen gate (a crowded one: navigator.ts gateWait)
     if (c.rules.fleeNoFall) legOpts.hurtFalls = false; // Track M12: no fall that costs health on the run
     const id = ++this.gotoId;
     this.walking = true;

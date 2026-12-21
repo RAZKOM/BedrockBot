@@ -260,40 +260,25 @@ describe('a goal only a placed block reaches: the answer at the first no-way pla
   /** the `!goto` command with nothing to place. */
   const GOTO: SimOptions = { allowPlace: false, blocks: [], gotoOpts: { explain: true, beside: true } };
   const OPEN_WALK = 'planning on with them weighted';
-  const line = (tag: string, before: PairRun, after: PairRun): string =>
-    `${tag}: before ${expanded(before)} nodes, ${before.ticks} ticks, ${before.plans} plans, dug ${before.dug}, ${before.reason ?? 'ok'} (${before.note ?? ''}); after ${expanded(after)} nodes, ${after.ticks} ticks, ${after.plans} plans, dug ${after.dug}, ${after.placeOnly} cells, ${after.reason ?? 'ok'} (${after.note ?? ''})`;
-
-  for (const kind of ['tree', 'post'] as const) {
-    it(`a ${kind}: the same answer and words as before, without the ladder or an open walk`, async () => {
-      const before = await run(lifted(kind), { ...GOTO, noPlaceEnd: true });
-      const after = await run(lifted(kind), GOTO);
-      const words = (r: PairRun): string => (r.note ?? '').replace(/[\d.]+ blocks?/g, 'D blocks');
-      expect({ ok: after.ok, reason: after.reason, cause: after.cause, words: words(after) }, after.log.join('\n')).toEqual({ ok: before.ok, reason: before.reason, cause: before.cause, words: words(before) });
-      expect(after.note ?? '', after.log.join('\n')).toContain('the rest needs a block placed');
-      expect(after.placeOnly, after.log.join('\n')).toBeGreaterThan(0);
-      expect(after.log.some((l) => l.includes(OPEN_WALK))).toBe(false);
-      expect(after.dug).toBe(0);
-      expect(expanded(after)).toBeLessThan(expanded(before) / 10);
-      expect(after.ticks).toBeLessThan(before.ticks);
-      console.log(line(kind, before, after)); // decision 0072's "Measured: a goal only a placed block reaches"
+  // (measured with the searches after the first no-way answer still run, `Navigator.placeEnds = false`: tree 1 508 441
+  // nodes and 420 ticks, post 1 495 688 and 420, a tree 24 off 2 960 000: decision 0072 "Measured")
+  const ANSWERS = {
+    tree: { ok: false, reason: 'stopped short', cause: 'rule:place', note: /^[\d.]+ blocks from the goal's cell \S+ \(air\): the rest needs a block placed, and a goto places none$/, nodes: 50_000, ticks: 60 },
+    post: { ok: true, reason: undefined, cause: undefined, note: /^the goal's cell \S+ \(air\) cannot be reached: the rest needs a block placed, and a goto places none; stopped [\d.]+ blocks from it$/, nodes: 50_000, ticks: 60 },
+    far: { ok: false, reason: 'stopped short', cause: 'rule:place', note: /^[\d.]+ blocks from the goal's cell \S+ \(air\): the rest needs a block placed, and a goto places none$/, nodes: 290_000, ticks: 200 },
+  };
+  for (const [tag, kind, off, want] of [['a tree', 'tree', 4, ANSWERS.tree], ['a post', 'post', 4, ANSWERS.post], ['a tree 24 blocks off, walked under first', 'tree', 24, ANSWERS.far]] as const) {
+    it(`${tag}: the answer without the ladder or an open walk`, async () => {
+      const r = await run(lifted(kind, off), GOTO);
+      expect({ ok: r.ok, reason: r.reason, cause: r.cause }, r.log.join('\n')).toEqual({ ok: want.ok, reason: want.reason, cause: want.cause });
+      expect(r.note ?? '').toMatch(want.note);
+      expect(r.placeOnly, r.log.join('\n')).toBeGreaterThan(0);
+      expect(r.log.some((l) => l.includes(OPEN_WALK))).toBe(false);
+      expect(r.dug).toBe(0);
+      expect(expanded(r)).toBeLessThan(want.nodes);
+      expect(r.ticks).toBeLessThan(want.ticks);
     });
   }
-
-  it('a tree 24 blocks off: walked under it, then the answer from there (before: from where the first walk ended)', async () => {
-    // before: the partial walks ended farther than the near end (NEAR_END) from the cell, and every search
-    // after it found nothing nearer, so the answer was `unreachable`; the near walk now ends under the tree
-    const before = await run(lifted('tree', 24), { ...GOTO, noPlaceEnd: true });
-    const after = await run(lifted('tree', 24), GOTO);
-    expect({ ok: before.ok, reason: before.reason, cause: before.cause }, before.log.join('\n')).toEqual({ ok: false, reason: 'unreachable', cause: 'rule:place' });
-    expect({ ok: after.ok, reason: after.reason, cause: after.cause }, after.log.join('\n')).toEqual({ ok: false, reason: 'stopped short', cause: 'rule:place' });
-    expect(after.note).toMatch(/^[\d.]+ blocks from the goal's cell \S+ \(air\): the rest needs a block placed, and a goto places none$/);
-    expect(after.placeOnly, after.log.join('\n')).toBeGreaterThan(0);
-    expect(after.log.some((l) => l.includes(OPEN_WALK))).toBe(false);
-    expect(after.dug).toBe(0);
-    expect(expanded(after)).toBeLessThan(expanded(before) / 10);
-    expect(after.ticks).toBeLessThan(before.ticks);
-    console.log(line('tree 24 off', before, after));
-  });
 
   it('the guide names the flood and its bounds; the decision has its addendum', () => {
     const doc = readFileSync(new URL('../../../../docs/dev/pathfinding.md', import.meta.url), 'utf8');

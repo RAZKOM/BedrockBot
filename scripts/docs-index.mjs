@@ -13,11 +13,11 @@
 //   node scripts/docs-index.mjs --check    exit 1 when the list is stale, a guide or decision is not linked, a
 //                                          developer guide or the decisions are outside "Inside", a link in the
 //                                          index points at no file, or a pointer names no heading
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const root = realpathSync.native(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 const docs = join(root, 'docs');
 const indexFile = join(docs, 'README.md');
 export const START = '<!-- decisions:start (made by scripts/docs-index.mjs --write) -->';
@@ -167,6 +167,9 @@ export function quoteMatches(quote, heads) {
   });
 }
 
+/** `file`'s path under the root is written as on disk: `Docs/x.md` opens on Windows and macOS and is missing on Linux (CI). */
+const sameCase = (file) => posixRel(realpathSync.native(file)) === posixRel(file);
+
 /** The file a pointer names, seen from `from` (a file); null when not in the repository. */
 export function locate(from, path) {
   const tries = [];
@@ -175,7 +178,7 @@ export function locate(from, path) {
     if (d === root) break;
   }
   tries.push(join(docs, path), join(root, path));
-  return tries.find((t) => existsSync(t) && statSync(t).isFile()) ?? null;
+  return tries.find((t) => existsSync(t) && statSync(t).isFile() && sameCase(t)) ?? null;
 }
 
 /** Every pointer into a markdown file, from every scanned file: { file, line, path, quote? , anchor? }. */

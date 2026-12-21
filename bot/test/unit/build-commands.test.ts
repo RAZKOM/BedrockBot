@@ -63,15 +63,15 @@ async function cmd(c: BuildController, text: string): Promise<string[]> {
 }
 
 /**
- * A condition wait that fails loudly: polled every 5 ms up to a 60 s hang guard (Track B22: a loaded machine ran past the
+ * A condition wait that fails loudly: polled every 5 ms up to a 110 s hang guard, under the test's 120 s (Track B22: a loaded machine ran past the
  * old 200 x 5 ms, which returned silently, and the large build's own 400 x 20 ms loop on top).
  */
 const until = async (fn: () => boolean): Promise<void> => {
   await vi.waitFor(
     () => {
-      if (!fn()) throw new Error('the condition did not hold in 60 s');
+      if (!fn()) throw new Error('the condition did not hold in 110 s');
     },
-    { timeout: 60_000, interval: 5 },
+    { timeout: 110_000, interval: 5 },
   );
 };
 

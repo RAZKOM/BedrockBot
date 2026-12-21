@@ -1342,7 +1342,7 @@ export class Navigator {
       ...(options.maxWalk !== undefined ? { maxWalk: options.maxWalk } : {}), // Track RF28: the walk's own cap
       ...(options.digWay === false ? { digWay: false } : {}), // this goto never digs a way
       ...(options.gateForce ? { gateForce: true } : {}), // Track RF29: a crowded pen gate opened after the wait
-      ...(options.urgent ? { urgent: true } : {}), // Track RF29: a pen gate opened with no wait
+      ...(options.urgent ? { urgent: true } : {}), // a clear pen gate opened with no wait (a crowded one waits: gateWait)
       ...(options.gateWait !== undefined ? { gateWait: options.gateWait } : {}), // Track RF32: a pen job that can step: no wait
       ...(options.partialUnder !== undefined ? { partialUnder: options.partialUnder } : {}), // Track RF29: a spot up high
     };
