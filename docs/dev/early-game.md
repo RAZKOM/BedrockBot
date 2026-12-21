@@ -167,7 +167,7 @@ come before `no_table`:
   after the craft)`.
 
 Measured on bds-home (a plank floor round home): planks 2 round, the table went 1 off onto the grass and the craft took
-7.7 s with the walk; planks 9 round, the table stood on the planks by the feet, 5.9 s; on 02007377 both `no free cell
+7.7 s with the walk; planks 9 round, the table stood on the planks by the feet, 5.9 s; on b1fac629 both `no free cell
 next to the bot`, `no_table`.
 
 ### Which face of a table

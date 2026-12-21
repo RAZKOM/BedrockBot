@@ -12,11 +12,11 @@
 //            is seen open or the bot holds a food chickens follow: a resting chicken still follows seeds). After each:
 //            every food animal within 40 of the pen is inside it, the gate shut; one out fails the case. A run started
 //            inside must end outside (the exit), and the bot must get into the pen in at least 2 of the runs started
-//            outside (the entry: on 863a7c4b the gate stayed shut and it never got in).
+//            outside (the entry: on e65d61f2 the gate stayed shut and it never got in).
 //   get      `!get white_wool 1` with no shears, no iron and only penned sheep near: none killed, none out, and the
-//            end line says the sheep near are penned (863a7c4b: `!kill sheep 1` killed a pen sheep over the fence)
+//            end line says the sheep near are penned (e65d61f2: `!kill sheep 1` killed a pen sheep over the fence)
 //   hunt     `!food 1 pen` from just outside the fence by the animals crowded behind the gate, the resting chicken
-//            held at it: at most one kill (863a7c4b on the Realm: the drops of the first lay behind the crowd, and a
+//            held at it: at most one kill (e65d61f2 on the Realm: the drops of the first lay behind the crowd, and a
 //            second sheep was killed)
 //   measure  (RF30_MEASURE=1) the ways out of a pen with an animal at its gate, measured: a block standing inside by the
 //            fence with the animals crowded round it for 30 s (do they climb out over it?); the lure (seeds in the
@@ -62,7 +62,7 @@ describe.skipIf(!E2E)('@bds home: a pen animal stays in its pen and alive (Track
   const gate = { x: pen.x + 3, y: F, z: pen.z };
   /**
    * the resting chicken's place: the cell inside the gate, pressed against it (0.85 from its middle). Held in the gate's
-   * own cell (z + 0.9) by truth:tp it was pushed out through the shut gate by the server now and then (on 863a7c4b and
+   * own cell (z + 0.9) by truth:tp it was pushed out through the shut gate by the server now and then (on e65d61f2 and
    * on the new code alike, with the gate never opened: out north of the gate, then along the fence to the corners)
    */
   const rest = { x: gate.x + 0.5, y: F, z: gate.z + 1.35 };

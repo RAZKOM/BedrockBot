@@ -5,7 +5,7 @@
 // chickens, each named so the test can move it. Before each case the animals are put in the two rows right behind the
 // gate (truth:tp) and the bot in the pen's middle.
 //   walk   a zombie boxed 6 off the gate (outside the pen; difficulty easy): `!goto` home from inside the pen. Before
-//          (3b457a31, RF29's rule) the gate opened at once for the hostile (`opened at once (a zombie 6.3 off)`; on the
+//          (a29b2df8, RF29's rule) the gate opened at once for the hostile (`opened at once (a zombie 6.3 off)`; on the
 //          Realm a chicken and a sheep got out by such openings). Now the walk waits at the crowded gate (`no danger to
 //          me, the gate stays shut`), then crosses another way or ends; none out, the gate shut.
 //   guard  the guard on, a husk free outside the pen by the gate (it comes to the fence for the bot): the fight goes on

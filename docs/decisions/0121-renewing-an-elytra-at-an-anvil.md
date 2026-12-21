@@ -279,7 +279,7 @@ to an anvil last" and "A worn spare renewed", [../dev/flight-kit.md](../dev/flig
     membranes, 4 levels)` and does nothing. No home chore leaves a lasting block of the bot's own at home, and an anvil
     is 31 iron in the owner's base.
 
-Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts`, base d6258a84 with the same test file, one
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts`, base d8de8cda with the same test file, one
 run on the base, two after): `!elytra status` far from home with the real elytra (Mending, Unbreaking III, 432/432) on a trip's park note
 and a plain spare at 58 in a chest, base `no elytra; no spare (...); worn spares: 2 at home (out of reach)`, after `no
 elytra; no spare (...); 58 at home (out of reach); left at home by a trip: 432/432 (taken back when I am home)`. A plain
@@ -319,7 +319,7 @@ The other home chores with the blanket rule (any hostile within 16): the elytra 
 (`ROCKETS_THREAT`), the milk (`MILK_THREAT`) and the kit's blocks (`BLOCKS_THREAT`) chores; the unload and the bow kit
 have no hostile check (the guard takes the body), and the mend chore already had this rule (Track RF12).
 
-Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `penned`, base d976856b with the same test
+Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `penned`, base e3bb3e44 with the same test
 file): three drowned penned in water under the floor about 4 blocks below the bot and a husk 9 blocks off with a way,
 held by slowness: no pass in 40 s while the husk stood there; the husk moved off, base nothing in 65 s, after the
 spare renewed and back in the chest 8.3 to 9.1 s later (4 runs, the pass starting 0.5 to 1.0 s after the husk left).
@@ -343,7 +343,7 @@ penned under the Realm's home floor hold none of them off.
 39. **A chore's `not now: ...` shows in `!goals` and the panel's goal row**, since the blocks chore has no status line.
 
 Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `swap`: `penned`'s ground, the elytra at hand
-at 58/432 and a 432/432 spare loose, `autoElytra` on; base 777e5d20 with the same test file): with the husk there no
+at 58/432 and a 432/432 spare loose, `autoElytra` on; base 66abf417 with the same test file): with the husk there no
 swap in 30 s, base and after (after: `autoElytra on (not now: a husk 9 blocks off with a way to me (9 path blocks))`);
 the husk moved off, base nothing in 65 s; after, the swap started 0.3 to 1.1 s later and was done 0.5 to 1.6 s later
 (5 runs). Unit: `bot/test/unit/ct1.test.ts` (6 cases, all fail on the base source). Not done: no Realm run.
@@ -369,7 +369,7 @@ BK2).
     never cuts the home chore's work or leaves `job repair failed` as an away note.
 
 Measured on bds-home (BDS 1.26.60, `test/e2e/home-elytra-renew.test.ts` `far`: the `spare` case's chest 3 east of
-home with a plain spare at 58/432 and 8 membranes, the anvil 3 west, level 30, `repairSpares` on; base 1b1148bf with the
+home with a plain spare at 58/432 and 8 membranes, the anvil 3 west, level 30, `repairSpares` on; base 96bd5b57 with the
 same test file, one run; after, three runs): 40 off home, base nothing said, after `!repair status` said `(not here: 40
 blocks from home, out of the home area)` and the log once; then 19 off, base no pass in 61 s, after the pass started 0.0
 to 1.1 s after the bot stood there and the spare was renewed and back in the chest 8.3 to 9.7 s later (432/432 with

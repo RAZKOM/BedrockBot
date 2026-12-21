@@ -12,7 +12,7 @@
 //   bulk     40 blocks from home with a full box of raw iron, the carried ender chest and a Silk Touch pickaxe, the
 //            inventory full: the stash step puts the full box into the vault and takes the empty bulk box out, the box
 //            step fills that one; the ender chest is picked up again
-// On 41e5e836 none of this exists (`!get silk_touch_pickaxe` is no item, `!vault` no command, the stash step has no
+// On 7347d0ca none of this exists (`!get silk_touch_pickaxe` is no item, `!vault` no command, the stash step has no
 // vault step).
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

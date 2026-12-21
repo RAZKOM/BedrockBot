@@ -4,7 +4,7 @@
 // the owner's boxes, the vault never opens a box, and the bot's own 64 are its reserve; the home holds about 63 000
 // gunpowder and 318 paper loose. Now the fill crafts the rockets the box lacks from the loose stock at home, keeping the
 // flight kit's own round (ceil(fireworksKeep / 3) paper and gunpowder), and says what limits it. None of this can run on
-// c87dc066 (no vault-rockets module, no `make` source, no `makeWhy`).
+// 5bd91b38 (no vault-rockets module, no `make` source, no `makeWhy`).
 import { describe, expect, it } from 'vitest';
 import { ROCKET } from '../../src/skills/fly/rockets.ts';
 import { nextVaultStep, readLedger, vaultDiff, type VaultAvail } from '../../src/skills/home/vault.ts';

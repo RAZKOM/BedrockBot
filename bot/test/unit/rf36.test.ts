@@ -4,7 +4,7 @@
 // ender chest judged from home); 2, the bot's own death drops swept from the spot; 3, the junk rule keeps the bot's own
 // gear (the loot marks: only pickups from the ground that were not its own are mob loot) and what the vault's emergency box
 // lacks; 4, the vault: a chest whose read has none to take is not opened, food from the bot's surplus over its keep,
-// `rockets: only in boxes at home`, the Silk Touch wording and the away note's reason. None can pass on 71adbab9 (no
+// `rockets: only in boxes at home`, the Silk Touch wording and the away note's reason. None can pass on 961aac72 (no
 // after-death module, no loot marks, no `from`, no rekitPlan, no enchanted count, no silkResult).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeSettings } from '../../src/config/settings.ts';

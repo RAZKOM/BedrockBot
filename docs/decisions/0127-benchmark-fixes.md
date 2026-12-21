@@ -15,7 +15,7 @@ time to the first item, where every tick went (walk, plan, act, wait, dig, picku
 their causes, corrections and stuck recoveries, and a player's pace for the same work. The rows read counters that now
 live in the code they count: `Navigator.totals` and `Digger.stats`.
 
-The "before" arm (base 9edb0880) ranked by failure rate and by distance from a player's pace:
+The "before" arm (base 9f011111) ranked by failure rate and by distance from a player's pace:
 
 1. **`!mine diamond_ore 4` failed 4 runs of 5**: the branch staircase down to y -58 was blocked at its tip on all three
    sides, by gravel over the step (at y 100, 70 and 22) or water beside it (y 52), and the run ended `blocked` 18 to 42

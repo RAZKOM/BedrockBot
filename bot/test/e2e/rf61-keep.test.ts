@@ -3,7 +3,7 @@
 // bot in its own area, autoUnload on (the home chore's unload runs as on the Realm).
 //   keep: a chest of 256 dirt 3 south of home, a chest of coal and one of oak logs by it. The bot carries 51 dirt of its
 //     own and 7 other stacks: 8 stacks due, under the chore's bar (more than AUTO_UNLOAD_STACKS 8), as on the Realm
-//     before the get. `!get dirt 192` takes from home: on b98b4875 the take set no keep (a take from home is no `!get`
+//     before the get. `!get dirt 192` takes from home: on ac057358 the take set no keep (a take from home is no `!get`
 //     job), the 192 made the unload due and it stored every stack and all the dirt but the reserve within seconds (Realm
 //     17:57: 203 dirt); now the 192 count for no unload and stay. Then 2 more stacks make an unload due while the keep
 //     runs: the chore stores the other stacks and the bot's own dirt over its reserve, the 192 stay carried.

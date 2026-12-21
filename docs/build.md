@@ -4599,7 +4599,7 @@ held from the first section, the bot on the ground). e2e: build-deep's `shaft1`,
 
 ### Measured (Track B43, bds-build)
 
-build-deep (BDS_E2E=1 BUILD_DEEP=1, BUILD_DEEP_SHAFT 30), before (976870cf) and after:
+build-deep (BDS_E2E=1 BUILD_DEEP=1, BUILD_DEEP_SHAFT 30), before (0631c822) and after:
 
 | Case | Before | After |
 |---|---|---|

@@ -6,18 +6,18 @@
 // `walk: trampled` line. On bds-home (flat, peaceful, truth pack):
 //   ripen  an 8 x 16 field of carrots, every other row ripe, the others at growth 3, water under glass along both long
 //          sides, randomtickspeed 60 (crops ripen during the run): `!farm` ends `done` in one pass, each ripe crop
-//          harvested once, the end line says how many ripened during the run. On 9435b5cc the run goes on pass after
+//          harvested once, the end line says how many ripened during the run. On 8de951b0 the run goes on pass after
 //          pass and is stopped at 300 s.
 //   full   a 9 x 5 field of ripe carrots, 34 stacks of carrots carried; a double chest 8 off with room for 63 carrots,
 //          a chest 10 off in a stone room with no door, an open chest 16 off: the double chest is said full and dropped
-//          with its other half, the walled one dropped, the harvest goes to the open one, the run `done`. On 9435b5cc the
+//          with its other half, the walled one dropped, the harvest goes to the open one, the run `done`. On 8de951b0 the
 //          run fails `deposit failed 3 times in a row` with the walled chest's no-way line.
 //   mob    an 8 x 8 field, every other row ripe, the others young, randomtickspeed 0: once the run has harvested, a pig
 //          is summoned 3 over a young crop away from the bot, until one lands and tramples its cell (up to 8 tries): the
-//          run logs `trampled by a pig`, tills and plants the cell, and the end line counts it `by a mob`. On 9435b5cc no
+//          run logs `trampled by a pig`, tills and plants the cell, and the end line counts it `by a mob`. On 8de951b0 no
 //          line names the pig and the end line says `trampled during the run` alone.
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1, RF43_CASES=ripen,full,mob,
-// RF43_BEFORE=1 (the old code's run: the expectations of 9435b5cc), RF43_NOTES=<file>.
+// RF43_BEFORE=1 (the old code's run: the expectations of 8de951b0), RF43_NOTES=<file>.
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FarmProcess } from '../../src/tasks/process/farm.ts';

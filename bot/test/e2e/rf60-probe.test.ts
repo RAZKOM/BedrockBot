@@ -3,7 +3,7 @@
 // bot in its own area, protectRadius 8.
 //   probe: a sand chest 3 south of home and a glass chest 6 south, both read and then marked unreachable from a cell 30
 //     off (as a walk from a pit leaves them), a furnace by home holding 1 coal that is not the bot's, 8 coal and a
-//     furnace carried, a third chest of 4 sand by home never marked. (This layout passes on c2ecfb1b as well: a take
+//     furnace carried, a third chest of 4 sand by home never marked. (This layout passes on 8bca86b4 as well: a take
 //     from home is no get, so the bill's inputs hold no sand and the old nearest-first pass reached the glass chest too;
 //     the order itself is checked in bot/test/unit/rf60.test.ts with the Realm's marks.) `!build fill <4
 //     glass in a row> fetch` from home: the reprobe asks the glass chest (the block itself) and the fetch takes 4 glass;

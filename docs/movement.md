@@ -151,7 +151,7 @@ never stops a box the body is already inside, so the model let the body fall thr
 on the dirt's top: 4 ticks of free fall, a correction of 0.7685 after every trampled landing (5 in one Realm farm run of
 terrace steps down). The lift takes the highest such top among the boxes under the feet (their bottom at or below the
 feet, their top at most 1/16 over them), and not into a box over the head. Measured on bds-home (e2e `rf49-bites`
-`trample`: a drop of 1.5 onto farmland, 10 drops): on 58f9850b every trampled drop (7 of 10) took a correction of
+`trample`: a drop of 1.5 onto farmland, 10 drops): on 6cd8333f every trampled drop (7 of 10) took a correction of
 0.831 (the model at 0.83 under the dirt's top), now none (6 of 10 trampled, the feet on the dirt's top).
 
 ### Liquids
@@ -293,7 +293,7 @@ why first clicks start there. The connection keeps what the hand last did (`Conn
 click comes after a use on a block sends one more `click_air` with it, in the same batch (`primeBite`): the server
 drops that one and takes the bite's, no tick lost. The bite's line says so (`eat: carrot from slot 1, food 19, health
 20, a click first (the last click was on a block)`). e2e `rf44-farm-eat` on bds-home: before (the eater as on
-60bb64a4, 2 runs) 8 clicks, 4 not started, 4 eaten, 1 bite given up; with the extra click after a planting only (3
+cfb0881d, 2 runs) 8 clicks, 4 not started, 4 eaten, 1 bite given up; with the extra click after a planting only (3
 runs) 8 clicks, 1 not started, 7 eaten, none given up; with breaks counted too (3 runs) 11 clicks, 1 not started, 10
 eaten, none given up, the extra click dropped and the bite's started in 9 of 9. Open: the first click of a session (no
 use on a block before it) was dropped in 2 of 3 runs and started in the third; it is left to the retry. The bow's
@@ -305,7 +305,7 @@ Open (Track RF49): on the Realm a farm walk of 15.7 blocks after a bite (food 19
 0.035, 0.043, 0.12 and 0.65 over 2.5 s, the server at sprint pace (0.147 a tick after friction) in its last 3.5 blocks
 and the model walking, the follower's sprint key off near the walk's end. On bds-home neither a bite mid-sprint with
 forward held and the sprint key let go nor a farm's walk over a farmland strip (a planting first, the bite 24 ticks in)
-showed it on 58f9850b (0 corrections after the bite, 3 of 3 each, e2e `rf49-bites` `sprint`, `farmwalk`); with RF49's
+showed it on 6cd8333f (0 corrections after the bite, 3 of 3 each, e2e `rf49-bites` `sprint`, `farmwalk`); with RF49's
 code the sprint case stayed clean (9 of 9) and the farm walk showed it once in 17 runs (0.588, 28 ticks after the bite,
 the server at 0.146 a tick, the walk 3 ticks shorter than the others), so it is rare there and its cause is open; the
 use ends the server's sprint on BDS and the client's flags start the next. Within 100 inputs of a use (`USE_NOTE_TICKS`) a

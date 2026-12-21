@@ -3,14 +3,14 @@
 // autoUnload off.
 //   room     a room floored with oak planks 9 round home; a crafting table 1 east and 1 north of the feet with a furnace
 //            on its top (the face toward the eye) and a chest on its west side, its south face clear; the bot carries
-//            9 iron ingots and no table or planks: `!craft iron_block 1` uses the room's table (on 02007377: `not
+//            9 iron ingots and no table or planks: `!craft iron_block 1` uses the room's table (on b1fac629: `not
 //            visible`, no table to set down, `made no iron_block (no_table)`)
 //   near     the planks 2 round home, the bot carrying a crafting table: it is set down on the grass past the planks
-//            and picked up again (on 02007377: `no free cell next to the bot`, no_table)
+//            and picked up again (on b1fac629: `no free cell next to the bot`, no_table)
 //   floor    the planks 9 round home: no natural ground within 6, the table set down on the planks by the feet and
-//            picked up again (on 02007377: no_table)
+//            picked up again (on b1fac629: no_table)
 //   machine  the bot's Silk Touch pickaxe put into a chest with a hopper over it (a machine's chest by cookerMachine):
-//            `!vault status` counts it and `!get silk_touch_pickaxe` takes it back out of that chest (on 02007377: none
+//            `!vault status` counts it and `!get silk_touch_pickaxe` takes it back out of that chest (on b1fac629: none
 //            seen, `Silk Touch pickaxe: none`, the job looks for a book)
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

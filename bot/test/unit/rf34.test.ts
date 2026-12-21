@@ -82,7 +82,7 @@ describe('Track RF34 (1): the way out of a pit rises to its rim', () => {
   it('the builder on the floor of the shaft with the cave, 64 dirt: out on a pillar, nothing of the cave side dug, the wall built', async () => {
     const t = runIn(shaftWithCave(), { dirt: 64 });
     expect(await t.r.run()).toEqual({ state: 'done' });
-    // (7023a4d8: `in a pit ... digging 10 blocks to cut steps up its side`, a tunnel into the cave)
+    // (ef366910: `in a pit ... digging 10 blocks to cut steps up its side`, a tunnel into the cave)
     expect(t.r.stats.pitOuts ?? 0).toBe(0);
     expect(t.r.stats.shaftPillars).toBe(1);
     expect(t.r.stats.placed).toBe(4);
@@ -128,7 +128,7 @@ describe('Track RF34 (1): cells given up on in a pit are tried again once out', 
     });
     const end = await t.r.run();
     expect(lifted).toBe(true);
-    // (7023a4d8: the cells given up on in the shaft stay skipped, the bot on the ground beside them)
+    // (ef366910: the cells given up on in the shaft stay skipped, the bot on the ground beside them)
     expect(end.state).toBe('done');
     expect(t.r.stats.placed).toBe(4);
     expect(t.r.stats.skipped).toEqual([]);
@@ -175,7 +175,7 @@ describe('Track RF34 (1): what a climb left is dug at a plain run\'s end, or sai
     const t = await climbRun(left);
     expect(t.end.state).toBe('done');
     expect(t.log.join('\n')).toMatch(/3 scaffold blocks left on the way \(dug at the end\)/);
-    // (7023a4d8: the 3 stay, nothing said)
+    // (ef366910: the 3 stay, nothing said)
     for (const c of left) expect(t.w.name(c)).toBe('air');
     expect(t.r.stats.climbLeft ?? 0).toBe(0);
   }, 60_000);
@@ -186,7 +186,7 @@ describe('Track RF34 (1): what a climb left is dug at a plain run\'s end, or sai
     for (let x = -3; x <= 9; x++) for (let y = GROUND - 2; y <= GROUND + 6; y++) for (let z = 23; z <= 35; z++) shut.add(key({ x, y, z }));
     const t = await climbRun(left, shut);
     for (const c of left) expect(t.w.name(c)).toBe('dirt');
-    // (7023a4d8: nothing counted, nothing said)
+    // (ef366910: nothing counted, nothing said)
     expect(t.r.stats.climbLeft).toBe(2);
     expect(t.log.join('\n')).toMatch(/2 scaffold blocks a climb left stay \(no walk gets to them; 3 -59 29, 3 -60 29\)/);
   }, 60_000);
@@ -262,7 +262,7 @@ describe('Track RF34 (2): a pickup never drops into a place it has no walk out o
       wayBack: (from, to) => noWayBack(w, from, to),
     };
     const r = await collectItems(8, 200, deps);
-    // (7023a4d8: the walk to the floor of the pit, `a fall of 6.9 blocks`)
+    // (ef366910: the walk to the floor of the pit, `a fall of 6.9 blocks`)
     expect(walked.every((p) => p.y >= GROUND - 1)).toBe(true);
     expect(r.pickedUp).toBe(1);
     expect(ents.has(1n)).toBe(true);
@@ -319,14 +319,14 @@ describe('Track RF34 (3): the ladder climb ends on the rim, the lines', () => {
     const end = await t.r.run();
     expect(end.state).toBe('done');
     expect(t.r.stats.shaftLadders).toBe(1);
-    // (7023a4d8: the jump and the push held until the body stood on the rim: it went on over it, 15 blocks)
+    // (ef366910: the jump and the push held until the body stood on the rim: it went on over it, 15 blocks)
     expect(body!.far()).toBeLessThan(0.5);
     expect(t.log.join('\n')).toMatch(/out of the shaft at 0 -90 0 on the rim/);
   }, 60_000);
 
   it('the line of what stays at home: one stays, it; several stay, them', () => {
     const e = { name: 'elytra' } as Parameters<typeof owed.owedWords>[0][number];
-    // (7023a4d8: `3 elytra stays in the chests at home: I take it back first`)
+    // (ef366910: `3 elytra stays in the chests at home: I take it back first`)
     expect(owed.owedStays?.([e, e, e], true)).toBe('3 elytra stay in the chests at home: I take them back first');
     expect(owed.owedStays?.([e, e], false)).toBe('2 elytra stay in the chests at home (taken back when I am home)');
     expect(owed.owedStays?.([e], true)).toBe('the elytra stays in the chests at home: I take it back first');

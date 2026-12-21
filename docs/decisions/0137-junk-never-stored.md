@@ -126,4 +126,4 @@ its own and never junk (skills/inventory/owned.ts `LootMarks`, as the rule's `ke
 took out of a chest or its vault, crafted. A name the vault's emergency box lacks is never junk while the vault is in
 use (`protect`). An enchanted piece was never junk and stays so. After a restart every piece carried counts as its
 own. Details in [../dev/inventory.md](../dev/inventory.md) "Own gear and loot"; unit rf36.test.ts, e2e
-home-after-death.test.ts (both fail on 71adbab9).
+home-after-death.test.ts (both fail on 961aac72).

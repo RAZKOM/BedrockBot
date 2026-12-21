@@ -4,13 +4,13 @@
 //   rekit    the spawn point 30 blocks from home with 3 grown cows by it (a hunt in reach, nothing hostile), the bot killed
 //            90 blocks from home with a stone sword and cobblestone (no food: the food chore wants a hunt): after the
 //            respawn it walks home and re-kits from the emergency box before any chore; no hunt starts before the
-//            re-kit's line (on 71adbab9 the food chore hunted the cows at once, bare, and the re-kit judged the ender
+//            re-kit's line (on 961aac72 the food chore hunted the cows at once, bare, and the re-kit judged the ender
 //            chest from there: none near, no re-kit)
 //   drops    killed 25 blocks from home with its own crossbow (worn), 64 rockets, an iron sword, bread and cobblestone,
-//            the spawn point 6 blocks from the spot: it picks every stack of its own up before it goes home (on 71adbab9
+//            the spawn point 6 blocks from the spot: it picks every stack of its own up before it goes home (on 961aac72
 //            it walked home and left them lying)
 //   junk     a chest at home holding a diamond sword, a golden boot and 2 crossbows: `!unload` stores the bot's own iron
-//            sword and worn crossbow (the junk rule keeps its own gear) and throws nothing of them (on 71adbab9 both were
+//            sword and worn crossbow (the junk rule keeps its own gear) and throws nothing of them (on 961aac72 both were
 //            thrown away as mob gear no better than what the home holds)
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

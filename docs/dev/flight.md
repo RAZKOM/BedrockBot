@@ -1291,7 +1291,7 @@ price is for trips where the walk is longer.
 under a stone roof 12 blocks each way, the start 80 blocks out, a wall 5 high across the straight line, so the walk goes
 round its end: 21.7 to 22.2 s; the landing about 70 blocks out and 9 to 12 blocks of walk from the goal):
 
-| Case | Base source (d3b30fb0) | The price without the rim rule or `WAY_DOWN_FREE` | Now |
+| Case | Base source (34aeab84) | The price without the rim rule or `WAY_DOWN_FREE` | Now |
 |---|---|---|---|
 | `open`: roof 3 over the floor, `flyWayDown` off | flew, 13.0 to 14.3 s | walked, 22.3 s (priced 20.2 s of flight: 7 s lost) | flew, 12.4 to 14.5 s (walk alone 22.1 to 22.2 s) |
 | `realm`: roof 10 over the floor, `flyWayDown` on | - | - | flew, 13.2 to 16.1 s (walk alone 21.7 to 22.1 s); in over a rim 11 over the floor, 25 to 35 over it at the top, 91 to 144 ticks braking |

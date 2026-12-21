@@ -4,12 +4,12 @@
 // bds-home (flat, truth pack, randomtickspeed 0):
 //   run 1  a field of ripe carrots (FIELD_W x FIELD_D) with STEPS dirt cells inside it, each with farmland on all four
 //          sides (the owner's steps), the bot carrying an iron hoe; `!farm`: the steps stay dirt and nothing names them
-//          (on 2eae50bc: tilled and planted, `3 dirt cells inside the field tilled and planted`).
+//          (on 73e081f2: tilled and planted, `3 dirt cells inside the field tilled and planted`).
 //   lost   a cell inside the field and the field's corner (farmland on two sides only), both worked by run 1, set to
-//          dirt with their crop gone: the ended run's listener says the next run tills them (on 2eae50bc: `I till and
+//          dirt with their crop gone: the ended run's listener says the next run tills them (on 73e081f2: `I till and
 //          plant it again` with no job running).
 //   run 2  `!farm`: both tilled, planted and named in the end line (`2 farmland lost since an earlier run tilled and
-//          planted again (...)`), the steps still dirt (on 2eae50bc: the corner never tilled, the steps tilled).
+//          planted again (...)`), the steps still dirt (on 73e081f2: the corner never tilled, the steps tilled).
 // The home bots have no world cache directory: the record is the farm task's own, kept between the two runs as the cache
 // keeps it across restarts (the file round trip is the unit test's, rf45.test.ts).
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), RF45_BEFORE=1 (the old code's run: only

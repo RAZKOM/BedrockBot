@@ -5,7 +5,7 @@
 // a chest 9 blocks east of it, a hoe and 160 carrots carried, autoUnload on (the stash of the seeds left goes there).
 //   late   once the run is on its way to the chest after the field is done, the field's far corner cell is set to dirt
 //          with its crop gone (the Realm's trample stood in for): the run goes back, tills and plants it, and the end
-//          line is true. On e27ca631 the cell stays dirt and the end line says `none empty`.
+//          line is true. On 21532652 the cell stays dirt and the end line says `none empty`.
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1, RF41_RUNS (1),
 // RF41_NOTES=<file>.
 import { appendFileSync } from 'node:fs';

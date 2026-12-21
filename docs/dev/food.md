@@ -26,7 +26,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `bot/test/unit/rf29.test.ts`, `bot/test/e2e/rf29-pen-gate.test.ts` (`RF29_NOTES=<file>`, `RF29_MEASURE=1`, `RF29_RUNS`) | the guard on a fake pen, the navigator's wait, `gate_crowded`, `gateForce` and early close in a walled room with a gate, the RC29 wording; on bds-home: 10 pen runs (`!shear`, `!eggs`, `!milk`, `!breed`, `!get red_wool`, `!food 1 pen`, the eggs chore) with the animals crowded behind the gate, none out |
 | `bot/test/unit/rf30.test.ts`, `bot/test/e2e/rf30-pen-cross.test.ts` (`RF30_NOTES=<file>`, `RF30_MEASURE=1`, `RF30_RUNS`, `RF30_ONLY=resting,get,hunt,measure`) | Track RF30: the way out past a resting chicken (no walk up to the gate, the lure, the step over the fence, the probed step aside, the force only with a need), the way in, the kill's pen rule, drops before a new kill, the end lines, the guard's sooner close, the hotbar put back; on bds-home: 10 pen runs with a chicken held at the inside of the gate, `!get white_wool 1` with only penned sheep, `!food 1 pen` from outside the crowded fence |
 | `bot/test/unit/rf31.test.ts`, `bot/test/e2e/rf31-pen.test.ts` (`RF31_NOTES=<file>`, `RF31_MEASURE=1`, `RF31_ROUNDS`, `RF31_ONLY=eave,slot8,measure`) | Track RF31: the step's head room and its next place, the drop picked up, the lure's place and its log lines, the crowded shear line, the breed's outcome and `no_hand`, the pull owning the slots (the keeper's race, a slot taken, a milk bucket put back), no stand-clear walk over the fence, `GatePast`, the orbs behind a crowded gate; on bds-home: `!shear` from outside with the north fence under an eave of stairs 3 up, `!breed sheep 1` with slot 8 a milk bucket and 600 ms after each move's answer, the lure's range |
-| `bot/test/unit/rf41.test.ts`, `bot/test/e2e/rf41-pen.test.ts` (`RF41_NOTES=<file>`, `RF41_MEASURE=1`, `RF41_ROUNDS`, `RF41_RUNS`, `RF41_ONLY=measure,lure,ids`) | Track RF41: `lureEnd`, `lurePlaces` (the gate's own corner not first, all within the reach), the lure from outside with every place 4 to 6 off walled, from inside a 5 x 5 pen (ends when the chicken is as far as it comes), `canStepOver` with a lure food, the walks after it with `gateWait` 20. e2e: `measure` (the reach and the stop of a chicken, a sheep and a cow, on open ground and across a fence), `lure` (`!shear` past a chicken at the gate with the near places walled: 3 of 3, on e27ca631 the bot never got in), `ids` (Wind Burst 38, Density 39, Breach 40, Lunge 41 read back from the items) |
+| `bot/test/unit/rf41.test.ts`, `bot/test/e2e/rf41-pen.test.ts` (`RF41_NOTES=<file>`, `RF41_MEASURE=1`, `RF41_ROUNDS`, `RF41_RUNS`, `RF41_ONLY=measure,lure,ids`) | Track RF41: `lureEnd`, `lurePlaces` (the gate's own corner not first, all within the reach), the lure from outside with every place 4 to 6 off walled, from inside a 5 x 5 pen (ends when the chicken is as far as it comes), `canStepOver` with a lure food, the walks after it with `gateWait` 20. e2e: `measure` (the reach and the stop of a chicken, a sheep and a cow, on open ground and across a fence), `lure` (`!shear` past a chicken at the gate with the near places walled: 3 of 3, on 21532652 the bot never got in), `ids` (Wind Burst 38, Density 39, Breach 40, Lunge 41 read back from the items) |
 | `bot/src/skills/food/herds.ts` | `HerdMemory` (`observe` once a second, `next`, `liveCells`), `markOffers`, `HERD_RANGE` 200, `CLEAR_RADIUS` 32, `EMPTY_MS` 2.5 s, `TRACKED` 32 |
 | `bot/src/skills/food/breed.ts` | `BREED_FOOD`, `Breeder.breed` (pairs, feed, stand clear, babies), `feedTransaction`, `breedable`, `BREED_COOLDOWN_MS` 5 min; the end line's food used and reason (`Breeder.census`, `shortWhy`, `breedDetails`) |
 | `bot/src/world/cache/herds.ts` | `HerdMarks` (the herd mark store, `herds.json` beside the region files; `WorldCache.herds`) |
@@ -43,7 +43,7 @@ with bedrock-protocol `c9e1fbf2` / minecraft-data 3.117.0 and the 1.26.60 patch.
 | `packs/truth/src/food.ts` | truth commands `furnace`, `setfurnace`, `herd`, `pen` |
 | `docker/compose.food.yml` | `bds-food` |
 | `bot/src/skills/fish/fisher.ts` | one cast to the reel on the wire (`Fisher.cast`), `findFishSpot` (Track XP1; docs/dev/survival.md "Fishing for experience"), the hook's flight `castFlight` and the cast's plan `planCast` (Track RF27) |
-| `bot/test/unit/rf27.test.ts`, `bot/test/e2e/rf27-fish-cocoa.test.ts` (`RF27_CASE=pond,bank,next,cook,cocoa`; `probe`: the hook's packets by pitch and bank height) | Track RF27: the flight against the probe, the stands by a pond under its bank, a ridge and a block beside the stand; the next stand after a dry one; the raw fish kept said and cooked at home; the cocoa planted again after the pickup walk. On bds-farm each fishing case threw 3 of 3 casts onto land on 9829568a |
+| `bot/test/unit/rf27.test.ts`, `bot/test/e2e/rf27-fish-cocoa.test.ts` (`RF27_CASE=pond,bank,next,cook,cocoa`; `probe`: the hook's packets by pitch and bank height) | Track RF27: the flight against the probe, the stands by a pond under its bank, a ridge and a block beside the stand; the next stand after a dry one; the raw fish kept said and cooked at home; the cocoa planted again after the pickup walk. On bds-farm each fishing case threw 3 of 3 casts onto land on 81817900 |
 | `bot/src/skills/fish/job.ts` | `FishJob` (a place, the rod in the hand, casts until n catches or m minutes, the catch counted by kind, the rod's Mending uses), `parseFishArgs`, `bestRod`, `catchKind` (Track FD1) |
 | `bot/test/unit/fd1.test.ts`, `bot/test/e2e/fd1-crops-fish.test.ts` (`FD1_CASE=fish,chore`) | the fishing job and the chore's choice; on bds-farm: `!fish 8` with a plain Mending rod at a 7 x 7 pool took 2.4 min, 8 casts, 8 bites, a bite 7.6 to 28.6 s after the cast (mean 17.5), the catch carried 0.6 to 0.8 s after the bite (`fish_hook_hook` to the inventory), 48 rod uses mended; the chore case (no food, nothing to hunt, a rod, the pool, time of day 1000) chose fishing 3.7 s after `autoFood` went on and was done in 1.7 min with 4 fish (2 cod, 2 salmon; bites 8.6 to 31.8 s) |
 | `bot/src/tasks/process/fish.ts`, `bot/src/chat/commands-fish.ts` | `FishProcess` (user: `!fish`), `fishResult`; `!fish [n \| <m>m] \| stop \| status`, the food chore's `FoodFisher` (`foodFish`) |
@@ -654,7 +654,7 @@ of 6 a kind, 1.0 to 3.7 s). With a stick in the hand none came on open ground (0
 So the reach is 12 (`LURE_REACH`), and RC32's lures from outside (0 of 3) held the seeds where the pen's cell nearest
 them was the gate's own corner; inside, a place 5 off the gate leaves the animal about 2.5 from it.
 On the same server with a wait of 600 ms after each inventory move's answer (standing in for the Realm's round trips),
-a pull into a full hotbar with the milk bucket in slot 8 failed `bad_destination` on 570c99e9 (the keeper's
+a pull into a full hotbar with the milk bucket in slot 8 failed `bad_destination` on 7566e669 (the keeper's
 cobblestone in slot 8 between the park and the move; the breed then clicked with no wheat) and is whole now.
 
 Measured on BDS 1.26.65 (bds-home, `rf30-pen-cross`, `RF30_MEASURE=1`): a cobblestone inside by the fence with all 10
@@ -663,7 +663,7 @@ it and the dig after the jump); seeds held 5 from the gate moved the resting chi
 3 rounds, and none was back after the walk to the gate with the seeds away.
 
 Measured on BDS 1.26.60 (bds-home, `rf29-pen-gate`, every named animal put in the two rows behind the gate before each
-run). On 5e3a4ddf the gate stood open 21 to 22 ticks a pass (the bot's block updates), and an animal got out in 5 of
+run). On 024dc7da the gate stood open 21 to 22 ticks a pass (the bot's block updates), and an animal got out in 5 of
 10 runs: chickens, a lamb, a sheep and a cow. With the rule the gate stands open 14 to 16 ticks a pass, and 0 of 10
 runs let one out. The crowd kept the gate shut in 7 of the 10 runs: the chores worked over the fence or left the
 animal for later, and the walk out of the pen opened it all the same on its last try once. The hunt's chase left the
@@ -672,7 +672,7 @@ open gateway does not hold the animals in: with the gate held open 30 s and the 
 bot and 6 with no body there.
 
 Measured on BDS 1.26.60 (bds-home, `rf64-pen`, the 6 named animals put in the two rows behind the gate, the bot in the
-pen): on 3b457a31 (RF29's hurry rule) `!goto` out with a zombie boxed 6.3 off the gate and the guard's fight with a
+pen): on a29b2df8 (RF29's hurry rule) `!goto` out with a zombie boxed 6.3 off the gate and the guard's fight with a
 husk 4.9 off each opened the crowded gate at once, 16 ticks open (no animal got out in that run; on a Realm a chicken
 and a sheep did). With Track RF64 the gate never opened in either: the walk waited 100 ticks with `no danger to me`,
 then stayed in the pen (no lure, no block to step over the fence on), and the guard killed the husk over the fence

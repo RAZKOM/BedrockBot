@@ -3,9 +3,9 @@
 //   door   a room floored with oak planks 3 round home, stone walls 3 high round it and one closed spruce door in its south
 //          wall; the bot carries 9 iron ingots and a crafting table, `closeDoors` on: `!craft iron_block 1` finds no
 //          natural cell by the feet, walks out by the door to the grass past the wall for the table and closes the door
-//          behind it (on 1b9f700f the crafter's walk passed no closeDoors: the door left open, as on the Realm)
+//          behind it (on d2422150 the crafter's walk passed no closeDoors: the door left open, as on the Realm)
 //   path   the home point is the cell over a grass path (as `!home set 20222 95 -471` on the Realm, the feet 94.94): the
-//          idle walk home (pve.returnHome) arrives on the path (on 1b9f700f: `no way ... (0 cells it could be reached
+//          idle walk home (pve.returnHome) arrives on the path (on d2422150: `no way ... (0 cells it could be reached
 //          from)`, unreachable one block off); `!home go`'s walk the same
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

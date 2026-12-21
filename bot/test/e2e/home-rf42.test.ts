@@ -2,17 +2,17 @@
 // on bds-home (flat, peaceful, truth pack), one afk-task bot in its own random area, home set where it stands, chests and
 // an ender chest by home, autoUnload off.
 //   kit      the bot carries a plain netherite pickaxe, a Silk Touch diamond pickaxe, an ender chest and cobblestone:
-//            `!unload` stores the cobblestone and keeps the Silk Touch pickaxe (on 9435b5cc it was stored: the netherite
+//            `!unload` stores the cobblestone and keeps the Silk Touch pickaxe (on 8de951b0 it was stored: the netherite
 //            one outranks it, the Realm's idle unload stored it and left the carried ender chest with nothing to pick it
 //            up with)
 //   restore  the Silk Touch pickaxe put into a chest at home (`!put`): `!vault status` names it, `!get silk_touch_pickaxe`
 //            takes it back; put there again with an ender chest carried, the home chore takes it back by itself (on
-//            9435b5cc: `Silk Touch pickaxe: none`, the job wants a book and an anvil, the chore never takes it)
-//   get      plain iron leggings in a chest at home: `!get iron_leggings 1` takes them (on 9435b5cc: gathers wood to
+//            8de951b0: `Silk Touch pickaxe: none`, the job wants a book and an anvil, the chore never takes it)
+//   get      plain iron leggings in a chest at home: `!get iron_leggings 1` takes them (on 8de951b0: gathers wood to
 //            craft them); enchanted iron boots alone at home: `!get iron_boots 1` says they are enchanted
 //   vault    difficulty easy, the guard off, five drowned penned in water under the floor 9 to 11 blocks south, the
 //            bot idle at home by day: autoVault on starts the vault chore by itself (its first open of the ender chest)
-//            within a minute (on 9435b5cc the guard's probes reached only the nearest one or two and the chore waited for
+//            within a minute (on 8de951b0 the guard's probes reached only the nearest one or two and the chore waited for
 //            the rest for good: `its way to me not known yet`)
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

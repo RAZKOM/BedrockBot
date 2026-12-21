@@ -9,7 +9,7 @@
 //            `!eggs` (2 eggs in the pen's far row), `!milk` (an empty bucket), `!breed sheep 1` (wheat: the animals
 //            follow it to the gate), `!get red_wool 1` (a red sheep), `!food 1 pen` (the hunt in a pen),
 //            `!breed chicken 1` (seeds), `!milk`, `!eggs`, the `autoEggs` chore. After each: every food animal within
-//            40 of the pen is inside it (truth:herd), the gate shut. One out fails the case (on 5e3a4ddf: 5 of 10
+//            40 of the pen is inside it (truth:herd), the gate shut. One out fails the case (on 024dc7da: 5 of 10
 //            runs let one out: chickens, a lamb, a sheep, a cow; the gate open 21 to 22 ticks a pass, 165 in the hunt);
 //            it is put back for the next run. The crowd keeps the gate shut in most runs (the rule: 3 of 10 opened it,
 //            the rest worked over the fence or left the work with a line), so the case asks for 2 runs with the gate

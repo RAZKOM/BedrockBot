@@ -9,10 +9,10 @@
 //             sets the carried one down and picks it up; `!bring diamond 10 from ender to home` the same; at the end the bot
 //             carries 20 diamonds and its ender chest, and no ender chest stands in the area
 //   RF35      40 blocks from home `!bring diamond 5 from ender to Nobody` (no such player online) takes them out and keeps
-//             them where the bot stands, no walk (on 3cc5e044 it walked home); the stash step with the inventory full keeps
-//             22 gunpowder and 9 paper carried and puts the diamonds and raw iron in (on 3cc5e044 the gunpowder went in);
+//             them where the bot stands, no walk (on b3316671 it walked home); the stash step with the inventory full keeps
+//             22 gunpowder and 9 paper carried and puts the diamonds and raw iron in (on b3316671 the gunpowder went in);
 //             a `!bring ... from ender` from the console (no position) keeps them where the bot stands
-// On 7023a4d8 none of this exists (`!put ... in ender` is a usage error, `!get ender_chest` crafts with the eye as any
+// On ef366910 none of this exists (`!put ... in ender` is a usage error, `!get ender_chest` crafts with the eye as any
 // ingredient and nothing opens an ender chest: the chest skill answered `not_a_container:ender_chest`).
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

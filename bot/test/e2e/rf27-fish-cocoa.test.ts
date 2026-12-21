@@ -5,7 +5,7 @@
 //   RF27_CASE=cook    no furnace near: the fish kept raw said in the end line, then cooked by the food chore at home
 //   RF27_CASE=cocoa   cocoa pods on a log and sugar cane 7 off: the pods planted again after the pickup walk, the end
 //                     line by crop
-//   RF27_CASE=wheat   a check, no fault (it passes on 9829568a too): a 20 x 20 ripe field with two water lines,
+//   RF27_CASE=wheat   a check, no fault (it passes on 81817900 too): a 20 x 20 ripe field with two water lines,
 //                     `!farm 16`: the wheat harvested, carried, left lying (Realm check 27: 360 harvested, 310 carried;
 //                     here 360 harvested, 360 carried, none lying)
 //   RF27_CASE=probe   the hook's flight: casts at pitches from a bank 0 to 3 blocks over a wide pool, the hook's own
@@ -130,7 +130,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
 
   // Realm check 27: 9 of 9 casts dry at two ponds and one lake stand. The old spot finder aimed the look at a cell 2 to 5
   // off and checked the eye's straight line; the hook flies under it (skills/fish/fisher.ts). Every case below threw
-  // every cast onto land on 9829568a (the hook's flight over these cells, flown offline with the probe's model, and
+  // every cast onto land on 81817900 (the hook's flight over these cells, flown offline with the probe's model, and
   // run here).
 
   // a 5 x 5 pond 2 deep whose water stands a block under its bank (the ground round it a block higher): from the bank 3

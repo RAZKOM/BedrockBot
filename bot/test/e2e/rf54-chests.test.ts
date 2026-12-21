@@ -4,7 +4,7 @@
 //          columns each front chest is a double chest with the one behind it (both set facing east: Bedrock pairs
 //          those along z); the fifth column's back chest faces north (no pair, a single shut in behind its front chest,
 //          which faces east and is a single too); `!chests scan`: the back halves are no containers of their own (on
-//          523e3472 the front doubles had two chest neighbours and no partner was recorded: every back half was found,
+//          34adac6d the front doubles had two chest neighbours and no partner was recorded: every back half was found,
 //          probed and said `unreachable`, as about 70 of the 92 on the Realm)
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1, RF54_NOTES=<file> (the notes appended).
 import { appendFileSync } from 'node:fs';

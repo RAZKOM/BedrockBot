@@ -74,7 +74,7 @@ describe("Track RF56 (2): a section never ends shut in a pit it dug", () => {
     expect(t.plan.stair ?? 0).toBe(0);
     const end = await t.r.run();
     expect(end).toEqual({ state: 'done' });
-    // the scene: the plan left the bot on its pit's floor (c6be5391 ended there: no step after the last dig moves it)
+    // the scene: the plan left the bot on its pit's floor (bd290548 ended there: no step after the last dig moves it)
     expect(t.log.join('\n')).toMatch(new RegExp(`build: the section's end: in a pit I dug at -?\\d+ ${BOX.min.y} -?\\d+ \\(\\d+ cells? a walk gets round\\): climbing out`));
     // out on the rim, not in the pit
     const f = feetOf(t.bot);
@@ -185,7 +185,7 @@ describe('Track RF56 (6): a scaffold place that lands after the stop is booked, 
     const t = stopDuring(plan, bot, (p) => key(p) === key(feetOf(bot)));
     expect(await t.r.run()).toEqual({ state: 'paused' });
     expect(t.stops()).toBe(1);
-    // the jump's block stands at the column's base: booked (c6be5391: not booked, 0 out)
+    // the jump's block stands at the column's base: booked (bd290548: not booked, 0 out)
     expect(w.name(baseCell)).toBe('dirt');
     expect(t.r.scaffoldsOut()).toBe(1);
     expect(t.r.stats.scaffoldsPlaced).toBe(1);
@@ -209,7 +209,7 @@ describe('Track RF56 (6): a scaffold place that lands after the stop is booked, 
     expect(await t.r.run()).toEqual({ state: 'paused' });
     expect(t.stops()).toBe(1);
     expect(w.name(at)).toBe('dirt');
-    // (c6be5391: the step loop left before finishStep booked it: 0 out, and the stop left the dirt)
+    // (bd290548: the step loop left before finishStep booked it: 0 out, and the stop left the dirt)
     expect(t.r.scaffoldsOut()).toBe(1);
     expect(t.r.stats.scaffoldsPlaced).toBe(1);
     expect(await t.r.cleanup('stopped')).toEqual({ state: 'stopped', reason: 'stopped' });
@@ -245,7 +245,7 @@ describe('Track RF56 (6): a scaffold place that lands after the stop is booked, 
     expect(t.stops()).toBe(1);
     expect(landed).toBeDefined();
     expect(w.name(landed!)).toBe('dirt');
-    // (c6be5391: climbPit returned on the stop before booking it: 0 out, nothing in the progress)
+    // (bd290548: climbPit returned on the stop before booking it: 0 out, nothing in the progress)
     expect(t.r.scaffoldsOut()).toBe(1);
     expect(t.r.stats.scaffoldsPlaced).toBe(1);
     expect(booked).toEqual([`+${key(landed!)}`]);

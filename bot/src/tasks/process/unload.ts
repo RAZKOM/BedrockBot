@@ -269,7 +269,7 @@ export interface HomeChoreDeps {
   bowKitDue?(): boolean;
   /**
    * Track RF42: the bot carries an ender chest and no Silk Touch pickaxe, and the chest memory knows one in the chests at
-   * home (the idle unload of 9435b5cc stored the bot's own: Realm check 40).
+   * home (the idle unload of 8de951b0 stored the bot's own: Realm check 40).
    */
   silkDue?(): boolean;
   /** A `!get` job ended (since the last call): true once per job. */

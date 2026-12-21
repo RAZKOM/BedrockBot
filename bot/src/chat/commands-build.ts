@@ -2846,7 +2846,7 @@ export class BuildController {
         const full = next.kind === 'run' && free === 0 && /^(bring|get) /.test(command);
         // Track B3: a step that changed nothing away from home (a craft with no free cell for its table: a round asked
         // at a column's foot inside the build) is tried once more at home. Track B6 (decision 0131): a box step never
-        // (the boxes are the same there: a stow, a take out of them; main 9b11e2cb did it for the stow)
+        // (the boxes are the same there: a stow, a take out of them; main dd60f11c did it for the stow)
         let tripWhy: string | undefined;
         if (!wentHome && next.kind === 'run' && !full && (await this.toHome(`!${command}`, (w) => (tripWhy = w)))) {
           wentHome = true;

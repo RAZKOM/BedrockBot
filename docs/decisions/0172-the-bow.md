@@ -116,7 +116,7 @@ a zombie on a pillar's top, knocked back from the edge by the first hit, was out
 
 ### Measured
 
-The probe's new `faults` and `water` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is 23039afd with the same
+The probe's new `faults` and `water` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is ffcc4785 with the same
 probe file):
 
 | case | base | after |
@@ -191,7 +191,7 @@ line gave no bow line and a villager's said `villager_v2`. Details are in [../de
 
 ### Measured
 
-The probe's new `night`, `job`, `dodge` and `edge` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is 962b6f5b
+The probe's new `night`, `job`, `dodge` and `edge` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is cbc207a9
 with the same probe file). `night`: guard on (radius 16), a netherite sword, a bow and 64 arrows, netherite armour;
 zombies 5 and 12 off, one on a plateau 7 high 24.5 off with a stair a block wide down from it, a spider behind a wall
 5 high 3 off (it climbs it 3 to 4 off) or 5 off; 90 s.
@@ -279,7 +279,7 @@ from those` while the home chests held 51 bows (it never looked there). Details 
 ### Measured
 
 `test/e2e/home-bowkit.test.ts` on bds-home (BDS 1.26.65): a home with 3 plain and 3 Infinity bows (one also Power II) in
-one chest and 128 arrows in another; the base is 59bbd818 with the same test file (`BK1_BASE=1`, no assertions, 40 s a
+one chest and 128 arrows in another; the base is 5b1ca552 with the same test file (`BK1_BASE=1`, no assertions, 40 s a
 wait).
 
 | case | base | after (2 runs) |
@@ -331,7 +331,7 @@ band, never shot. At home the log said `no clear line` every 30 s for a far zomb
 ### Measured
 
 The probe's new `phantom`, `between`, `paused` and `creeper` cases (`test/e2e/bow-probe.test.ts`, bds-pve; the base is
-59bbd818 with the same probe file). `phantom`: netherite armour and sword, a bow and 64 arrows, guard on (radius 16),
+5b1ca552 with the same probe file). `phantom`: netherite armour and sword, a bow and 64 arrows, guard on (radius 16),
 `mobBow` on; 3 phantoms summoned in a ring over the bot (`<up>x<ring>`), 60 s, 2 runs a setup. Summoned 18 over it (6 to
 its side) they glide to 14 over it and stay there, out of the aim: 0 shots in 3 runs of 120 s on the base. From 6 to 10
 over it they dive once, take the sword's strike and climb to about 65 over it, where they circle (some despawn).
@@ -425,7 +425,7 @@ dives into reach before the release)` 0.25 to 0.8 s in, 7 with no shot. Details 
 
 `test/e2e/home-bowkit-worn.test.ts` on bds-home: three chests, N 3 east of home (the nearest to a bot at home) with the
 case's worn Power II bow (15 of 384 uses), P 6 west with plain bows of 380, 300, 250, 200 and 184 uses, R 6 north with
-128 arrows; each case after a fresh `!chests scan`. The base is 665d230f with the same test file (`BK2_BASE=1`, no
+128 arrows; each case after a fresh `!chests scan`. The base is 43d761fd with the same test file (`BK2_BASE=1`, no
 assertions, 40 s a wait; swap and reach also run on their own, with no case before them).
 
 | case | base | after (2 runs) |

@@ -8,7 +8,7 @@
 //             ender chest; the owner's rocket box is never opened, the bot's own rockets, paper and gunpowder stay
 //   no paper  the paper gone from the chest, the kit `rockets 192`: `!vault status` and `!vault fill` say that none can be
 //             made and why (`paper: none left over my own 22`); nothing is crafted, the carried round stays
-// On c87dc066 the vault never crafts: the chore says `rockets: only in boxes at home` and does nothing.
+// On 5bd91b38 the vault never crafts: the chore says `rockets: only in boxes at home` and does nothing.
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readLedger, vaultDiff } from '../../src/skills/home/vault.ts';

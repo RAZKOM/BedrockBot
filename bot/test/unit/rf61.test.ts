@@ -54,7 +54,7 @@ describe('Track RF61 (1): the count a `!get` brought stays carried through the c
     expect(carried(h.inv, 'coal')).toBe(0);
     expect(carried(h.inv, 'oak_log')).toBe(0);
     expect(stored(h, 'dirt')).toBe(10 + 243 - dirt);
-    // with no keep (the take that set none on b98b4875) the 192 went too
+    // with no keep (the take that set none on ac057358) the 192 went too
     const was = fakeHome({ containers: { '3,0,0': { kind: 'chest', items: [item('dirt', 10)] }, '5,0,0': { kind: 'chest', items: [item('coal', 5)] } }, inv: realmCarry() });
     await was.logistics.scan(never);
     await was.logistics.unload(never);

@@ -286,7 +286,7 @@ describe.skipIf(!E2E)('@bds Track RF43: a bite while walking the server does not
       await rawEquip('air', () => ({ network_id: 0, count: 0, metadata: 0, has_stack_id: false, block_runtime_id: 0, extra: { has_nbt: 0, can_place_on: [], can_destroy: [] } }) as unknown as ItemV4);
     }
     await homeCmd('difficulty', 'peaceful');
-    // before (9435b5cc): a bite the server did not start (stale count, a pickup racing the click, the server's slot
+    // before (8de951b0): a bite the server did not start (stale count, a pickup racing the click, the server's slot
     // moved) timed out after 47 ticks with 5 or 6 corrections of 0.85 to 1.17; a plant from the stack mid-bite said
     // `ok` with the food unchanged. Now the bite is clicked again at once and eaten, the model never slowed for long.
     for (const x of bites) {

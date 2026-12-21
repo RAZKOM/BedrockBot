@@ -117,7 +117,7 @@ an emergency store. Decided:
   the wait in `!vault status`. The chore (`autoVault`) and `!vault fill` both make them; the chore logs one line
   (`vault chore: made 144 rockets for the rockets box (48 paper, 48 gunpowder)`).
 
-Measured: unit `bot/test/unit/rf47.test.ts` (14 cases; it cannot load on c87dc066, which has no vault-rockets module).
+Measured: unit `bot/test/unit/rf47.test.ts` (14 cases; it cannot load on 5bd91b38, which has no vault-rockets module).
 e2e `home-vault-rockets` on bds-home (BDS 1.26.60.6; 128 paper, 128 gunpowder and an empty box loose in a chest, an
 owner's box of 1 728 rockets in another, the bot carrying 64 rockets, 22 paper and 22 gunpowder): with `autoVault` on
 and the kit `rockets 96` the chore's first pass read the ender chest and logged `vault chore: read my ender chest; made
@@ -125,5 +125,5 @@ and the kit `rockets 96` the chore's first pass read the ender chest and logged 
 chest kept 96 of each, the owner's box was never opened, the bot still carried its 64, 22 and 22. With the paper gone
 and the kit `rockets 192`, `!vault status` said `vault: rockets 96/192: none to make (paper: none left over my own 22)`
 and `!vault fill` `vault: rockets: only in boxes at home, none to make (paper: none left over my own 22); rockets
-96/192`, nothing crafted. 2 of 2 cases pass in each of 2 runs; on c87dc066 both fail (the chore only read the ender
+96/192`, nothing crafted. 2 of 2 cases pass in each of 2 runs; on 5bd91b38 both fail (the chore only read the ender
 chest and stayed at `rockets: only in boxes at home`).

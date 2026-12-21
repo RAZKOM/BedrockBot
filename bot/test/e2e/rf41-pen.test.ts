@@ -10,7 +10,7 @@
 //   lure   a 7 x 7 pen (gate on the north side) with one sheep and a chicken held against the inside of the gate until
 //          the bot holds seeds; stone 2 high on both sides of the pen from its north corners 5 cells south, on the
 //          cells beside the fence (every place 4 to 6 blocks from the gate taken); the bot north of the gate with shears
-//          and seeds and no block to step over the fence on: `!shear`. On e27ca631 the lure finds no place 4 to 6 from
+//          and seeds and no block to step over the fence on: `!shear`. On 21532652 the lure finds no place 4 to 6 from
 //          the gate and the bot never gets in; now it holds the seeds farther (within the measured reach, where the
 //          chicken ends more than 3.5 from the gate), with no 5 s stand at the gate on the way in, before the lure or after it, shears
 //          the sheep and leaves, no animal out.

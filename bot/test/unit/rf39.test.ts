@@ -3,14 +3,14 @@
 // stack off (an enchanted crossbow too), the sweep's gains no pickup event crossed off are crossed off at its end, and a
 // sweep that leaves none ends the list, so a mob's crossbow picked up later is loot; 2, drops far from the bot are said
 // once, with where and how long (`!goto death` leads there); 3, the smelt: the walk home after a smelt away from home,
-// no zero counts in the unload's kept list, OWNER_CLEAR on every axis. All but the `!goto death` check fail on eec0871e
+// no zero counts in the unload's kept list, OWNER_CLEAR on every axis. All but the `!goto death` check fail on 1dc9585e
 // (no crossing off of gear the junk rule does not judge, no crossOff, no list end, no drops line, no smeltWalksHome,
 // `0 cobblestone` kept, a barrel 2 up let through).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, parseOwners } from '../../src/chat/chat.ts';
 import { registerHardeningCommands } from '../../src/chat/commands.ts';
 import { registerNavChat } from '../../src/chat/commands-nav.ts';
-// (the new functions through their modules, so each case fails by itself on eec0871e)
+// (the new functions through their modules, so each case fails by itself on 1dc9585e)
 import * as smeltCmd from '../../src/chat/commands-smelt.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
 import { silentLogger } from '../../src/log.ts';

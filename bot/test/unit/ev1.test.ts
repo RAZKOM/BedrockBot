@@ -3,7 +3,7 @@
 // setting, the ledger (boxes by their NBT and the vault's labels, kept in ender.json), the kit's difference, the chore's
 // choice, the vault's moves (a theme box made, topped up, taken from; the bulk boxes; the stash step's swap) through the
 // real EnderOps, the re-kit's rule, the Silk Touch pickaxe's job, the Silk Touch tool ranked last for digging, the chore,
-// `!get silk_touch_pickaxe`, and the panel's card. None can run on 41e5e836 (no vault module).
+// `!get silk_touch_pickaxe`, and the panel's card. None can run on 7347d0ca (no vault module).
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

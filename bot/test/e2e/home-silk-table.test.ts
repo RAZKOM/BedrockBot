@@ -12,7 +12,7 @@
 //             standing table (its plan line says so) and sets nothing down
 //   measure   ST1_RUNS (default 2) more runs on the standing table: the levels, lapis and rolls each took (the notes);
 //             the books made go home every time, spread over the two chests once neither has room for all
-// On f2e90edf `!get silk_touch_pickaxe` says `get silk_touch_pickaxe: no Silk Touch book at home (an enchanting table or a
+// On f230eaaf `!get silk_touch_pickaxe` says `get silk_touch_pickaxe: no Silk Touch book at home (an enchanting table or a
 // librarian makes one; I do neither)` in 1 s and moves nothing: 0 of 4 pass there.
 // Env: HOME_BDS_HOST / HOME_BDS_PORT / HOME_BDS_CONTAINER (home-truth.ts), HOME_VERBOSE=1, ST1_RUNS.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

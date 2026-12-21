@@ -227,7 +227,7 @@ describe('afk processes', () => {
     expect(s.pve.stats.flees).toBe(1);
   });
 
-  // core-process e2e case 3 failed once the reflex was on by default (f6e44f7e) because it ran with the reflex on: this is that case's
+  // core-process e2e case 3 failed once the reflex was on by default (d70aba1c) because it ran with the reflex on: this is that case's
   // process-level twin with the reflex on, the rule's own choice (decision 0079 decision 23)
   it('with the reflex on, one zombie in reach at low health: guard keeps the body (the hold); a second melee hit within 3 s and flee pre-empts the fight', () => {
     const s = world({ home: { x: 0, y: -60, z: 0 } });

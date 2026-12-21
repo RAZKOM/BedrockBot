@@ -7,7 +7,7 @@
 //         (one partial stack: the harvest's pickups and the planting both go through it); the food held at 14 (the kit
 //         bites under 18; set back to 14 whenever a bite brought it to 18 or more, between bites); autoEat on, `!farm`.
 //         Counted from the log: clicks, clicks not started by the server, bites eaten (the food rose), bites given up.
-//         Now every bite is eaten and none given up (on ce86f931 most were cut by the farm's plantings or given up).
+//         Now every bite is eaten and none given up (on 1e44c4d4 most were cut by the farm's plantings or given up).
 //         The first click of most bites in a farm run was dropped by the server with no use event (the slot's
 //         announcement and its timing ruled out by RF44_PROBE runs): Track RF48 found it is the first click into the
 //         air after a use on a block (a planting, a break) and sends a throwaway click with the bite's then.

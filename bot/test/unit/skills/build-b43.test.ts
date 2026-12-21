@@ -102,7 +102,7 @@ describe('Track B43: a shaft 1 wide is climbed out of', () => {
 
   it('the builder on the floor of a shaft 1 x 1, 30 deep, 64 dirt: out on a pillar of 29, the wall built, the blocks left in the shaft said', async () => {
     const m = await shaftRun(30, { dirt: 64 });
-    // (976870cf: 0 of 4 placed, `walk: unreachable`: no column of two cells fits a shaft 1 wide)
+    // (0631c822: 0 of 4 placed, `walk: unreachable`: no column of two cells fits a shaft 1 wide)
     expect(m.state).toBe('done');
     expect(m.placed).toBe(4);
     expect(m.feet.y).toBe(GROUND);
@@ -167,7 +167,7 @@ describe('Track B43: the pit floor before the climb, the stair blocks counted', 
     const r = new BuildRunner(plan, { ...bot.deps(), log: { ...quiet, info: (m: string) => void lines.push(m) } });
     expect(await r.run()).toEqual({ state: 'done' });
     const carried = bot.inv.count('dirt') + bot.inv.count('grass_block');
-    // (976870cf: the floor never picked up before the climb, no count of the stair's blocks)
+    // (0631c822: the floor never picked up before the climb, no count of the stair's blocks)
     expect(r.stats.floorPicks).toBe(1);
     expect(carried).toBe(360 - 40);
     expect(r.stats.stairLost).toBe(40);
@@ -212,7 +212,7 @@ describe('Track B43: a clear in several sections keeps one stair', () => {
     let notAir = 0;
     for (let x = b.min.x; x <= b.max.x; x++) for (let y = b.min.y; y <= b.max.y; y++) for (let z = b.min.z; z <= b.max.z; z++) if (t.w.name({ x, y, z }) !== 'air') notAir++;
     expect(notAir).toBe(0);
-    // (976870cf: no stair in a clear of several sections: the bot ends on the shaft's floor, 40 down)
+    // (0631c822: no stair in a clear of several sections: the bot ends on the shaft's floor, 40 down)
     expect(Math.floor(t.bot.feet.y + 1e-3)).toBe(GROUND);
     expect(t.job.stats.stairDug).toBe(40);
     // every step held from the first section on (RF32: no other walk digs one), none at the end

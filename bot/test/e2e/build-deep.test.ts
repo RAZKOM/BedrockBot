@@ -18,7 +18,7 @@
 //   shaft1      (Track B43) the bot on the floor of a shaft 1 x 1, BUILD_DEEP_SHAFT (30) deep, in the mound, the same wall
 //               on the mound to build (64 dirt carried): before, no way out of a shaft 1 wide (no column of two cells fits)
 //   shaftladder (Track B43) the same with no throwaway block and 40 ladders carried: out on ladders up its wall (Track
-//               RF35: at most 2 move corrections; 16 on 3cc5e044, the body fell in the model while each ladder click waited)
+//               RF35: at most 2 move corrections; 16 on b3316671, the body fell in the model while each ladder click waited)
 //   stairdrops  (Track B43) `!build clear` of a shaft 3 x 3, BUILD_DEEP_SHAFT deep: the blocks carried after it against
 //               the cells dug, the items left lying in the shaft, the end line's count of what fell to its floor
 //   shaftcave   (Track RF34) shaft1 with a cave 6 off the shaft at its floor's level (5 x 5, 3 high, shut in, its far end
@@ -411,7 +411,7 @@ describe.skipIf(!RUN)('@bds build: deep pits and slab floors (Track B42)', () =>
       const corrections = loop.state.corrections - c0;
       say(`${name}: ${corrections} move corrections in the run`);
       // (Track RF35: a ladder placed while the body hangs on the ladders below no longer drops it in the model: 16 on
-      // 3cc5e044, 0 after)
+      // b3316671, 0 after)
       if (name === 'shaftladder') expect(corrections).toBeLessThanOrEqual(2);
       if (TRACE) {
         const at0 = b.logs.slice(logFrom).flatMap((l) => { const m = /correction #\d+ for tick (\d+).*$/.exec(l); return m ? [{ tick: BigInt(m[1]!), line: m[0] }] : []; });

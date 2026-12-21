@@ -464,7 +464,7 @@ function towerOverRoom(): { gen: GenWorld; spot: Vec3; from: Vec3 } {
 describe('RF29 3: `!light` skips a spot whose nearest plan ends on a floor under it', () => {
   const navOf = (grid: NavGrid): ProbeNav => ({ grid, planOptions: () => ({}) });
 
-  it('the probe says `none` where its cut search ends more than the hand\'s reach under the spot (5e3a4ddf: `partial`, then a walk)', async () => {
+  it('the probe says `none` where its cut search ends more than the hand\'s reach under the spot (024dc7da: `partial`, then a walk)', async () => {
     const { gen, spot, from } = towerOverRoom();
     const goal: NavGoal = { type: 'getToBlock', p: spot, reach: TORCH_REACH };
     const bound = spotBound(from, spot);
@@ -499,7 +499,7 @@ describe('RF29 3: `!light` skips a spot whose nearest plan ends on a floor under
     expect((result as { note?: string }).note).toMatch(/^the nearest a plan gets is 15 blocks under the goal/);
     expect(skills.status().lastGoto!.distance).toBeLessThan(1);
     expect(t).toBeLessThan(60);
-    // the same walk without it (5e3a4ddf): it walks to the tower's foot, 15 under the spot, as on the Realm
+    // the same walk without it (024dc7da): it walks to the tower's foot, 15 under the spot, as on the Realm
     const { gen: gen2 } = towerOverRoom();
     const h2 = harness(from);
     const s2 = new BotSkills({ loop: h2.loop, world: fakeWorld(gen2) });

@@ -619,11 +619,11 @@ home take with the wear matched at the chest; `gridJoin`: `Crafter.combine`). Te
   (`ProcessManager.quiets`, the `!stop` count: the quiet holds a chore without asking it). Before, a planned pass ran
   as it was made: `wants()` asked only the day and the threat, and `run()` planned again without the setting; on the
   Realm it ran after a `!stop` with the bot 41 blocks from home. The next look plans afresh with every check.
-- **Measured** on bds-home (BDS 1.26.60, e2e home-elytra-renew `spare` and `join`; base d6258a84 with the same test
+- **Measured** on bds-home (BDS 1.26.60, e2e home-elytra-renew `spare` and `join`; base d8de8cda with the same test
   file): a plain spare at 58/432 and 8 membranes in a chest 3 east of home, an anvil 3 west, level 30, the bot idle at
   home: base, nothing in 60 s; after, the pass took it, renewed it and put it back in 6.3 and 6.8 s (2 runs; 432/432, penalty 1, 4
   membranes left, level 26). Two plain spares at 58 and 40 and no membranes: base nothing in 60 s; after, one at 119/432
-  back in the chest in 3.9 and 3.6 s, level 30. `penned` (Track RP1, base d976856b with the same test file): the
+  back in the chest in 3.9 and 3.6 s, level 30. `penned` (Track RP1, base e3bb3e44 with the same test file): the
   `spare` case on easy with three drowned in a 3 x 3 pool 2 deep under the grass floor south of home (4 blocks off, no
   way out) and a husk 9 blocks north on open ground held by slowness, the guard off: with the husk there no pass in
   40 s, base and after (4 runs after; `!repair status` after: `autoRepair off (not now: a husk 9 blocks off with a way

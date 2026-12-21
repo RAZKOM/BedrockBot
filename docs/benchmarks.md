@@ -320,7 +320,7 @@ The causes named, in that order (the first two fixed, the third tried and droppe
    `minedCount`; skills/index.ts `BotSkills.pillarLast`; decision 0127 addendum "a kind whose drops a pillar places
    ends with its count"; docs/dev/mining.md "A kind whose drops a pillar places"). Two arms (2026-12-04) on the same
    five spots, every run on a freshly reset world: **before** (the tree of point 5 and the falling-block fix,
-   c194a739) and **after**. The climb back up: from `mine: back up to ...` until the job's end; the blocks the bot
+   6baf6c61) and **after**. The climb back up: from `mine: back up to ...` until the job's end; the blocks the bot
    placed on it, by kind.
 
    | Job | Arm | Done | Time (median, s) | Each run (s) | Items each run | Items / h (median) | Slow (median) | The climb (s) | Blocks it dug | Blocks it placed |
