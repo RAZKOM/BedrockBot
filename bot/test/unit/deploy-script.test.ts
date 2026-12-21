@@ -25,7 +25,7 @@ describe('deploy-server: the commands', () => {
   });
 
   it('--force: force-push, and the checkout is reset to origin/main instead of pulled', () => {
-    const r = run(['--dry-run', '--force'], { BEDROCKBOT_DEPLOY_HOST: 'me@10.0.0.5' });
+    const r = run(['--', '--dry-run', '--force'], { BEDROCKBOT_DEPLOY_HOST: 'me@10.0.0.5' });
     expect(r.status).toBe(0);
     expect(r.out[1]).toBe('  $ git push --force me@10.0.0.5:bedrockbot.git main');
     expect(r.out[3]).toBe('  $ ssh me@10.0.0.5 "cd BedrockBot && git fetch -q origin && git reset -q --hard origin/main && bash deploy/update.sh"');

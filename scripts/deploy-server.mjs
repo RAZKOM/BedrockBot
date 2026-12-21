@@ -25,7 +25,7 @@ function fail(message, code = 2) {
   process.exit(code);
 }
 
-const args = process.argv.slice(2);
+const args = process.argv.slice(2).filter((a) => a !== '--'); // (pnpm hands the `--` of `pnpm deploy:server -- --force` on)
 const known = new Set(['--init', '--force', '--dry-run']);
 for (const a of args) if (!known.has(a)) fail(`unknown option ${a} (use --init, --force or --dry-run)`);
 const init = args.includes('--init');
