@@ -556,7 +556,7 @@ describe('the quartz trip as a source of experience (tasks/process/mend.ts, xp-p
   });
 
   it('the chore planner: the trip when fastest; a far portal loses to fishing for a small need', () => {
-    const fish = { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, walk: 6, rod: 'carried' as const, uses: 300, lure: 0 };
+    const fish = { spot: { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, aim: { yaw: -90, pitch: 20 } }, walk: 6, rod: 'carried' as const, uses: 300, lure: 0 };
     expect(planMendSource(base({ nether, fish }), { trips: false, critical: false })).toMatchObject({ kind: 'nether' });
     expect(planMendSource(base({ points: 8, nether: { ...nether, walk: 600 }, fish }), { trips: false, critical: false })).toMatchObject({ kind: 'fish' });
   });

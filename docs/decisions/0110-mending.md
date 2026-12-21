@@ -200,7 +200,7 @@ Track K6 (addenda, 2026-11-20; ../dev/survival.md "Mending"):
     its logs and planks only when the need is critical (a piece set aside, a trip waiting on it). The chore's bound of
     32 items an hour limits the smelts only; the other sources are bounded by the pass (10 minutes), the need and the
     interrupts (any command, a hostile within 16, the night).
-21. **Fishing is a source (skills/fish/fisher.ts).** With a rod carried, or one out of the chests at home, at open
+21. **Fishing is a source (features/fish/cast.ts).** With a rod carried, or one out of the chests at home, at open
     water near home: a catch pays about 3.3 points as orbs at the body; the piece comes into the hand the tick after
     the reel (the orbs are picked up 0.03 to 2 s after they spawn) and is held while they come (15 of 18 points
     reached it; worn, 18 of 18). With Lure III a bite comes 8 to 11 s after the cast on average, plain 24 s: about 14

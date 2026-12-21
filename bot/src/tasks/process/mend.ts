@@ -30,7 +30,7 @@ import { DEFAULT_THROWAWAY_MIN, throwawaySpare } from '../../skills/survival/kee
 import { cutsPass, type ChoreThreatLine } from '../mend-threat.ts';
 import { choreArea, choreHere } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
-import type { CastAim } from '../../skills/fish/fisher.ts'; // Track RF27: the cast's planned look
+import type { FishSpot } from '../../features/fish/cast.ts';
 
 /**
  * Decision 0150: how a mend job ended: mended = done; stopped = cancelled by who stopped it; some uses gained but not
@@ -126,8 +126,8 @@ export type MendStep =
   | { kind: 'cook'; n: number; xp: number; fuelHome?: number }
   | { kind: 'mine'; block: string; n: number; xp: number }
   | { kind: 'post'; at: string }
-  /** Track XP1: `n` catches at the open water `water`, cast from `stand` (the rod carried, or `rodHome`: out of the chests at home first) */
-  | { kind: 'fish'; stand: Vec3; water: Vec3; aim?: CastAim; n: number; xp: number; rodHome?: true }
+  /** `n` bites, fished from `spot` first (the rod carried, else out of the chests at home) */
+  | { kind: 'fish'; spot: FishSpot; n: number; xp: number }
   /** Track NQ1: a trip to the Nether for quartz (`mendNether`; tasks/nether-trip.ts) */
   | NetherStep;
 
@@ -303,7 +303,7 @@ export interface MendSourceState {
    * ore near). A place to fish (open water by dry ground) with a rod at hand: carried (`rod` its uses left) or in the
    * chests at home in reach; `walk`: blocks from the bot to the standing cell; `far`: out of the home's reach.
    */
-  fish?: { stand: Vec3; water: Vec3; aim?: CastAim; walk: number; rod: 'carried' | 'home'; uses: number; lure: number; far?: boolean } | undefined;
+  fish?: { spot: FishSpot; walk: number; rod: 'carried' | 'home'; uses: number; lure: number; far?: boolean } | undefined;
   /** Track XP1: the ore near: blocks to it (its price); undefined: about half of MEND_ORE_NEAR. */
   oreWalk?: number | undefined;
   /** Track XP1: seconds until the night (0: night now; undefined: not known or not at home): the night's fights at home. */
@@ -454,7 +454,7 @@ export function mendOffers(s: MendSourceState, o: { oreRisky?: boolean } = {}): 
   const f = s.fish;
   if (f && f.uses > 0 && !s.tried.has('fish')) {
     const n = Math.max(1, Math.min(MEND_FISH_MAX, f.uses, Math.ceil(s.points / XP_FISH.points)));
-    out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', stand: f.stand, water: f.water, ...(f.aim ? { aim: f.aim } : {}), n, xp: XP_FISH.points, ...(f.rod === 'home' ? { rodHome: true as const } : {}) }, walk: f.rod === 'home' && s.homeWalk !== undefined ? Math.max(f.walk, s.homeWalk) : f.walk });
+    out.push({ kind: 'fish', ppm: fishPpm(f.lure), setupS: walkSeconds(f.walk) + XP_RATE.fishSetupS + (f.rod === 'home' ? XP_RATE.fetchHomeS : 0), cap: f.uses * XP_FISH.points, ...(f.far ? { risky: true } : {}), what: `fishing at the water ${plural(Math.round(f.walk), 'block')} off`, step: { kind: 'fish', spot: f.spot, n, xp: XP_FISH.points }, walk: f.rod === 'home' && s.homeWalk !== undefined ? Math.max(f.walk, s.homeWalk) : f.walk });
   }
   // Track FR8 (W10): the bot's own furnace output (a trip's mend): its points at once on the take, after its wait
   for (const f of s.output ?? []) {
@@ -529,7 +529,7 @@ function stepWhat(s: MendStep): string {
   if (s.kind === 'collect') return `the output of the furnace at ${s.at.x} ${s.at.y} ${s.at.z}`;
   if (s.kind === 'post') return `the post (${s.at})`;
   if (s.kind === 'nether') return 'the trip to the Nether for quartz';
-  if (s.kind === 'fish') return `fishing at the water by ${s.stand.x} ${s.stand.y} ${s.stand.z}`;
+  if (s.kind === 'fish') return `fishing at the water by ${s.spot.stand.x} ${s.spot.stand.y} ${s.spot.stand.z}`;
   if (s.kind === 'smelt') return `smelting ${s.n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
   if (s.kind === 'cook') return `cooking ${s.n} raw food`;
   return `mining the ${s.block} near`;
@@ -564,7 +564,7 @@ export function stepDone(s: MendStep, n: number, what?: string, taken?: number):
   if (s.kind === 'smelt') return `smelted ${n} ${s.item}${s.from === 'home' ? ' from the chests at home' : ''}`;
   if (s.kind === 'cook') return `cooked ${n} raw food`;
   if (s.kind === 'post') return `stood at the post (${s.at}) for ${n} kill${n === 1 ? '' : 's'}`;
-  if (s.kind === 'fish') return `fished ${plural(n, 'catch', 'catches')} at the water by ${s.stand.x} ${s.stand.y} ${s.stand.z}`;
+  if (s.kind === 'fish') return `fished ${plural(n, 'catch', 'catches')} at the water by ${s.spot.stand.x} ${s.spot.stand.y} ${s.spot.stand.z}`;
   if (s.kind === 'nether') return `went to the Nether for quartz (${n} mined)`; // Track NQ1
   return `mined ${n} ${s.block}`;
 }
@@ -995,7 +995,7 @@ export class MendJob {
         } else if (step.kind === 'fish') {
           // Track XP1: fishing, until the step's count, the need met, the bound or stopped
           const stop = (): boolean => this.aborted !== undefined || d.now() - this.startedAt > this.minutes * 60_000 || this.need().points <= 0;
-          this.phase = `fishing at the water by ${step.stand.x} ${step.stand.y} ${step.stand.z}`;
+          this.phase = `fishing at the water by ${step.spot.stand.x} ${step.spot.stand.y} ${step.spot.stand.z}`;
           const r = d.fish ? await d.fish(step, stop) : { n: 0, why: 'no fishing here' };
           n = r.n;
           d.log?.info(`mend: fishing ended: ${r.why}`);

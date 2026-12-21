@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
+ 
 // Track RF62 (Realm check 58), the leftovers:
 //   1 a job's walk home has the idle walk's bound: past JOB_HOME_MAX the bot stays and says once why (`!breed`, `!eggs` set
 //     off home from 20 000 blocks out); a `!breed` or `!eggs` started more than HOME_RETURN_NEAR from home walks no way home.
@@ -17,7 +17,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { craftRaw, missingLine } from '../../src/chat/commands-craft.ts';
-import { fishFromWords } from '../../src/chat/commands-fish.ts';
 import { cookEndLine } from '../../src/chat/commands-food.ts';
 import { lightEta, lightShort } from '../../src/chat/commands-light.ts';
 import { hasShovel, quarryCells, quarryEndLine, quarryEta, QUARRY_SHOVEL_MIN } from '../../src/chat/commands-quarry.ts';
@@ -26,8 +25,6 @@ import { RuntimeSettings } from '../../src/config/settings.ts';
 import { Explorer } from '../../src/skills/explore/explorer.ts';
 import { planChain } from '../../src/skills/craft/chain.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../src/skills/craft/recipes.ts';
-import { findFishSpot, findFishSpots, type FishCells, type FishSpot } from '../../src/skills/fish/fisher.ts';
-import { FishJob, rankStands, type FishJobDeps } from '../../src/skills/fish/job.ts';
 import * as cook from '../../src/skills/food/cook.ts';
 import type { CookOptions, CookResult } from '../../src/skills/food/cook.ts';
 import { cookFuelKeep, rawFoodCounts } from '../../src/skills/food/finder.ts';
@@ -332,94 +329,6 @@ describe('Track RF62 (5): the idle unload keeps a cook\'s few coal', () => {
 });
 
 // ---- 3: the fishing stand ----------------------------------------------------------------------------------------------
-
-describe('Track RF62 (3): `!fish` ranks its stands by a walk plan', () => {
-  const stand = (x: number, z: number): FishSpot => ({ stand: { x, y: 64, z }, water: { x, y: 63, z: z + 4 } });
-
-  it('Realm 2026-12-20: the nearest stand (a planter inside the owner\'s trapdoors) has no way to it: the next one by walk is chosen', async () => {
-    const me = { x: 0.5, y: 64, z: 0.5 };
-    const probed: string[] = [];
-    const cands = [stand(2, 0), stand(8, 0), stand(-14, 0), stand(30, 0)];
-    const walks = new Map([['8,64,0', 9], ['-14,64,0', 15], ['30,64,0', 31]]);
-    const r = await rankStands(cands, me, async (p) => (probed.push(key(p)), walks.get(key(p))));
-    expect(r.best?.stand).toEqual({ x: 8, y: 64, z: 0 });
-    expect(r.best?.walk).toBe(9);
-    expect(r.none).toEqual([{ x: 2, y: 64, z: 0 }]);
-    // the stand 30 off is not probed: no walk to it can be shorter than 9
-    expect(probed).toEqual(['2,64,0', '8,64,0']);
-  });
-
-  it('findFishSpots: several stands of one search, nearest first, the first the same as findFishSpot\'s', () => {
-    const W = { liquid: 'water' as const, floor: false, boxes: [], danger: false };
-    const A = { liquid: undefined, floor: false, boxes: [], danger: false };
-    const S = { liquid: undefined, floor: true, boxes: [[0, 0, 0, 1, 1, 1]], danger: false };
-    const cells = ((x: number, y: number, z: number) => (z >= 3 && z <= 12 && Math.abs(x) <= 8 && y >= -2 && y <= -1 ? W : y < 0 ? S : A)) as unknown as FishCells;
-    const one = findFishSpot(cells, { x: 0.5, y: 0, z: 0.5 }, 32)!;
-    const many = findFishSpots(cells, { x: 0.5, y: 0, z: 0.5 }, 32, 8, undefined, 6);
-    expect(many.length).toBeGreaterThan(1);
-    expect(many[0]!.stand).toEqual(one.stand);
-    const d = (s: FishSpot) => Math.hypot(s.stand.x + 0.5 - 0.5, s.stand.z + 0.5 - 0.5);
-    for (let i = 1; i < many.length; i++) expect(d(many[i]!)).toBeGreaterThanOrEqual(d(many[i - 1]!) - 1e-9);
-  });
-
-  it('a walk to the chosen stand fails: the stand is left for the session and the next one fished from; the end line\'s time counts the walks (before: `0 catches in 0 s` after 33 s)', async () => {
-    const inv = { slots: new Array<ItemStack | null>(36).fill(null), selected: 0 };
-    inv.slots[0] = { ...item('fishing_rod', 1), damage: 10 };
-    let at: Vec3 = { x: 0, y: 64, z: 0 };
-    let now = 0;
-    const unreached: Vec3[] = [];
-    const logs: string[] = [];
-    const deps: FishJobDeps = {
-      cast: async () => {
-        now += 5000;
-        inv.slots[5] = item('cod', (inv.slots[5]?.count ?? 0) + 1);
-        return { bite: true, ms: 4000 };
-      },
-      inventory: inv,
-      spot: (skip) => {
-        now += 200; // (the probes)
-        for (const x of [2, 6, 10]) {
-          const p = { x, y: 64, z: 0 };
-          if (!skip?.(p)) return { stand: p, water: { x, y: 63, z: 5 } };
-        }
-        return 'no open water within 32 blocks a cast reaches';
-      },
-      unreached: (p) => void unreached.push(p),
-      walkTo: async (p) => {
-        now += 15_000;
-        if (p.x === 2) return 'could not walk to the stand at 2 64 0 (no way found)';
-        at = p;
-        return undefined;
-      },
-      rodInHand: async () => 0,
-      wearLimit: () => 5,
-      position: () => ({ x: at.x + 0.5, y: 64, z: at.z + 0.5 }),
-      waitTicks: async () => undefined,
-      log: { info: (m: string) => void logs.push(m), debug: () => undefined, warn: () => undefined, error: () => undefined },
-      now: () => now,
-    };
-    const job = new FishJob({ n: 2, cook: false });
-    expect(await job.run(deps, never)).toBe(true);
-    expect(job.why).toBe('done');
-    expect(job.catches).toBe(2);
-    expect(job.spot?.stand).toEqual({ x: 6, y: 64, z: 0 });
-    expect(unreached).toEqual([{ x: 2, y: 64, z: 0 }]);
-    expect(logs).toContain('fish: no walk to the stand at 2 64 0 (could not walk to the stand at 2 64 0 (no way found)): on to the stand at 6 64 0');
-    // 2 looks, 2 walks of 15 s, 2 casts of 5 s: 40.4 s
-    expect(job.endLine()).toMatch(/^fish: done: 2 catches in 40 s /);
-  });
-
-  it('the start line names the stand and the water apart (before: `at the water 5 blocks off`, the water being the stand)', () => {
-    expect(fishFromWords({ stand: { x: 12, y: -60, z: 1 }, water: { x: 12, y: -61, z: 7 }, walk: 5 }, { x: 12.5, y: -60, z: 6.5 })).toBe('from the stand at 12 -60 1 (5 blocks of walk), casting to 12 -61 7');
-    expect(fishFromWords({ stand: { x: 12, y: -60, z: 1 }, water: { x: 12, y: -61, z: 7 } }, { x: 12.5, y: -60, z: 1.5 })).toBe('from here, casting to 12 -61 7');
-  });
-
-  it('the command ranks by a bounded plan with no digging and walks there with no digging', () => {
-    const s = src('chat/commands-fish.ts');
-    expect(s).toMatch(/rankStands\(/);
-    expect(s).toMatch(/goto\(\{ type: 'block', p: stand \}, \{ allowBreak: false, digWay: false, maxWay: nearWay\(/);
-  });
-});
 
 // ---- 7: the quarry's shovel ----------------------------------------------------------------------------------------------
 

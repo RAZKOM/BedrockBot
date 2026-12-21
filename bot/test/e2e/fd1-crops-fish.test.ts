@@ -10,9 +10,16 @@
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/world/types.ts';
-import { fishControlOf } from '../../src/chat/commands-fish.ts';
-import type { FishJob } from '../../src/skills/fish/job.ts';
+import { service } from '../../src/core/services.ts';
+import { FISHING } from '../../src/features/fish/fishing.ts';
+import type { FishJob } from '../../src/features/fish/job.ts';
 import { clearArea, craftCmd, E2E, FEET_Y, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
+
+/** The fishing that ended last. */
+const fished = (task: object): FishJob | undefined => {
+  const f = service(task, FISHING);
+  return f?.busy ? undefined : f?.job;
+};
 
 const F = FEET_Y;
 const CASES = new Set((process.env.FD1_CASE ?? '').split(',').filter((s) => s !== ''));
@@ -222,15 +229,16 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds FD1: other crops and fishing', (
     await b.command(`!fish ${FISH_N}`);
     const start = await b.reply((s) => /^(fishing|fish:)/.test(s.replace(/§./g, '')), from, 15_000);
     note(`fish: ${start.replace(/§./g, '')}`);
-    await until(() => (fishControlOf(b.task)?.last() ? true : undefined), FISH_N * 120_000, 'the fishing to end');
-    const end = fishControlOf(b.task)!.last()!;
+    await until(() => (fished(b.task) ? true : undefined), FISH_N * 120_000, 'the fishing to end');
+    const end = fished(b.task)!.endLine();
     note(`fish: ${end} (${((Date.now() - t0) / 1000).toFixed(1)} s with the walk)`);
-    note(`fish: ${statLine(fishControlOf(b.task)!.lastJob())}`);
+    note(`fish: ${statLine(fished(b.task))}`);
     for (const l of b.logs.slice(logFrom).filter((x) => x.includes('fish')).slice(0, 40)) note(`fish:   log ${l.slice(0, 240)}`);
     const c = await counts(b);
     note(`fish: carried after: ${Object.entries(c).map(([k, v]) => `${v} ${k}`).join(', ')}`);
     expect(end).toMatch(new RegExp(`^fish: done: ${FISH_N} catches in `));
-    expect(Object.entries(c).filter(([k]) => k !== 'fishing_rod').reduce((a, [, v]) => a + v, 0)).toBeGreaterThanOrEqual(FISH_N);
+    // everything carried but the rod it fished with (a rod can be caught too)
+    expect(Object.values(c).reduce((a, n) => a + n, 0) - 1).toBeGreaterThanOrEqual(FISH_N);
   }, FISH_N * 120_000 + 120_000);
 
   it.skipIf(!CASES.has('chore'))('chore: nothing to hunt, a rod and the pool: the food chore fishes instead', async () => {
@@ -254,7 +262,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds FD1: other crops and fishing', (
       note(`chore: after ${((Date.now() - t0) / 1000).toFixed(1)} s: ${said.replace(/^.*food chore: /, '')}`);
       const done = await until(() => b.logs.slice(logFrom).find((l) => l.includes('food chore: done')), 420_000, 'the chore done');
       note(`chore: ${done.replace(/^.*food chore: /, '')} (${((Date.now() - t0) / 60_000).toFixed(1)} min)`);
-      note(`chore: ${statLine(fishControlOf(b.task)!.lastJob())}`);
+      note(`chore: ${statLine(fished(b.task))}`);
     } finally {
       b.settings.set('autoFood', false);
       await cmd('time', 'set', 'noon');

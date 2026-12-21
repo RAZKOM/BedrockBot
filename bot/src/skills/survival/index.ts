@@ -12,6 +12,7 @@
 // Hooks it installs: `toolOk` on the Digger and the CombatController (tools.ts), `cellCost` on the
 // Navigator (nav/avoidance.ts). Settings come through an injected getter (`toolWearLimit`,
 // `throwawayMin`, `avoidMobRadius`, `avoidSpawnerRadius`), so a settings registry can drive them.
+import { serviceKey } from '../../core/services.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { EntityInfo, ItemStack, PacketSource, Vec3 } from '../../world/types.ts';
@@ -261,6 +262,8 @@ export function inventoryTools(slots: readonly (ItemStack | null | undefined)[],
 export function autoEatBlocked(o: { fighting: boolean; health: number; busy: boolean; walking: boolean; urgent: boolean; flight?: 'prepare' | 'air' | undefined; held?: boolean }): boolean {
   return (o.fighting && o.health >= 6) || o.busy || (o.walking && !o.urgent) || o.flight === 'air' || (o.flight === 'prepare' && !o.urgent) || ((o.held ?? false) && !o.urgent);
 }
+
+export const SURVIVAL = serviceKey<SurvivalKit>('survival');
 
 export class SurvivalKit {
   readonly eater: EatController;

@@ -1,44 +1,20 @@
-// Track XP1 (decision 0110 addendum, docs/dev/survival.md "Fishing for experience"): fishing with a rod, as an experience
-// source of the mend job. The bot stands on dry ground by open water, looks at the water, casts, waits for the bite,
-// reels in and holds a damaged Mending piece while the catch's orbs come. Measured on BDS 1.26.60.6
-// (test/e2e/xp-sources.test.ts XP_PROBE=fish, bds-farm):
+// Where a cast can be made from, and one cast on the wire.
 //
-//   cast     inventory_transaction item_use click_air with the rod held (useItemTransaction, as a bite of food starts):
-//            the server throws a `minecraft:fishing_hook` entity along the look (add_entity)
-//   bite     entity_event `fish_hook_hook` on the hook entity (the server's `fish_hook_bubble`, `fish_hook_tease` and
-//            `fish_hook_position` come before it, as the fish swims up)
-//   reel     the same click again: the catch flies to the body, its orbs spawn, the hook is removed (remove_entity);
-//            one use of the rod
+//   findFishSpots  stands on dry ground from which a cast's hook, flown as the server flies it (castFlight), comes down in
+//                  water 2 deep and floats there clear of the bank; each with the look that does it
+//   Fisher         one cast: the rod's use throws a `fishing_hook` entity along the look; the server's `fish_hook_hook` on it
+//                  is the bite; the same use again reels in, and the catch flies to the body about a second later
 //
-//   findFishSpot  pure: a standing cell on dry ground by open water from which a cast's hook, flown as the server flies it
-//                 (castFlight), comes down in the water and floats where it is at least 2 deep and wide enough; nearest
-//                 the point asked about. Its aim (yaw and pitch) is the cast's.
-//   Fisher        one cast to the reel (cast, bite, reel) on the wire
-//
-// Track RF27 (Realm check 27: 9 of 9 casts dry at two small ponds and one lake bank, every cast in the water at two other
-// stands of the same lake): the spot finder used to aim the look at a water cell 2 to 5 blocks off and check the
-// straight line from the eye to it. The hook does not go there. Measured on BDS 1.26.65 (test/e2e/rf27-fish-cocoa.test.ts
-// RF27_CASE=probe: casts at pitches -20 to 75 from a bank 0 to 3 blocks over a wide pool, the hook's own add_entity and
-// move packets, one a tick):
-//   - it is thrown from 1.24 over the feet (0.38 under the eye) and 0.15 ahead, whatever the pitch, and moves
-//     2.63 x 0.91 blocks along the look in its first tick with 0.074 off its rise; each tick after, its speed is 0.91
-//     of the last with 0.166 more fall (`HOOK_FLIGHT`: every position of the probe within 0.01);
-//   - the tick after the one it enters the water in it moves 0.82 of that tick's way across, then half the last each
-//     tick, below the surface, and floats up where it stops: from a bank 1 block over the surface it settled 12.8 blocks
-//     out at pitch 0, 7.8 at pitch 20 (the look at a cell 4.5 off), 5.0 at 40 and 3.3 at 60;
-//   - at pitch 75 it came down on the bank itself.
-// So a look at a cell 4 to 5 blocks off sends the hook 3 or more blocks past it, and its path runs under the eye's
-// straight line: from a bank 3.5 blocks back from a pond (the Realm's second pond stand) at pitch 19 it meets the bank's
-// top 0.24 before the water; on the Realm's lake bank a grass block 1 high stood beside the stand on the water's side and
-// the line from the eye passed over it. Now the flight is flown over the cells, a little short and a little long as well
-// (`FLIGHT_SPREAD`, for a server that throws it a little otherwise), and the aim is the pitch and yaw whose hook comes
-// down in the water clear of every block and floats where the water is 2 deep and goes on `FLOAT_MARGIN` round it.
+// The flight is planned because a look at the water does not send the hook to where it looks: it is thrown from 1.24 over
+// the feet, moves 2.4 blocks in its first tick, keeps 0.91 of its speed and falls 0.166 more each tick, and glides on under
+// the surface before it floats up (from a bank 1 high: 12.8 blocks out at pitch 0, 7.8 at 20, 5.0 at 40, 3.3 at 60; at 75 it
+// lands on the bank). Measured on BDS from the hook's own packets, every position within 0.01 (HOOK_FLIGHT).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../../world/types.ts';
-import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
-import { useItemTransaction } from '../survival/eat.ts';
-import type { TerrainClass } from '../terrain/classify.ts';
+import { EYE_HEIGHT, lookAngles } from '../../skills/dig/look.ts';
+import { useItemTransaction } from '../../skills/survival/eat.ts';
+import type { TerrainClass } from '../../skills/terrain/classify.ts';
 
 export const FISH_ROD = 'fishing_rod';
 /** The hook entity's type. */
@@ -92,9 +68,9 @@ export interface FishSpot {
   stand: Vec3;
   /** The water surface cell the hook floats in. */
   water: Vec3;
-  /** The cast's look from the stand's centre (Track RF27): the hook flown with it floats in `water`; none: the look at `water`'s top. */
-  aim?: CastAim;
-  /** Track RF62: the walk to the stand found by a bounded plan with no digging (blocks), when it was probed. */
+  /** The look from the stand's centre whose hook floats in `water`. */
+  aim: CastAim;
+  /** The walk to the stand (blocks), once a plan has found one. */
   walk?: number;
 }
 
@@ -309,17 +285,6 @@ function roomAt(cells: FishCells, p: Vec3): number {
   return r;
 }
 
-/** A water cell with open air over it (where a hook floats). */
-function surface(cells: FishCells, x: number, y: number, z: number): boolean {
-  return isWater(cells(x, y, z)) && open(cells(x, y + 1, z));
-}
-
-/** Open water: the cell and its 8 neighbours are surface cells. */
-export function openWater(cells: FishCells, x: number, y: number, z: number): boolean {
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (!surface(cells, x + dx, y, z + dz)) return false;
-  return true;
-}
-
 /** The hook at `p` floats on water (its cell or the one just under it is water). */
 export function hookInWater(cells: FishCells, p: Vec3): boolean {
   const x = Math.floor(p.x);
@@ -332,33 +297,19 @@ const SPOT_STANDS = 48;
 const SPOT_FLIGHTS = 12_000;
 /** A stand is tried only this near (blocks across) a deep surface cell. */
 const STAND_NEAR_WATER = 9;
-/**
- * Track RF64: a stand whose cast found no way to the water passes over the stands this near it (blocks across, and 1 up
- * or down) for the rest of the search: they share its view of the water.
- */
+/** A stand with no cast to the water rules out the stands this near it (blocks across, 1 up or down): they see the same water. */
 export const STAND_FAIL_NEAR = 2;
 
-/** Track RF64: what a search that found no stand saw: stands tried, and the deep water nearest the start. */
+/** What a search saw: how many stands it tried, and the deep water nearest the start. */
 export interface FishSearchInfo {
   tried: number;
   water?: Vec3;
 }
 
 /**
- * A place to fish near `around`: a feet cell on solid ground (not in water, nothing over the head) from which a cast's
- * hook comes down in the water and floats in deep water (planCast), the surface at most FISH_DROP_MAX under the feet;
- * nearest `around` first. `r`: blocks round `around` searched. `skip`: stands not to offer (Track RF27: one whose casts
- * did not reach the water; the next one of the same water is offered instead). The water is found first (one pass over
- * the area), then the cells near it are tried as places to stand, nearest first; the cells read are kept for the search.
- */
-export function findFishSpot(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean): FishSpot | undefined {
-  return findFishSpots(cells0, around, r, dy, skip, 1)[0];
-}
-
-/**
- * Track RF62: up to `max` places to fish near `around` (findFishSpot's rules), nearest first, one search: the caller ranks
- * them by the walk to each (chat/commands-fish.ts: a stand on a planter inside the owner's trapdoors was the nearest and no
- * walk reached it).
+ * Up to `max` places to fish near `around`, nearest first: a feet cell on solid ground, dry and with room for the body, from
+ * which a cast floats in deep water (planCast) at most FISH_DROP_MAX under the feet. `r`: blocks round `around` searched;
+ * `skip`: stands not to offer. The water is found first, then the cells near it are tried.
  */
 export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8, skip?: (stand: Vec3) => boolean, max = 1, info?: FishSearchInfo): FishSpot[] {
   const found: FishSpot[] = [];
@@ -436,9 +387,7 @@ export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8
   stands.sort((a, b) => a.near - b.near);
   const budget = { flights: SPOT_FLIGHTS };
   let tried = 0;
-  // Track RF64 (Realm check 60: `!fish` from the home point said `no open water within 32` with a pond 30 off: its 48
-  // tries went to the nearer lawn cells by a narrow arm of the pond, all of whose casts failed): only a stand with water
-  // in reach counts as a try, and a failed stand passes over the stands round it (STAND_FAIL_NEAR) uncounted
+  // only a stand with water in reach counts as a try: a lawn by a narrow arm of a pond used them all up
   const failed: Vec3[] = [];
   for (const s of stands) {
     if (tried >= SPOT_STANDS || budget.flights <= 0) break;
@@ -454,19 +403,6 @@ export function findFishSpots(cells0: FishCells, around: Vec3, r: number, dy = 8
   }
   if (info) info.tried = tried;
   return found;
-}
-
-/** The rod to fish with: a carried rod with uses over `keep`, the most Lure then the most uses first (its slot), else undefined. */
-export function rodSlot(slots: readonly (ItemStack | null)[], ok: (s: ItemStack) => boolean): number | undefined {
-  let best: { i: number; left: number } | undefined;
-  slots.slice(0, 36).forEach((s, i) => {
-    if (s?.name !== FISH_ROD || !ok(s)) return;
-    // Track RF12 (W4, W12): the rod with the most Lure first (it bites in a third of the time), then the least worn
-    const lure = s.enchants?.find((e) => e.id === 24)?.lvl ?? 0;
-    const left = 1000 * lure - (s.damage ?? 0);
-    if (!best || left > best.left) best = { i, left };
-  });
-  return best?.i;
 }
 
 export interface FisherDeps {
@@ -493,7 +429,7 @@ export interface CastResult {
   ms: number;
   /** Where the hook floated (a second after the cast). */
   hook?: Vec3;
-  /** Track RF27: where it first stopped falling (came down on the water or a block), and where it was at the look whether it floats (FISH_WATER_MS), with the block there. */
+  /** Where it came down, and where it was FISH_WATER_MS after the cast, with the block there. */
   land?: Vec3;
   settle?: Vec3;
   on?: string;
@@ -540,12 +476,11 @@ export class Fisher {
   }
 
   /**
-   * One cast: the rod in hotbar slot `slot` selected, the look (`aim`: a spot's CastAim, its yaw taken to where the hook
-   * is meant to float from where the body stands; a cell: at its top), the cast, the bite (or `maxMs`), the reel;
-   * `afterReel` runs the tick after the reel (the Mending hold). A cast that threw no hook, or whose hook went before a
-   * bite, is reeled in as it is.
+   * One cast: the rod in hotbar slot `slot` selected, the look (found again when the body stands off the eye it was planned
+   * from), the cast, the bite (or `maxMs`), the reel; `afterReel` runs the tick after it. A cast that threw no hook, or whose
+   * hook went before a bite, ends as it is.
    */
-  async cast(slot: number, aim: Vec3 | CastAim, o: { cancelled: () => boolean; maxMs?: number; afterReel?: () => Promise<void> }): Promise<CastResult> {
+  async cast(slot: number, aim: CastAim, o: { cancelled: () => boolean; maxMs?: number; afterReel?: () => Promise<void> }): Promise<CastResult> {
     const loop = this.d.loop;
     const inv = this.d.inventory;
     const maxMs = o.maxMs ?? FISH_BITE_MS;
@@ -554,13 +489,9 @@ export class Fisher {
     // can move the model's selection where the server's did not move
     this.d.select(slot);
     const eye = this.eye();
-    if ('pitch' in aim) {
-      // the body off the eye the cast was planned from: the look again from where it is (the flight changes with it)
-      const moved = aim.from !== undefined && Math.hypot(aim.from.x - eye.x, aim.from.z - eye.z) > STAND_SLACK;
-      const again = moved && aim.toward && this.d.cells ? aimFrom(this.d.cells, eye, aim.toward) : undefined;
-      if (moved) this.log.debug(`fish: the body ${Math.hypot(aim.from!.x - eye.x, aim.from!.z - eye.z).toFixed(2)} off the stand's centre: ${again ? `pitch ${again.pitch} now` : 'the planned look'}`);
-      loop.setCommand(again ? { yaw: again.yaw, pitch: again.pitch } : { yaw: aim.yaw, pitch: aim.pitch });
-    } else loop.setCommand(lookAngles(eye, { x: aim.x + 0.5, y: aim.y + 0.9, z: aim.z + 0.5 }));
+    const moved = aim.from !== undefined && Math.hypot(aim.from.x - eye.x, aim.from.z - eye.z) > STAND_SLACK;
+    const again = moved && aim.toward && this.d.cells ? aimFrom(this.d.cells, eye, aim.toward) : undefined;
+    loop.setCommand({ yaw: (again ?? aim).yaw, pitch: (again ?? aim).pitch });
     await loop.waitTicks(3);
     if (this.out !== undefined && this.d.entities().has(this.out)) {
       // a hook left out while the hand was away: this use reels it in
@@ -593,7 +524,6 @@ export class Fisher {
       const id = h.runtimeId;
       let at: Vec3 | undefined;
       let looked = false;
-      // Track RF27: where it came down (the first water it met, or where it stopped) and where it was at the look
       let land: Vec3 | undefined;
       let settle: Vec3 | undefined;
       let on: string | undefined;

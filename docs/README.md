@@ -84,6 +84,7 @@ a loop, with no bot and no server: click through every screen and the phone layo
 - [dev/mining.md](dev/mining.md): the mine loop, branch mining, quarries and tunnels
 - [dev/farming.md](dev/farming.md): the field, its route, planting and new fields
 - [dev/food.md](dev/food.md): hunting, cooking, fuel and the food chore
+- [dev/fishing.md](dev/fishing.md): the stand, the hook's flight, the cast, who fishes
 - [dev/home.md](dev/home.md): home logistics: the chest memory, unloading, boxing, supply and the trip home
 - [dev/design.md](dev/design.md): `!design`: the call, the prompt, the site slice, the two-part answer, the checks, the design file, the presets
 - [dev/operator.md](dev/operator.md): operator mode: the commands sent, the parts, the preview's count and checks, the job and the undo book

@@ -245,47 +245,20 @@ fishing 8 catches from the stand at 12 -60 1 (5 blocks of walk), casting to 12 -
 fish: done: 8 catches in 2.4 min (6 cod, 1 nautilus_shell, 1 bowl); of them 1 treasure, 1 junk; a catch every 18 s; the rod got 48 uses back by Mending
 ```
 
-The end line stays under about 180 characters: when it would be longer it leaves out the catch rate first, then the
-Mending part, then the treasure and junk count, never the catches or what became of the raw fish. Idle, `!fish status`
-says the last one after `last:` (`fish: idle; rod 384 uses left, Mending; last: done: 3 catches in 35 s ...`); once no
-raw fish is carried any more its promise to cook them at home reads `none left raw`.
+- **Where it stands**: on dry ground by water that is 2 deep, where a cast comes down clear of the bank. Of the places
+  that work it takes the one with the shortest walk without digging. When 3 casts in a row bring no bite, or no walk gets
+  there, it goes on to the next place, 3 at most.
+- **The rod**: the one with the most Lure, then one with Mending, then the least worn; never one worn down to
+  `toolWearLimit`. With none carried it takes one from the chests at home when home is in reach. A catch costs one use, and
+  its experience gives a Mending rod about 6 back.
+- **The catch**: everything is kept. The end line counts fish, treasure (an enchanted book, a bow, a saddle, a name tag, a
+  nautilus shell) and junk (the rest).
+- **Cooking**: cod and salmon are cooked after, as after a hunt. With no furnace near or no fuel it says so and cooks them
+  when it is next at home.
+- **How long**: with a plain rod a bite takes about 20 s, with Lure III about 8.
 
-- **Where it stands and how it casts**: the hook does not go where the eye looks. It is thrown from a little under the
-  eye and comes down 3 or more blocks past the cell the look points at (from a bank a block over the water: about 13
-  blocks out with the look level, 8 at 20 degrees down, 3 at 60), and its path runs under the eye's line. So the bot
-  works the cast out over the blocks round it before it chooses: the stand is a dry cell on solid ground by water (the
-  water's top at most 4 under the feet), and the cast is a look whose hook comes down in the water clear of every block
-  on its way (a bank's edge, a ridge, a block beside the feet) and floats where the water is 2 deep and goes on round
-  it. A pond too small for that, or a bank from which every cast would land on the bank, is not chosen.
-- **Which stand**: of up to 8 stands that work, the nearest by walk: each is probed by a short walk plan with no
-  digging, nearest first, until none left can be nearer. A stand no such walk reaches (a cell walled in by fences or
-  trapdoors, a planter, a ledge) is passed over and left for the session (the log names it). When the walk to the
-  chosen stand fails anyway, the next stand is tried, up to 3 a job. The end line's time counts the walks and the
-  looks with the casts, and the cook after them, whose share is said with what it cooked (`cooked 4 cooked_cod (51 s
-  of it)`).
-- **The bite**: the server sends the hook entity's `fish_hook_hook` event when a fish takes the hook (its
-  `fish_hook_bubble`, `fish_hook_tease` and `fish_hook_position` events come before it as the fish swims up). The bot
-  reels in on that event, not on the hook's motion or a sound. A cast with no bite in 60 s is reeled in and cast again.
-- **A stand that does not work**: after 3 casts in a row with no bite (the hook not in the water, or no bite in 60 s)
-  the bot leaves that stand (and the cells beside it) for an hour and goes on from the next stand or bank of the same
-  water, up to 3 stands a job. The log says where each dry cast came down and floated. Another `!fish` or the chore
-  meanwhile chooses another stand of the same water, not the one left.
-- **The catch** is counted by what arrives in the inventory after the reel: fish (cod, salmon, tropical fish,
-  pufferfish), treasure (an enchanted book, a bow, an enchanted rod, a saddle, a name tag, a nautilus shell) and junk
-  (the rest: a bowl, leather, a stick, a lily pad ...). All of it is kept; the end line says how many of each.
-- **The rod**: the best usable one: Lure first, then Mending, then the least worn; never one worn down to
-  `toolWearLimit`. With none carried it takes one from the chests at home when home is in reach. Each catch costs the
-  rod one use, and with Mending its own orbs give it uses back: the end line counts them.
-- **Cooking**: raw cod and salmon are cooked after the fishing as after a hunt (near home in a cooker of its own).
-  With none there (or no fuel carried) the end line says so: `...; 3 raw fish kept (no furnace or smoker within 32
-  blocks); I cook them at home`; the food chore cooks them the next time the bot is at home with fuel. It never
-  crafts a furnace out in the wild for this.
-- **How long**: with a plain rod a bite comes 8 to 29 s after the cast (17.5 s on average over 8 casts), the catch is
-  carried under a second after the reel, so about 3 catches a minute; Lure makes the bites sooner. Each catch's orbs
-  gave a Mending rod about 6 uses back, far more than the one use a catch costs.
-
-`!pause`, a fight, a flight or the night interrupt it; it walks back to the bank and fishes on afterwards, the catches
-kept.
+`!pause`, a fight, a flight or the night interrupt it; it walks back and fishes on afterwards. `!fish status` says how far
+it is, or how the last one ended.
 
 ## Shearing
 
@@ -372,13 +345,13 @@ Change with `!set <name> <value>`, for example `!set autoFood off` or `!set chor
 | `food: no herds remembered within 200 blocks` | it has seen no herd near |
 | `usage: !food [n 1..64] \| status` | n is 1 to 64 |
 | `cook: no raw food` | nothing to cook |
-| `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea; the hook floats where the water is 2 deep for 0.7 blocks round it, so a pond needs 3 x 3 of water 2 deep when its water is level with the bank (the top a block under the feet); a pond whose water lies lower needs 4 x 4 (its top 2 or 3 under the feet) or 5 x 5 (4 under) for the cast to clear its edge, and the water's top may be at most 4 under the feet |
-| `fish: no stand within 32 blocks casts into the water (12 stands tried); the nearest open water is at x y z, 9 blocks off` | water was found, but no place to stand casts into it (a narrow arm, water under a roof or walled in); a stand whose cast fails passes over the stands round it (2 blocks), so farther water is reached before the 48 tries run out. `!goto` nearer the water you mean, then `!fish` |
-| `...; N stands whose casts did not reach the water left for an hour` | every stand of that water near was tried in the last hour: try another pond, or a bank not beside those |
+| `fish: no open water within 32 blocks a cast reaches (2 deep, a dry bank by it)` | take it to a pond, a river or the sea. A pond needs 3 x 3 of water 2 deep when the water is level with the bank, 5 x 5 when it lies lower |
+| `fish: no stand within 32 blocks casts into the water (12 stands tried); the nearest open water is at x y z, 9 blocks off` | no place there casts into it (a narrow arm, a roof over it, walls). `!goto` nearer the water you mean, then `!fish` |
+| `...; N stands given up before` | their casts missed the water in the last hour, or no walk reached them: try another pond or bank |
 | `fish: no stand by the water within 32 blocks that I can walk to without digging (3 stands tried: ...)` | every stand near is walled in or out of a short walk: open a way, or take it to other water |
 | `fish: no fishing rod (carried or in the chests at home)` | give it a rod (3 sticks and 2 string) |
-| `fish: my fishing rod is worn down to toolWearLimit (N uses kept)` | mend or repair the rod, or give it another |
-| `fish: the casts from x y z, x y z and x y z do not reach the water: 2 catches in 3 min ...` | 3 casts in a row had no bite from each of 3 stands (the hook on land, or no fish in 60 s); those stands are left for an hour. The log's `fish: not in the water from ... (aimed ...; it came down at ..., was at ... (block) at the look)` lines say where the hook went |
+| `fish: my fishing rod is worn down to toolWearLimit (N of 384 uses kept)` | mend or repair the rod, or give it another |
+| `fish: the casts from x y z, x y z and x y z do not reach the water: 2 catches in 3 min ...` | 3 casts in a row had no bite from each of 3 stands (the hook on land, or no fish in 60 s); those stands are left for an hour. The log says where each hook came down (`fish: not in the water from ...`) |
 | `fish: ...; 3 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home` | nothing to do: the food chore cooks them at home (with fuel carried); or `!cook` at a furnace |
 | `usage: !fish [n 1..256 \| <minutes 1..120>m] \| stop \| status` | the count or the minutes |
 | `cook: no furnace or smoker within 16 blocks of home` | no cooker of its own to be had (none carried, at home or craftable) and none free near home: give it a furnace, a smoker or 8 cobblestone, or place one |
