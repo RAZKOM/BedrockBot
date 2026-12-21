@@ -27,7 +27,7 @@ import { EYE_HEIGHT, lookAngles } from '../dig/look.ts';
 import { feedTransaction } from '../food/breed.ts';
 import { inventorySlot, isOk, slotInfo, type StackResponseLike } from '../survival/screen.ts';
 import { parseUpdateTrade, type Offer, type TradeItem, type TradeWindow } from './offers.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The trade's input slots (container name, slot). */
 export const INGREDIENT_A = { container: 'trade2_ingredient1', slot: 4 } as const;

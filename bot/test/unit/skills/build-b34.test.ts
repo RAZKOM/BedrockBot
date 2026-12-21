@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { BuildController, type BuildHost } from '../../../src/chat/commands-build.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { chooseTool } from '../../../src/skills/dig/tools.ts';
 import { BuildJob, type JobDeps } from '../../../src/skills/build/job.ts';

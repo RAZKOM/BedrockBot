@@ -45,7 +45,7 @@ import type { NearWalk } from '../../skills/nav/nearway.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Anvils this near the bot are used (walked to; never placed). */
 export const ANVIL_NEAR = 48;

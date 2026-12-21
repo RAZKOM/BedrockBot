@@ -17,7 +17,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { ELYTRA_MIN_DEFAULT } from './kit.ts';
 import { fmtCell, type RestoreResult } from './recovery.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords } from '../../core/style.ts';
 
 export type RunKind = 'cavestart' | 'cave' | 'route' | 'goto';
 

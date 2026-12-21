@@ -38,7 +38,7 @@ import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
 import type { Planner } from './tracker.ts';
 import { NO_BOOST, routeClock, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The flood fill's reach (cells) and the open sky an exit needs over it (cells of known air). */
 export const EXIT_FLOOD_MAX = 6000;

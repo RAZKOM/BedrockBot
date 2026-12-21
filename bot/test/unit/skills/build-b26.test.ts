@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { BuildController, type BuildHost } from '../../../src/chat/commands-build.ts';
 import { mendAsideLine } from '../../../src/chat/commands-survival.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { billOf, HOME_OUT } from '../../../src/skills/build/bill.ts';
 import { planBuild } from '../../../src/skills/build/plan.ts';

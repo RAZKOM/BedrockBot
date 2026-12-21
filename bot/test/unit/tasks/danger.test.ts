@@ -5,7 +5,7 @@
 // (the panel, Discord) and the panel's alert slot.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, parseOwners } from '../../../src/chat/chat.ts';
-import { inScope, newScope } from '../../../src/chat/scope.ts';
+import { inScope, newScope } from '../../../src/core/scope.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { connectAndSpawn, setup } from '../connection-fakes.ts';
 import { EventBus } from '../../../src/events/bus.ts';

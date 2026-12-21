@@ -27,7 +27,7 @@ import { splitNow, type TripCheck } from '../tasks/process/readiness.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { flyControlOf, type FlyControl } from './commands-fly.ts'; // the elytra flee's entry point
 import { STOP_QUIET_MS } from '../tasks/process/manager.ts'; // `!stop`'s quiet (decision 0012 addendum 2026-12-09)
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface PveCommandDeps {
   follow(name: string, o?: { urgent?: boolean }): string;

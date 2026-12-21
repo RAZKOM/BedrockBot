@@ -14,7 +14,7 @@
 //   readonly outcome = this.outcomeFrom(this.result, (v) => counted(got, want, 'no more trees near'));   // a process
 //   stopped('replaced')                       // {state: 'cancelled', by: 'newer command', why: ...}
 //   lineState('get kit: done in 212 s; short: bed (...)')   // 'partial' (a reply's words, for reply-only commands)
-import { cutWords } from '../../chat/style.ts';
+import { cutWords } from '../../core/style.ts';
 import type { StopReason } from './manager.ts';
 
 export const RESULT_STATES = ['done', 'partial', 'failed', 'cancelled'] as const;

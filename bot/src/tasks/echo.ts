@@ -1,5 +1,5 @@
 // Echo task: print every chat line and the bot's own position.
-import { formatChatLine, parseText, type ChatLine } from '../chat/text.ts';
+import { formatChatLine, parseText, type ChatLine } from '../core/text.ts';
 import { EYE_HEIGHT, type Connection } from '../connection/connection.ts';
 import type { Vec3 } from '../connection/types.ts';
 

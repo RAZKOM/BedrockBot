@@ -29,7 +29,7 @@ import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-thr
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** `!milk far` walks home again after a far walk that ended farther than this from home (blocks, horizontal). */
 export const MILK_HOME = 16;
 /** The chore checks once a second. */

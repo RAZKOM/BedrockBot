@@ -23,7 +23,7 @@ import type { Vec3 } from '../../world/types.ts';
 import { MODIFIERS, type BreakConditions } from '../dig/breakTime.ts';
 import type { TerrainClass } from '../terrain/classify.ts';
 import { avoidBreaking, avoidWalkingInto, fullFloor, getMiningDurationTicks, type BreakReason, type CellReader, type MiningContext } from './baritone/helper.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The server's break time for a body swimming at the surface: off the ground, speed / 5 (measured). */
 export const WATER_DIG_FACTOR = 1 / MODIFIERS.offGround;

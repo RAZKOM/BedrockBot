@@ -42,7 +42,7 @@ import { setGearWants } from '../skills/inventory/owned.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import type { Vec3 } from '../world/types.ts';
 import { FOODS } from '../skills/survival/eat.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { isChoreTime } from './commands-food.ts';
 import { getControllerOf } from './commands-get.ts';
@@ -56,7 +56,7 @@ import { craftLine } from '../skills/craft/crafter.ts';
 import { CANE, GUNPOWDER, isPlainRocketRecipe, materialCounts, PAPER, recipeFlight, ROCKET_FLIGHT, rocketRecipe } from '../skills/fly/rockets.ts';
 import { planVaultRockets, rocketMakeLine, VAULT_CRAFT_MS, type VaultRocketInput } from '../skills/home/vault-rockets.ts';
 import type { VaultMade } from '../skills/home/vault-ops.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface VaultCommandExtra {
   respawn?: { afterRespawn(hook: RespawnHook): void };

@@ -6,11 +6,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Chat, parseOwners, type SaidLine } from '../../../src/chat/chat.ts';
-import type { Role } from '../../../src/chat/roles.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
-import * as scopeMod from '../../../src/chat/scope.ts'; // Track MP2's answerLater, read off the module
+import type { Role } from '../../../src/core/role.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
+import * as scopeMod from '../../../src/core/scope.ts'; // Track MP2's answerLater, read off the module
 import { registerBuiltinCommands, registerSettingsCommands } from '../../../src/chat/commands.ts';
-import { settingsLevels } from '../../../src/chat/levels.ts';
+import { settingsLevels } from '../../../src/core/levels.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { HealthServer } from '../../../src/connection/health.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';

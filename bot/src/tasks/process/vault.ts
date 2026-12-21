@@ -9,7 +9,7 @@
 //            silk_touch_pickaxe`'s job), when none is carried and the chests at home may hold a Silk Touch book.
 //   backoff  a step that did nothing waits VAULT_BACKOFF_MS; one that did something, VAULT_RETRY_MS; the kit complete,
 //            VAULT_CHECK_MS between looks.
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { Vec3 } from '../../connection/types.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import type { Logger } from '../../log.ts';

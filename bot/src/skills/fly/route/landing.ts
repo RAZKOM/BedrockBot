@@ -19,7 +19,7 @@ import type { RouteGrid } from './grid.ts';
 import { planRoute } from './search.ts';
 import type { Planner } from './tracker.ts';
 import { NO_BOOST, type KitBurn, type RouteGoal, type RoutePlan, type RouteRequest, type RouteState } from './types.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /**
  * The entry the route is planned from: this far out along the bearing, this high over the cell's top (or rim), at this

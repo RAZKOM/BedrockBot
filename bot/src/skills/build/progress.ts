@@ -14,7 +14,7 @@ import { basename, dirname, join } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { waypointsLocation } from '../../waypoints/store.ts';
 import type { BuildKind, Cell } from './types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Saves while cells are done: at most this often. */
 export const SAVE_MS = 10_000;

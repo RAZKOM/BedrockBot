@@ -21,7 +21,7 @@ import type { Vec3 } from '../../connection/types.ts';
 import { mendQueue, pieceIs, pointsToMend, USES_PER_XP, type MendPiece } from '../../skills/survival/mend.ts';
 import { isOreInput, smeltedOf } from '../../skills/food/smelt.ts';
 import { walkSeconds } from '../../skills/items/upkeep.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { chooseOffer, fishPpm, nearOffers, ppmWords, secondsWords, XP_FISH, XP_RATE, type XpOffer, type XpPriced } from '../xp-plan.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, errorResult, failed, partial, type JobResult } from './result.ts';

@@ -12,7 +12,7 @@ import { Chat, notInGameText, parseOwners, type CommandDef } from '../../src/cha
 import { holdLine, parseHoldArgs, registerPanelCommands, type PanelCommandDeps, type PanelKit } from '../../src/chat/commands-panel.ts';
 import { smeltLine } from '../../src/chat/commands-smelt.ts';
 import { wearReply } from '../../src/chat/commands-survival.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import type { Connection } from '../../src/connection/connection.ts';
 import { versionOrderText } from '../../src/connection/versionMemory.ts';
 import { silentLogger } from '../../src/log.ts';

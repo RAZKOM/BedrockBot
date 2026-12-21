@@ -28,7 +28,7 @@ import { corridorUnderFly, setCorridorAirborne } from '../skills/fly/corridor/re
 import type { Window } from '../skills/fly/corridor/stretches.ts';
 import { UnderFlyProcess } from '../tasks/process/corridor.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 
 export interface CorridorWiring extends Omit<RocketDeps, 'loop' | 'inventory'> {
   task: object;

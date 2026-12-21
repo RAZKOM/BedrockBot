@@ -12,7 +12,7 @@ import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MERGE_SEP } from '../../src/chat/chat.ts';
 import { commandRequestPacket, tellCommand } from '../../src/chat/route.ts';
-import { inScope, newScope } from '../../src/chat/scope.ts';
+import { inScope, newScope } from '../../src/core/scope.ts';
 import { RuntimeSettings } from '../../src/config/settings.ts';
 import { connectPlayer, E2E, sleep, startCli, startCoreBot, uniqueName, until, type CoreBot, type CoreCli } from './core-truth.ts';
 

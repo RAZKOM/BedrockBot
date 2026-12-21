@@ -32,7 +32,7 @@ import { Hotbar } from '../world/hotbar.ts';
 import type { EntityInfo, ItemStack } from '../world/types.ts';
 import type { RunningTask, TaskContext, TaskDefinition } from './base.ts';
 import { isWoodDrop, sweepItems } from '../skills/collect/sweep.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 import { shutWords } from '../skills/nav/shut.ts';
 import { isBuiltBlock } from '../skills/terrain/classify.ts'; // Track RF7 (W15)
 

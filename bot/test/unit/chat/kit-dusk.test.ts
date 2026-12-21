@@ -9,7 +9,7 @@ import { OBTAIN_COOK_RETRIES, OBTAIN_CRAFT_RETRIES, OBTAIN_HEAL_HEALTH, OBTAIN_H
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { MORNING_MAX } from '../../../src/chat/kit-morning.ts';
 import type { ObtainBlocks, ObtainNight, ShelterPlan } from '../../../src/chat/kit-night.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { planChain } from '../../../src/skills/craft/chain.ts';
 import { planCraft, RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import type { ObtainOptions, ObtainTarget } from '../../../src/skills/items/obtain.ts';

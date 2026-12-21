@@ -32,7 +32,7 @@ import { join } from 'node:path';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
 import { durationText } from '../../events/registry.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords } from '../../core/style.ts';
 import type { Note } from '../panel/notes.ts';
 
 export const DISCORD_ENV = 'BEDROCKBOT_DISCORD_WEBHOOK';

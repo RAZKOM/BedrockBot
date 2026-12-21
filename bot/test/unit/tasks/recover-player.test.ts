@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SaidLine } from '../../../src/chat/chat.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { waypointStoreOf } from '../../../src/chat/commands-nav.ts';
 import { requiredRole } from '../../../src/chat/roles.ts';
 import type { Vec3 } from '../../../src/connection/types.ts';

@@ -20,7 +20,7 @@ import type { RoutePlan } from '../route/types.ts';
 import type { CoarseMode, Corridor, CorridorLeg, CorridorProvider, PortalId } from './coarse-port.ts';
 import { flightSpace } from './cost.ts';
 import { changeCell, LANDING_REACH, nextWindow, splitLeg, standable, standableNear, UNDER_TAIL_MIN, WINDOW_BLOCKS, type CellSolid, type Stretch, type Window } from './stretches.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** An underground fly leg is walked instead when more than this share of its underground part is unknown space (the layer's unknownFraction for the leg, or the executor's sampling). */
 export const UNKNOWN_FLY_MAX = 0.25;

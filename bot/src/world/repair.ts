@@ -17,7 +17,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import type { ChunkStore, Column } from './chunks.ts';
 import type { Correction, Vec3 } from './types.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** corrections in a row at about one spot before the blocks round the body are asked for again. */
 export const REPAIR_RUN = 4;

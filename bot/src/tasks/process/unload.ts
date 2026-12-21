@@ -33,7 +33,7 @@
 //                                             says why (`not here: ...`); Track RF42: while the bot carries an
 //                                             ender chest and no Silk Touch pickaxe, the one the chests at home
 //                                             hold is taken back (`silk`; tasks/process/silk.ts fetchSilkPickaxe)
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { PutReport, ScanReport, UnloadReport } from '../../skills/home/logistics.ts';
 import type { BowKitReport } from '../../skills/supply/bow.ts';
 import type { SortReport } from '../../skills/home/unloader.ts';

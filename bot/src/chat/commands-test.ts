@@ -42,7 +42,7 @@ import { safeCell } from '../skills/combat/dodge.ts'; // the ring's ground
 import { gridOf } from '../skills/combat/targeting.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { RespawnController } from '../tasks/respawn.ts';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import { flyControlOf } from './commands-fly.ts';
 import { corridorTripRunning, stopCorridorTrip } from './commands-corridor.ts';
 import { waypointStoreOf } from './commands-nav.ts';
@@ -54,9 +54,9 @@ import { supplyOf } from '../skills/supply/supply.ts';
 import { BaseProcess, PRIORITY, type ProcessKind } from '../tasks/process/manager.ts';
 import { homeControlOf } from './commands-home.ts';
 import { readKit } from '../skills/fly/kit.ts';
-import { cutWords } from './style.ts';
-import type { TagLike } from './levels.ts';
-import { answerLater, currentScope, type CommandScope } from './scope.ts';
+import { cutWords } from '../core/style.ts';
+import type { TagLike } from '../core/levels.ts';
+import { answerLater, currentScope, type CommandScope } from '../core/scope.ts';
 
 /** At most this many runs in one series. */
 export const MAX_RUNS = 50;

@@ -8,7 +8,7 @@ import { BY_ITSELF, FIRST_SETTINGS, FRONT_DOOR, frontHelp, hintFor, KIND_HEADING
 import { statusNowLines } from '../../../src/chat/commands.ts';
 import { compass8, directionHint, parseFaceArgs, registerFaceCommand, relativeTo, statusNow } from '../../../src/chat/commands-nav.ts';
 import { WaypointStore } from '../../../src/waypoints/store.ts';
-import { MAX_WIRE, strip, wireSize } from '../../../src/chat/style.ts';
+import { MAX_WIRE, strip, wireSize } from '../../../src/core/style.ts';
 import { applyMode, currentMode, MODE_KEYS, modeCommand, modeLine, modeValues } from '../../../src/chat/modes.ts';
 import { attachWelcome, welcomeLines, welcomeVersion } from '../../../src/chat/welcome.ts';
 import type { Connection } from '../../../src/connection/connection.ts';

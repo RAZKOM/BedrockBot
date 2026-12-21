@@ -30,11 +30,11 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { MineProcess } from '../tasks/process/mine.ts';
 import { FarmProcess } from '../tasks/process/farm.ts';
-import type { ChatLine } from './text.ts';
-import { END_LINE, type TagLike } from './levels.ts';
+import type { ChatLine } from '../core/text.ts';
+import { END_LINE, type TagLike } from '../core/levels.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { smeltInputsOf } from '../skills/food/smelt.ts';
-import { CHAT_END_BYTES, cutWords, endLines, plural, wireSize } from './style.ts';
+import { CHAT_END_BYTES, cutWords, endLines, plural, wireSize } from '../core/style.ts';
 import { sourceRecords } from '../skills/home/bring.ts';
 import type { ChestRecord } from '../world/cache/chests.ts';
 import type { ItemStack } from '../world/types.ts';
@@ -273,7 +273,7 @@ export function asked(f: Found, multi = false): string | undefined {
  * Track RF52 (Realm check 48): a `!get` job's end line. It is the job's one end line, so it goes at the quiet level,
  * failed or not (a failure went at the normal level: a command typed on the panel got its end into the game only
  * through the job alerts' `reached no one` line), a failure with the alert priority; past CHAT_END_BYTES the chat gets
- * the short form and the panel and the log the whole line (chat/style.ts endLines).
+ * the short form and the panel and the log the whole line (core/style.ts endLines).
  */
 export function sayEnd(reply: (m: string, tag?: TagLike) => void, line: string, short: string | undefined, failed: boolean): void {
   const e = endLines(line, short);

@@ -16,9 +16,9 @@
 import { describe, expect, it } from 'vitest';
 import * as getMod from '../../src/chat/commands-get.ts';
 import { GetController } from '../../src/chat/commands-get.ts';
-import type { TagLike } from '../../src/chat/levels.ts';
-import * as style from '../../src/chat/style.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { TagLike } from '../../src/core/levels.ts';
+import * as style from '../../src/core/style.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import * as chain from '../../src/skills/craft/chain.ts';
 import type { Recipe } from '../../src/skills/craft/recipes.ts';
 import type { CornerPlan } from '../../src/skills/enchant/corner.ts';

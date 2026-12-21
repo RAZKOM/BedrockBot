@@ -26,7 +26,7 @@ import { DRAW_BERTHS, drawLine, floodOutSteps, lineSpeeds, rememberedGrid, resam
 import { chooseTouchdown, ENTRY_LEAD_IN, ENTRY_WINDOW, ENTRY_WINDOW_END, entryAim, type EntryLine, type EntryProof, type EntryWorld } from './entry.ts';
 import { guideLength, type Guide } from './guide.ts';
 import type { GuideMatch } from './match.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The line goes on this far past the roof into the open (blocks): the hand-over window and its distance from the roof (learn/entry.ts) and a few more; at least DRAW_IN_MIN of it must be free. */
 export const DRAW_IN_OUT = ENTRY_WINDOW + ENTRY_WINDOW_END + 6;

@@ -24,7 +24,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { rawLike, WINDOW_ARMOR, WINDOW_INVENTORY, WINDOW_OFFHAND, windowId, type Inventory } from './inventory.ts';
 import type { ItemV4, WindowIdField } from './packets.ts';
 import type { ItemStack, PacketSource, Vec3 } from './types.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 export interface ContainerOpenPacket {
   window_id: WindowIdField;

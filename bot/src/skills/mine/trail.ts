@@ -16,7 +16,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { climbWay } from './tunnel.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** Cells a trail keeps at most (a run of hours); past it nothing more is noted (the walk back falls back as before). */
 export const TRAIL_MAX_CELLS = 50_000;
 /** Trail cells a leg of the walk back covers. */

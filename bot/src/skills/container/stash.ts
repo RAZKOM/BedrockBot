@@ -51,7 +51,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import { isShulkerBox, maxStackOf, shulkerContents, shulkerSlotsUsed, type DepositResult, type OpenResult } from './chest.ts'; // shulker names, NBT reader and slot type live in chest.ts now
 import { isFireworksBox } from '../fly/kit.ts'; // the fireworks box is never the stash box
 import { isKeptBox, keepNameOf, placesExactly } from '../home/boxing.ts'; // the named (bot_loot) boxes first
-import { plural } from '../../chat/style.ts'; // Track RF8 (W13): `1 slot free`, `1 request`
+import { plural } from '../../core/style.ts'; // Track RF8 (W13): `1 slot free`, `1 request`
 import { heldBack } from '../home/unloader.ts'; // Track RF35: the unload's reserves stay out of the ender chest
 import { KEEP_LOOSE } from '../inventory/room.ts';
 import { MEMBRANE_KEEP } from '../inventory/junk.ts';

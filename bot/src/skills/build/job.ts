@@ -23,7 +23,7 @@ import { bucketsFor } from './water.ts';
 import { drainCells, DRAIN_MAX } from './drain.ts';
 import type { BuildProgress } from './progress.ts';
 import { add, blockId, isAirName, key, SECTION_CELLS, type BuildBlock, type BuildSpec, type Cell } from './types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { columnsOf, Keeper, keepRuleOf, STEP_DROP, type DownWay } from './descent.ts'; // Track B22
 import { walkwayKind } from './walkway.ts'; // Track B28
 import type { BuildFoodStep } from './food.ts'; // decision 0154 addendum

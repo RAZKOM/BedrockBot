@@ -17,7 +17,7 @@
 //                covers and walking the rest (Track FR5's flight to a stop on the way), and mending the shortfall at the
 //                best source near the start and flying it whole (taken only when it saves XP_TRIP_SAVE_S on the other two)
 //   tripMendLine the one line a trip says when it mends first
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 import type { MendPiece } from '../skills/survival/mend.ts';
 import { mendQueue, pointsToMend, USES_PER_XP } from '../skills/survival/mend.ts';
 

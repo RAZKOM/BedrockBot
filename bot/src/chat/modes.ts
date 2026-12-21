@@ -10,7 +10,7 @@ import { findCookers, rawFoodCounts } from '../skills/food/finder.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { registerStyleCommands } from './commands-style.ts';
 import { hintFor } from './help.ts';
-import { settingsLevels, verboseCommand } from './levels.ts';
+import { settingsLevels, verboseCommand } from '../core/levels.ts';
 import { attachWelcome } from './welcome.ts';
 
 export type ModeName = 'careful' | 'normal' | 'bold';

@@ -33,7 +33,7 @@
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemV4 } from '../../world/packets.ts';
 import type { HandClick, ItemStack, Vec3 } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { wireItemOf } from '../place/place.ts';
 
 export interface FoodInfo {

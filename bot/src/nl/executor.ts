@@ -8,13 +8,13 @@
 //   no()           -> drop the waiting plan, or the rest of a running one
 // The model only picks commands; movement, targets and safety stay with the commands themselves.
 import type { CommandEvent } from '../chat/chat.ts';
-import type { TagLike } from '../chat/levels.ts';
-import type { ChatLine } from '../chat/text.ts';
+import type { TagLike } from '../core/levels.ts';
+import type { ChatLine } from '../core/text.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { COMMAND_SPECS, COMMON_FAIL, isTalk, parsePlan, planJsonSchema, planLine, stepChatName, stepCommand, type Plan, type Step, type TalkKind } from './plan.ts'; // isTalk, TalkKind (answer steps)
 import { buildSystemParts, buildUserMessage, systemText, type PromptContext } from './prompt.ts';
 import { NlProviderError, type NlProvider } from './provider.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** The parts of chat/chat.ts's Chat the front end uses (unit tests fake it). */
 export interface NlChat {
@@ -169,7 +169,7 @@ export class NlFrontEnd {
   }
 
   private say(m: string): void {
-    this.o.chat.say(m, 'quiet'); // answers, plans (a question) and their ends: quiet (chat/levels.ts)
+    this.o.chat.say(m, 'quiet'); // answers, plans (a question) and their ends: quiet (core/levels.ts)
   }
 
   /** Ask the model; reply with a question, `not available`, or the plan (and run it when confirmation is off). */

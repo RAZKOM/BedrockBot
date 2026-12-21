@@ -18,7 +18,7 @@ import type { CommandInfo } from '../../chat/help.ts';
 import type { Logger } from '../../log.ts';
 import { COMMAND_MAX, DISCORD_REFUSE, SNOWFLAKE_RE } from './discord-access.ts';
 import type { RestResult } from './discord-rest.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords } from '../../core/style.ts';
 
 /** Discord's interaction types (INTERACTION_CREATE `type`). */
 export const INTERACTION = { ping: 1, command: 2, component: 3, autocomplete: 4 } as const;

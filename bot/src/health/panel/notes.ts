@@ -11,7 +11,7 @@
 // - a question (`ask.asked`) is never folded with another and skips the window (it needs an answer before its wait
 //   runs out; the box keeps at most 4 open), but has its own cooldown of ASK_NOTE_COOLDOWN_MS.
 import { durationText, formatEvent, type BotEvent } from '../../events/registry.ts';
-import { cutWords, plural } from '../../chat/style.ts';
+import { cutWords, plural } from '../../core/style.ts';
 import { jobAlertTimes } from '../../tasks/process/watchdog.ts';
 
 export const NOTE_COOLDOWN_MS = 60_000;

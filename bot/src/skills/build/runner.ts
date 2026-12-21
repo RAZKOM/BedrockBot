@@ -58,7 +58,7 @@ import { deepEdge, holdEdge, stepDown, walkPath, walkwayFlood, walkwayPath, WALK
 
 const stateTextEq = (a: unknown, b: unknown): boolean => stateText(a) === stateText(b);
 import { add, blockId, cellOf, fmtCell, isAirName, key, type Cell } from './types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export interface RunnerDeps {
   blockAt(p: Cell): BlockLike | undefined;

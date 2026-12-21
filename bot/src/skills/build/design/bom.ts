@@ -8,7 +8,7 @@
 // The need is the cells still to build now (designNeed): the structure's cells that do not hold their block yet and the
 // site work's cells still free, so a design half built asks for its other half. Pure: the cells and the world reader in,
 // the need out; the bill in, the rows out.
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 import { lookup } from '../../items/catalog.ts';
 import { billNeeds, type Bill, type BillItem } from '../bill.ts';
 import { itemsUsed, resolveBlocks, type Placement } from '../states.ts';

@@ -8,9 +8,9 @@ import type { Vec3 } from '../../connection/types.ts';
 import type { Logger } from '../../log.ts';
 import { GatherWoodTask, logsHeld, logsIn, type GatherDeps, type GatherOptions, type GatherState } from '../gatherWood.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
-import { at as atLevel, END_LINE } from '../../chat/levels.ts'; // a line's level (decision 0151)
+import { at as atLevel, END_LINE } from '../../core/levels.ts'; // a line's level (decision 0151)
 import { counted, failed, type JobResult } from './result.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Decision 0150: how a gather ended (`got` the logs deposited or carried). */
 export function gatherResult(s: GatherState, got: number, want: number, err: string | undefined): JobResult {
@@ -153,7 +153,7 @@ export class AfkGather {
     this.o.processes.add(p);
     const had = more && !chest ? logsHeld(this.o.deps.inventory, kind) : 0;
     void p.result.then((s) => {
-      if (s !== 'stopped') atLevel(END_LINE, () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots, kind), why: this.task.lastError, kind }))); // the end line (chat/levels.ts)
+      if (s !== 'stopped') atLevel(END_LINE, () => this.o.say?.(gatherEndLine(s, chest ? this.task.stats.deposited : p.progress(), n, { chest: !!chest, more: more && !chest, carried: logsIn(this.o.deps.inventory.slots, kind), why: this.task.lastError, kind }))); // the end line (core/levels.ts)
     });
     const logs = kind ? `${kind} log` : 'log';
     if (chest) return `gathering ${plural(n, logs)} into the chest at ${chest.x} ${chest.y} ${chest.z}`;

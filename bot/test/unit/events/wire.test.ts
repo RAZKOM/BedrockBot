@@ -2,7 +2,7 @@
 // (chat, console, panel), deaths with the late cause, damage batched before a death, containers.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CommandEvent } from '../../../src/chat/chat.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import type { AnyPacket, CloseInfo, Vec3 } from '../../../src/connection/types.ts';
 import { currentActor, viaPanel } from '../../../src/events/actor.ts';
 import { EventBus } from '../../../src/events/bus.ts';

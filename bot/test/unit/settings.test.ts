@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../src/chat/chat.ts';
 import { chunkLine, registerSettingsCommands } from '../../src/chat/commands.ts';
 import { FIRST_SETTINGS } from '../../src/chat/help.ts';
-import { PLAIN_MODE } from '../../src/chat/style.ts';
+import { PLAIN_MODE } from '../../src/core/style.ts';
 import { parseConfig } from '../../src/config/config.ts';
 import {
   applyStartupSettings,

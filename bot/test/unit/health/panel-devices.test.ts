@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { Role } from '../../../src/chat/roles.ts';
+import type { Role } from '../../../src/core/role.ts';
 import { addressText, agoText, CODE_MS, DEVICE_MS, DeviceBook, deviceLabel, devicesFileOf, DM_MAX, LOCK_MS, WRONG_ALL_MAX, WRONG_MAX, type Subject } from '../../../src/health/panel/devices.ts';
 
 const CHROME_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';

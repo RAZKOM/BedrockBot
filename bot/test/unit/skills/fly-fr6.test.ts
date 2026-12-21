@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
-// Track FR6 (the Realm check, round 10): a stop stops the whole trip, in every phase (F1: chat/trip-stop.ts, the
+// Track FR6 (the Realm check, round 10): a stop stops the whole trip, in every phase (F1: core/trip-stop.ts, the
 // corridor's legs), a stopped flight puts the chestplate back once it stands (F2), a takeoff refusal says its real
 // cause and a cause a few blocks on does not change is walked once, watched, not in legs (F3), an urgent bite is taken
 // before the takeoff (F5), and the walk out's line says the spacing it uses (W7).
 import { describe, expect, it } from 'vitest';
 import { registerFlyCommands } from '../../../src/chat/commands-fly.ts';
-import { inScope, newScope } from '../../../src/chat/scope.ts';
-import { TripStops, tripOwn } from '../../../src/chat/trip-stop.ts';
+import { inScope, newScope } from '../../../src/core/scope.ts';
+import { TripStops, tripOwn } from '../../../src/core/trip-stop.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { CorridorExecutor, type CorridorPorts, type StepOutcome } from '../../../src/skills/fly/corridor/executor.ts';
@@ -33,7 +33,7 @@ const waitFor = async <T>(f: () => T | undefined, n = 250): Promise<T | undefine
   return undefined;
 };
 
-describe('F1: a trip and its stop (chat/trip-stop.ts)', () => {
+describe('F1: a trip and its stop (core/trip-stop.ts)', () => {
   it('a stop marks the trip stopped, says what it did and ends the walks it added; a new trip after it is not stopped', async () => {
     const trips = new TripStops();
     const ended: string[] = [];
@@ -91,7 +91,7 @@ describe('F1: a trip and its stop (chat/trip-stop.ts)', () => {
     await Promise.all(runs);
   });
 
-  it("code run in a command's scope or a process's (chat/scope.ts inScope) is no part of the trip", async () => {
+  it("code run in a command's scope or a process's (core/scope.ts inScope) is no part of the trip", async () => {
     const trips = new TripStops();
     const owned: string[] = [];
     await trips.run('home', async () => {

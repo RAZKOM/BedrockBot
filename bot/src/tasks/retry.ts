@@ -17,7 +17,7 @@
 // A new try is the same job going on (RESUME: what each kind keeps). A kind not in the list is not tried again after a
 // restart, a disconnect or a death: it may have half done its work (a quarry digs from where the bot stands).
 import type { EndedBy } from './process/result.ts';
-import { cutWords } from '../chat/style.ts';
+import { cutWords } from '../core/style.ts';
 
 export type RetryCause = 'restart' | 'disconnect' | 'death' | 'passing';
 

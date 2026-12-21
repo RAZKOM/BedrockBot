@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatChatLine, isTruthLine, parseText, parseTruthReply, rawTextToPlain, stripFormatting } from '../../src/chat/text.ts';
+import { formatChatLine, isTruthLine, parseText, parseTruthReply, rawTextToPlain, stripFormatting } from '../../src/core/text.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
 
 const pkt = (p: Partial<TextPacket>): TextPacket => ({ needs_translation: false, type: 'raw', message: '', ...p });

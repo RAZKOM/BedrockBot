@@ -19,7 +19,7 @@
 // The strip read along the line (site.ts readStrip: STRIP_SIDE to each side, from the deepest pillar to over the rails)
 // is the design's kept site; the plan becomes a design answer (rotation 0, the layers in the world's axes) that is
 // placed and checked like any other, and `walkErrors` proves the bot can walk the deck from one end to the other.
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 import type { BlockSchema } from '../formats/java.ts';
 import { placeStructure, type Rotation } from '../formats/index.ts';
 import { readLayers } from '../formats/layers.ts';

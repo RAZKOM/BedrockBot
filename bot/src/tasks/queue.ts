@@ -28,7 +28,7 @@
 // - decision 0116: every job's start and end is an event (queue.started, queue.finished, queue.failed: the away
 //   timeline groups by them). With `ask` (askOwner on) a failed job asks the owner retry / next / stop and the queue
 //   holds until the answer; unanswered, the onFail rule decides, as without the question.
-// - decision 0115 addendum: a job runs in its own command scope (chat/scope.ts), and only the lines said in it
+// - decision 0115 addendum: a job runs in its own command scope (core/scope.ts), and only the lines said in it
 //   (its replies, its processes', its multi-step job's) are the job's: a reply to a command typed meanwhile in the game,
 //   the panel or Discord is never a job's end line.
 // - Decision 0153 (tasks/retry.ts): a try that a restart, a lost connection, a death or a failure that passes by itself
@@ -39,12 +39,13 @@ import { events } from '../events/bus.ts';
 import { resultPromise } from '../events/jobs.ts';
 import { done as doneResult, failed as failedResult, lineResult, lineState, stateWord, type EndedBy, type JobResult } from './process/result.ts'; // decision 0150
 import { clipText } from '../events/registry.ts';
-import { cutWords, strip } from '../chat/style.ts';
+import { cutWords, strip } from '../core/style.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { AskAnswer, AskSpec } from './ask.ts';
-import { currentScope, inScope, newScope, playerPerson, type CommandScope } from '../chat/scope.ts';
-import { currentTag, toTag, type TagLike } from '../chat/levels.ts';
-import { hideCommandText, isInstantBuild, type Role } from '../chat/roles.ts';
+import { currentScope, inScope, newScope, playerPerson, type CommandScope } from '../core/scope.ts';
+import { currentTag, toTag, type TagLike } from '../core/levels.ts';
+import { hideCommandText, isInstantBuild } from '../chat/roles.ts';
+import { type Role } from '../core/role.ts';
 import { PRIORITY, type Process } from './process/manager.ts';
 import { causeText, keepsText, resumePlan, retryCause, retryDelayMs, typedNote, type Progress, type ResumePlan, type RetryCause, type TryEnd } from './retry.ts'; // decision 0153
 

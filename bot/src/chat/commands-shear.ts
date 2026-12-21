@@ -32,8 +32,8 @@ import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { plural } from './style.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { plural } from '../core/style.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface ShearCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the eggs chore runs by day. */

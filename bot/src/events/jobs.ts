@@ -11,7 +11,7 @@
 import type { Process, StopReason } from '../tasks/process/manager.ts';
 import { done, failed, isJobResult, isStopReason, lineResult, reasonWords, stopped, stopWhyOf, type JobResult } from '../tasks/process/result.ts';
 import { currentActor } from './actor.ts';
-import { currentScope } from '../chat/scope.ts';
+import { currentScope } from '../core/scope.ts';
 import { events } from './bus.ts';
 import { clipText as clip } from './registry.ts';
 

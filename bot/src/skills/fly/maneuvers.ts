@@ -42,7 +42,7 @@ import {
   type RolloutState,
   type Touchdown,
 } from './plan.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The state a manoeuvre starts from and hands over: the body (feet, blocks a tick, boost left) with the look it holds. */
 export type ManeuverState = RolloutState;

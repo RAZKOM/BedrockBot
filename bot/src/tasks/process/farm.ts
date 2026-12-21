@@ -9,7 +9,7 @@ import type { FarmOptions, FarmState, FarmTask } from '../../skills/farm/farmer.
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { done, failed, partial, type JobResult } from './result.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /**
  * Decision 0150: how a farm run ended (it runs until stopped; `done` after its rounds, `failed` with the farmer's error;
  * full with no trip home that could help after a harvest: partly done, with why).

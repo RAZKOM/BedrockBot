@@ -28,7 +28,7 @@ import { ENTRY_AIR, ENTRY_SOLID, entryTouchdowns, type EntryLine } from './entry
 import { FOLLOW_MARGIN } from './follow.ts';
 import { guideLength } from './guide.ts';
 import { drawHopsOn, HOP_FLOOD_MAX, HOP_RADIUS, hopLast, type DrawnHop } from './hop.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 interface Cell {
   x: number;

@@ -35,7 +35,7 @@ import { elytraControlOf } from './commands-elytra.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface RepairCommandExtra {
   /** The shared container tracker (tasks/registry.ts): the anvil's window. */

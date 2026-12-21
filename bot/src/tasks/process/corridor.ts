@@ -17,7 +17,7 @@ import type { StretchReport } from '../../skills/fly/corridor/drive.ts';
 import type { StepOutcome } from '../../skills/fly/corridor/executor.ts';
 import type { Window } from '../../skills/fly/corridor/stretches.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 export interface UnderFlyDeps {
   kitOps: Pick<FlightKitOps, 'wearElytra' | 'rocketsToHotbar'> & Partial<Pick<FlightKitOps, 'refillFromBox'>>;
   inventory: KitInventory;

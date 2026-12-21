@@ -29,7 +29,7 @@ import { FlightBrain, type BrainOptions, type FlightEnd, type FlightEndReason as
 import { hdist, type FlightBody, type LandingTarget } from './plan.ts';
 import { ROCKET_COOLDOWN, RocketHand, type RocketInventory, type RocketLag } from './rocket.ts'; // the rocket plumbing shared with route/live.ts
 import type { TerrainQuery } from './terrain.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { UNANSWERED_ROCKETS, wetAt } from './takeoff-water.ts'; // no flight from water
 
 export { ROCKET_COOLDOWN };

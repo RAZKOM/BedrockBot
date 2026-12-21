@@ -44,7 +44,7 @@ import { isNaturalTerrain } from '../place/scaffold.ts';
 import { fallDetourLine } from '../fall/explain.ts'; // F23: why no fall shortened a way round
 import { noHurtFalls } from '../fall/policy.ts'; // Track M12: a goto that takes no fall that hurts
 import { nearWay } from './nearway.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { HeldRun, HeldSpots, spotWords } from './held.ts'; // a walk the server holds in place
 import { REACH_RULES, causeTag, causeWords, doorWords, fallOnPath, fallWords, goalNeedsPlace, goalSealed, ironDoorPocket, relaxOptions, rulesOnPath, sealedPocket, startDoorBar, type ReachCause, type ReachRule, type RefusedFall } from './reach.ts'; // fallOnPath; fallWords
 

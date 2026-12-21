@@ -14,7 +14,7 @@
 // time (the Discord follow ends after FOLLOW_MS; a queued job's watch ends with the job) and the places known to do it
 // open their resources outside any scope (outsideScope).
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Role } from './roles.ts';
+import type { Role } from './role.ts';
 import { cutWords } from './style.ts';
 import { outsideTrip } from './trip-stop.ts';
 
@@ -61,7 +61,7 @@ export function scopeMark(): number {
   return nextId;
 }
 
-/** `player:steve`: the person key of a player (chat/scope.ts CommandScope.person). */
+/** `player:steve`: the person key of a player (core/scope.ts CommandScope.person). */
 export const playerPerson = (name: string): string => `player:${name.toLowerCase()}`;
 
 /** The person a command's lines belong to: its own, else the player who typed it in the game. */
@@ -78,7 +78,7 @@ export function currentScope(): CommandScope | undefined {
 
 /**
  * Run `fn` in scope `s`; with no scope, outside every scope (so a line is never given to the caller's command). Outside
- * every trip too (chat/trip-stop.ts, Track FR6): the process manager runs each process here, and a chore a trip's walk
+ * every trip too (core/trip-stop.ts, Track FR6): the process manager runs each process here, and a chore a trip's walk
  * resumed is no step of that trip.
  */
 export function inScope<T>(s: CommandScope | undefined, fn: () => T): T {

@@ -1,11 +1,11 @@
-// chat/scope.ts, decision 0118 addendum: which command a line belongs to. Chat.handle runs every command line in a
+// core/scope.ts, decision 0118 addendum: which command a line belongs to. Chat.handle runs every command line in a
 // scope of its own; its replies (during the call and later), its timers' and promises' lines and its user processes'
 // lines carry it; a step another command dispatches stays in that command's scope; a line from nobody's command has none.
 // (sayKept's scope: chat.test.ts.)
 import { describe, expect, it } from 'vitest';
 import { Chat, parseOwners } from '../../../src/chat/chat.ts';
-import { currentScope, inScope, newScope, outsideScope, type CommandScope } from '../../../src/chat/scope.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import { currentScope, inScope, newScope, outsideScope, type CommandScope } from '../../../src/core/scope.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { viaDiscord, viaPanel } from '../../../src/events/actor.ts';
 import { ProcessManager, PRIORITY, type Process } from '../../../src/tasks/process/manager.ts';
 import { setup } from '../connection-fakes.ts';

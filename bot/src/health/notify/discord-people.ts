@@ -13,8 +13,8 @@
 // the people it knows, and the nicknames it set. A role of the same name the bot did not make is never used; the server
 // owner's nickname is never changed (Discord refuses it to every bot).
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import type { Role } from '../../chat/roles.ts';
-import { stripFormatting } from '../../chat/text.ts';
+import type { Role } from '../../core/role.ts';
+import { stripFormatting } from '../../core/text.ts';
 import { SettingError } from '../../config/settings.ts';
 import type { Logger } from '../../log.ts';
 import { code6, CODE_MS, LOCK_MS, Tries, WRONG_WINDOW_MS } from '../panel/devices.ts';

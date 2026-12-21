@@ -24,7 +24,7 @@ import { nearWay } from '../nav/nearway.ts';
 import { clearScaffold, onScaffold as standsOnScaffold, pillarStep, ScaffoldRecord, type ClearOptions, type ClearResult } from '../place/scaffold.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import { isLeaves, isLog, remainingLogs, type BlockLookup, type Tree } from './tree.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export interface FellDeps {
   blockAt: BlockLookup;

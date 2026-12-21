@@ -7,7 +7,7 @@ import type { Process } from '../../../src/tasks/process/manager.ts';
 import { events } from '../../../src/events/bus.ts';
 import type { BotEvent } from '../../../src/events/registry.ts';
 import { counted, failed, partial, stopped, type JobResult } from '../../../src/tasks/process/result.ts';
-import { currentScope, inScope, newScope, type CommandScope } from '../../../src/chat/scope.ts';
+import { currentScope, inScope, newScope, type CommandScope } from '../../../src/core/scope.ts';
 import { Brake } from '../../../src/tasks/brake.ts';
 import { GAP_MS, JobQueue, SETTLE_MS, type JobHolder, type QueueData, type QueuePorts } from '../../../src/tasks/queue.ts';
 import { PASSING, RETRY_DELAY_MAX_MS, keepsText, resumePlan, retryCause, retryDelayMs, typedNote } from '../../../src/tasks/retry.ts';

@@ -21,8 +21,8 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { trailGoto } from '../skills/mine/trail.ts';
 import { splitNow } from '../tasks/process/readiness.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
-import { CHAT_END_BYTES, plural, wireSize } from './style.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { CHAT_END_BYTES, plural, wireSize } from '../core/style.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export const MIN_EXPLORE_RADIUS = 16;
 export const MAX_EXPLORE_RADIUS = 1024;

@@ -10,7 +10,7 @@
 // or with `!quarry stop` / `!tunnel stop` / `!stop`. A death drops it.
 import { isStashJunk } from '../../skills/container/stash.ts';
 import { minedItem } from '../../skills/items/catalog.ts';
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import type { QuarryJob, QuarryState } from '../../skills/mine/quarry.ts';
 import { THROWAWAY_BLOCKS } from '../../skills/survival/keeper.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';

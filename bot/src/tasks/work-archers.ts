@@ -28,7 +28,7 @@ import { MAX_HEALTH, regenMark } from '../skills/survival/eat.ts';
 import { openSide, ownShellBlock, seal, shellLeftBehind, type SealDeps } from '../skills/survival/seal.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** Archers within ARCHERS_RANGE that start the rule (one is `workGuard`'s). */
 export const ARCHERS_MIN = 2;

@@ -20,7 +20,7 @@
 import { writeFileSync } from 'node:fs';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { CLS_AIR, Y_NONE, type CellClass } from './types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const EXTRACT_FORMAT = 'bedrockbot-cache-extract';
 export const EXTRACT_VERSION = 1;

@@ -25,7 +25,7 @@ import { add, blockId, isAirName, key, MAX_BUILD_CELLS, type BuildBlock, type Bu
 import { bucketsFor, fillsBySelf, isSource, isWaterBlock } from './water.ts';
 import { chooseLanding, heightOver, Keeper, landings, landingOpen, STEP_DROP, WATER_DROP_MAX, type KeepRule } from './descent.ts';
 import { walkwayFlood, walkwayKind, WALKWAY_S, type WalkwayNode, type WalkwayRule } from './walkway.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Track B3 (decision 0128): a scaffold column is kept for the next cells while it reaches them, grown by at most this much. */
 export const COLUMN_GROW = 3;

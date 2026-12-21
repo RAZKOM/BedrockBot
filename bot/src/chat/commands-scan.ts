@@ -8,11 +8,11 @@
 // bot is op'd, else a flight when the kit covers it, else a walk. The overworld only. One user process (ScanProcess):
 // the queue, the panel's activity, !pause and !stop reach it. A teleport scan is done as a spectator, kept on disk
 // (skills/scan/state.ts) so a disconnect, a restart or a death puts the bot back where it started, in its game mode.
-import type { ChatLine } from './text.ts';
-import { plural } from './style.ts';
+import type { ChatLine } from '../core/text.ts';
+import { plural } from '../core/style.ts';
 import { testControlOf } from './commands-test.ts';
 import { flyControlOf } from './commands-fly.ts';
-import type { TagLike } from './levels.ts';
+import type { TagLike } from '../core/levels.ts';
 import { NEEDS_OP } from '../skills/test/ops.ts';
 import { elytraWornLimit, flightKitMemoryOf, kitReady, readKit, rocketsAtHand, ROCKET } from '../skills/fly/kit.ts';
 import { tripUses } from '../skills/fly/wear.ts';

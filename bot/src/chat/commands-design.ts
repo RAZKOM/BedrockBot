@@ -45,9 +45,9 @@ import { loadApiKey, keyPlace, type KeyState } from '../nl/anthropic.ts';
 import { NL_CONFIG_DIR_KEY } from '../nl/provider.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Sender } from './chat.ts';
-import type { TagLike } from './levels.ts';
-import { cutWords, plural } from './style.ts';
-import { currentScope } from './scope.ts';
+import type { TagLike } from '../core/levels.ts';
+import { cutWords, plural } from '../core/style.ts';
+import { currentScope } from '../core/scope.ts';
 import { DESIGN_WORDS_MAX } from '../health/panel/shared.ts';
 import { askerFacts, waypointStoreOf } from './commands-nav.ts';
 import { buildControllerOf } from './commands-build.ts';
@@ -134,7 +134,7 @@ export const CARRIED_ONLY_RE = /\b(only|just)\b[^.]*\b(inventory|carry|carrying|
  * place 40 to 150, the walks and the scaffold included; what it must get first comes on top.
  */
 export const DESIGN_BLOCKS_PER_MIN = 60;
-/** The reply's level: the end line of a job (chat/levels.ts). */
+/** The reply's level: the end line of a job (core/levels.ts). */
 const RESULT: TagLike = 'quiet';
 
 export interface DesignHost {

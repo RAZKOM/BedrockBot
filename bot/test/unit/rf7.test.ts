@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CUT_LINE, cutShort } from '../../src/chat/commands-nav.ts';
 import { resumeChanges } from '../../src/chat/commands-build.ts';
-import { moreList } from '../../src/chat/style.ts';
+import { moreList } from '../../src/core/style.ts';
 import { BotSkills, type Tree } from '../../src/skills/index.ts';
 import { goneMeanwhile, MOVED_FAR, unloadLine, type UnloadReport } from '../../src/skills/home/logistics.ts';
 import { CommandRunner, matchedNothing, resultText } from '../../src/skills/test/command.ts';

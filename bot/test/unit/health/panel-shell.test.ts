@@ -9,7 +9,8 @@ import { allowed, asksBot, NOT_QUEUED, readOnly, refusedLine, roleOf, runningLin
 import { clockOf, countOf, meLine } from '../../../src/health/panel/client/shell.ts';
 import { argSuggestions, barCommand } from '../../../src/health/panel/client/commands.ts';
 import { codeOf, devicesOf } from '../../../src/health/panel/client/access.ts';
-import { COMMAND_ROLES, queuedLineRefusal, requiredRole, roleAllows } from '../../../src/chat/roles.ts';
+import { COMMAND_ROLES, queuedLineRefusal, requiredRole } from '../../../src/chat/roles.ts';
+import { roleAllows } from '../../../src/core/role.ts';
 import { renderPanelPage } from '../../../src/health/panel/page.ts';
 import { DEVICES_PATH, DISCORD_PEOPLE_PATH, ME_PATH, PHONE_MAX_PX, type QueueView } from '../../../src/health/panel/shared.ts';
 import { liteState } from '../../../src/health/panel/state.ts';

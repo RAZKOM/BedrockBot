@@ -7,7 +7,7 @@
 // flown out of that range has gaps, recorded as such. Coordinates are the owner's world: the files live in the config
 // directory (never in the repository).
 import type { EntityInfo } from '../../../world/types.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** Eye position over feet of a standing player (world/entities.ts PLAYER_EYE_HEIGHT). */
 const EYE = 1.62;

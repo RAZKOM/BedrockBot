@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { unstashedWhy } from '../../src/chat/commands-farm.ts';
-import { wireSize } from '../../src/chat/style.ts';
+import { wireSize } from '../../src/core/style.ts';
 import type { CorrectPlayerMovePredictionPacket, MovePlayerPacket, PlayerAuthInputPacket, RespawnPacket, Vec3 } from '../../src/connection/types.ts';
 import { isShulkerBox } from '../../src/skills/container/chest.ts';
 import { FarmTask, type FarmChestRecord } from '../../src/skills/farm/farmer.ts';

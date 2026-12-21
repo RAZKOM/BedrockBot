@@ -3,15 +3,16 @@
 import type { Connection } from '../connection/connection.ts';
 import type { TextPacket } from '../connection/types.ts';
 import { createLogger, type Logger } from '../log.ts';
-import { parseText, type ChatLine } from './text.ts';
+import { parseText, type ChatLine } from '../core/text.ts';
 import { commandInfo, helpReplies, type CommandInfo, type HelpSettings } from './help.ts';
 import { richHelpReplies } from './help-rich.ts'; // chat style (docs/chat-style.md)
-import { colorize, cutWords, Doc, endLines, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from './style.ts';
+import { colorize, cutWords, Doc, endLines, fitWire, isStyled, MAX_WIRE, paint, PLAIN_MODE, strip, wireSize, type StyleMode, type Tone } from '../core/style.ts';
 import { commandRequestPacket, isRouteStyle, routeCommand, SLASH_MAX, SlashRoute, tellCommand, type CommandOutputLike, type RouteStatus, type RouteStyle, type RouteVia } from './route.ts'; // the optional /me, /say, /tellraw routes
-import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type LineTag, type Priority, type TagLike } from './levels.ts'; // message levels and channels (decision 0151)
+import { currentTag, levelFor, shows, toTag, topicOf, type Channel, type Level, type LevelSource, type LineTag, type Priority, type TagLike } from '../core/levels.ts'; // message levels and channels (decision 0151)
 import { fromDiscord, fromPanel } from '../events/actor.ts';
-import { currentScope, inScope, newScope, outsideScope, type CommandScope } from './scope.ts'; // which command a line is
-import { aRole, refusalText, requiredRole, roleAllows, roleOf, seesSetting, type Role } from './roles.ts'; // who may do what (decision 0155)
+import { currentScope, inScope, newScope, outsideScope, type CommandScope } from '../core/scope.ts'; // which command a line is
+import { aRole, refusalText, requiredRole, roleOf, seesSetting } from './roles.ts'; // who may do what (decision 0155)
+import { roleAllows, type Role } from '../core/role.ts';
 import { offlineOk } from '../health/panel/client/menu.ts'; // Track RF8 (W1): what still answers while the bot is not in the game
 import { codeWords } from './code-words.ts'; // Track RF55: reason codes in words
 
@@ -151,7 +152,7 @@ export interface CommandContext {
   line: ChatLine;
   sender: Sender;
   args: string[];
-  /** Say a line of this command (later too). `tag`: its level (and topic); untagged it is `normal` while run() runs, else `verbose` (chat/levels.ts). */
+  /** Say a line of this command (later too). `tag`: its level (and topic); untagged it is `normal` while run() runs, else `verbose` (core/levels.ts). */
   reply: (message: string, tag?: TagLike) => void;
   /** The role the command runs as (the dispatch's one check, decision 0155). */
   role?: Role;
@@ -268,7 +269,7 @@ export class Chat {
   private readonly whisperRoute = new SlashRoute(() => Date.now());
   /** The "replies come in the chat" line was said (once a run). */
   private whisperWarned = false;
-  /** Scopes whose handler (def.run) is running right now: an untagged line said in one is `normal` (chat/levels.ts). */
+  /** Scopes whose handler (def.run) is running right now: an untagged line said in one is `normal` (core/levels.ts). */
   private readonly inRun: CommandScope[] = [];
   private readonly saidListeners = new Set<(l: SaidLine) => void>();
   /** When each guest was last told a command is not theirs (GUEST_TELL_MS). */
@@ -824,7 +825,7 @@ export class Chat {
 
   /**
    * Track RF53: a job's end line (LineTag.end) past CHAT_END_BYTES: the whole line said at the verbose level first (the
-   * panel and the log; the asker's own copy kept to the asker), and the short form (chat/style.ts chatShort) goes on at
+   * panel and the log; the asker's own copy kept to the asker), and the short form (core/style.ts chatShort) goes on at
    * the line's own tag, without the flag. Any other line comes back as it is.
    */
   private endSplit<T extends LineTag | undefined>(message: string, t: T): { message: string; tag: T } {
@@ -1017,7 +1018,7 @@ export class Chat {
    */
   handle(line: ChatLine, typed = false, scope?: CommandScope): void {
     const outer = this.depth === 0;
-    // chat/scope.ts: a line typed (the game, the console, the panel, Discord) is a command of its own; a step
+    // core/scope.ts: a line typed (the game, the console, the panel, Discord) is a command of its own; a step
     // another command dispatches (the obtain job, the queue, a plan) stays in that command's scope
     const via = fromDiscord() ? 'discord' : fromPanel() ? 'panel' : line.type === 'announcement' ? 'console' : 'chat';
     // a new scope carries the sender's role (chat/roles.ts), so every step the command dispatches is checked as it

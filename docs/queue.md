@@ -100,7 +100,7 @@ command scope, in plain words: never colour codes, and a framed block (a `!help`
 lines) is `answered with <its title> in the chat`, its pages one line (`endWords` in tasks/queue.ts; a frame cut
 short, `======== commands 3/3 ========...`, too; `!queue` and the panel read every kept end line through it, so a line
 kept before this rule shows plain as well), cut to 200 characters after a whole
-word or list item, with `...` and its brackets closed (`chat/style.ts cutWords`, as every line the bot shortens). In
+word or list item, with `...` and its brackets closed (`core/style.ts cutWords`, as every line the bot shortens). In
 `!queue` the ended jobs share one chat line: a short why stays whole and the long ones share the rest, each cut the
 same way (`#7 !farm done (harvested 120 wheat, kept 16 bread...)`, never `120 whea`). Beside it
 the job keeps the result's `why` (what would let it finish), `endedBy` (owner, newer command, death, disconnect,
@@ -117,7 +117,7 @@ hands out with no result). Before decision 0150 a build stopped by `cannot get` 
 line said `short:` was `done`, and a box step's success line (`took 64 stone out of 2 chests`) was logged failed.
 
 **Only the job's own lines count** (Track D2, ADR 0115 addendum). The queue runs each job in a command scope of its
-own (`chat/scope.ts`; [discord.md](discord.md) "Which lines are a command's own"): its dispatch, the processes it adds
+own (`core/scope.ts`; [discord.md](discord.md) "Which lines are a command's own"): its dispatch, the processes it adds
 and the replies those say carry it. The watch reads only lines in that scope, so a `!discord status` sent from the
 panel while a reply-only `!goto zzqxtest` runs is not the job's end line, and a chore's or another command's words
 (`cannot`, `stopped`) neither fail a job nor keep its reply window open. Why: before, the watch read every line the

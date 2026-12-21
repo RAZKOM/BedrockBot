@@ -15,7 +15,7 @@ import { rocketsReply, type RocketReport } from './process/rockets.ts';
 import type { Process, ProcessManager } from './process/manager.ts';
 import type { FoodJobResult } from './process/food.ts';
 import type { RefillResult } from '../skills/survival/shell-blocks.ts';
-import { cutWords, plural } from '../chat/style.ts';
+import { cutWords, plural } from '../core/style.ts';
 import { NOT_NOW } from './mend-threat.ts';
 import { NOT_HERE } from './home-area.ts';
 

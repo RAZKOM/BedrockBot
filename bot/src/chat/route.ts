@@ -22,7 +22,7 @@
 // restart and `!colors` try at once, and when that try is refused the owner is told in chat
 // (Chat.onCommandOutput).
 import { randomUUID } from 'node:crypto';
-import { cutTo, strip, wireSize } from './style.ts';
+import { cutTo, strip, wireSize } from '../core/style.ts';
 
 /**
  * Longest slash command we ever send, in UTF-8 bytes (wireSize: a colour code's section sign is 2 bytes, and the server

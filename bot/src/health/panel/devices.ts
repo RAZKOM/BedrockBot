@@ -22,7 +22,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { isRole, lowerRole, type Role } from '../../chat/roles.ts';
+import { isRole, lowerRole, type Role } from '../../core/role.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 
 /** The signed-in device's cookie (its random secret). */

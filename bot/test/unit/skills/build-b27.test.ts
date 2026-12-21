@@ -6,7 +6,7 @@
 // after B26, rounds for the cobblestone a kept column had used up that ended `done in 0 commands` with a dozen carried.
 import { describe, expect, it, vi } from 'vitest';
 import { BuildController, parkFirst, type BuildHost } from '../../../src/chat/commands-build.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { BASE_OUT, HOME_OUT, nextFetchStep } from '../../../src/skills/build/bill.ts';
 import { waterDrop, type DropDeps } from '../../../src/skills/build/descent.ts';

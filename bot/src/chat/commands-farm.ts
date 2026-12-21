@@ -30,10 +30,10 @@ import { Containers } from '../world/containers.ts';
 import { Hotbar } from '../world/hotbar.ts';
 import type { ItemStack, PacketSource, Vec3 } from '../world/types.ts';
 import type { Chat } from './chat.ts';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import type { ItemClicker } from '../skills/farm/click.ts';
 import type { TrampleWatch } from '../skills/farm/trample.ts';
-import { asEnd, END_LINE, type TagLike } from './levels.ts'; // a line's level (decision 0151)
+import { asEnd, END_LINE, type TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
 import { EXTRA_CROPS, extraKindOf, type ExtraKind } from '../skills/farm/extra.ts'; // Track FD1
 
 /** `!farm new` (chat/commands-farm-new.ts) registers here; `!farm new ...`, `!farm stop` and `!farm status` reach it. */

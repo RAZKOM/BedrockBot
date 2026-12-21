@@ -9,7 +9,7 @@ import type { Logger } from '../../log.ts';
 import { ThreatHold } from '../../skills/food/pen.ts';
 import { colourLine, SHEARS, shearsLine, woolCounts, type SheepCount, type ShearArea, type ShearResult } from '../../skills/food/shear.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';

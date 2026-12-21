@@ -21,7 +21,7 @@ import { boxPrint, countsLine, planRoom, ROOM_FLOOR, stepLine, type RoomOptions,
 import { isShulkerBox } from '../../skills/container/chest.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus } from './manager.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** The chore looks at the inventory at most this often (ms). */
 export const ROOM_CHECK_MS = 1000;
 /** Nothing else in control for this long before a pass starts (ms): the sweep after a fight picks up first. */

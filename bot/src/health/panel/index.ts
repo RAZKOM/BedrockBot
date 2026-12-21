@@ -14,7 +14,7 @@
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { Chat, OwnerConfig, Sender } from '../../chat/chat.ts';
 import { senderLabel } from '../../chat/chat.ts';
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import { formatStatus } from '../../chat/commands.ts';
 import type { Settings } from '../../config/resolve.ts';
 import { formatSettingValue, type RuntimeSettings, type SettingKey } from '../../config/settings.ts';
@@ -29,7 +29,7 @@ import { flyControlOf } from '../../chat/commands-fly.ts';
 import { milkControllerOf } from '../../chat/commands-milk.ts';
 import { rocketsControllerOf } from '../../chat/commands-rockets.ts';
 import { elytraControlOf } from '../../chat/commands-elytra.ts';
-import type { ChatLine } from '../../chat/text.ts';
+import type { ChatLine } from '../../core/text.ts';
 import type { WorldCache } from '../../world/cache/cache.ts';
 import { mapRoutes, mapSource, type HealthRoute } from '../map/routes.ts';
 import { MapBuilder } from '../map/data.ts'; // decision 0062: the map screen
@@ -39,8 +39,9 @@ import { PositionsLive } from './positions.ts'; // decision 0161: the live posit
 import type { BlockColours } from './icons/colours.ts';
 import { isLoopbackInterface, panelAuth, principalOf, RateLimiter, signInRoutes, type DiscordCodeSender, type PanelPrincipal } from './auth.ts';
 import { addressText, agoText, CONFIRM_MS, DeviceBook, devicesFileOf, type PendingDevice, type Subject } from './devices.ts'; // decision 0155: signed-in devices
-import { newScope, currentScope, laterAnswer, outsideScope, personOf, playerPerson, type CommandScope } from '../../chat/scope.ts';
-import { aRole, hideCommandText, isOwnerSetting, OWNER_SETTINGS, roleAllows, type Role } from '../../chat/roles.ts';
+import { newScope, currentScope, laterAnswer, outsideScope, personOf, playerPerson, type CommandScope } from '../../core/scope.ts';
+import { aRole, hideCommandText, isOwnerSetting, OWNER_SETTINGS } from '../../chat/roles.ts';
+import { roleAllows, type Role } from '../../core/role.ts';
 import { LogRing } from './logRing.ts';
 import { panelRoutes, type CommandResult } from './routes.ts';
 import { buildPanelHelp, buildPanelState, liteState, type PanelChatLine, type PanelState } from './state.ts'; // buildPanelHelp; decision 0061: liteState for the stream
@@ -141,7 +142,7 @@ const CHAT_PEOPLE = 32;
  */
 export const FIRST_REPLY_MS = 3_000;
 /**
- * Track MP2: how long POST /api/cmd waits for the answer of a command that said it answers later (chat/scope.ts
+ * Track MP2: how long POST /api/cmd waits for the answer of a command that said it answers later (core/scope.ts
  * answerLater: `!run`, `!test cmd`). A slash command waits its turn behind the runner's 60 a minute (up to a minute) and
  * then up to 5 s for the server's answer; a script's burst of 200 had 102 answers come after the first 3 s and get
  * `replies: []`.
@@ -152,7 +153,7 @@ const HELD_MAX = 200;
 
 interface TapLine extends PanelChatLine {
   id: number;
-  /** The person it is for (chat/scope.ts personOf; '' a command of nobody the panel knows: the owners'); absent: everyone. */
+  /** The person it is for (core/scope.ts personOf; '' a command of nobody the panel knows: the owners'); absent: everyone. */
   to?: string;
   /** The command scope it was said in. */
   scope?: number;
@@ -605,7 +606,7 @@ export function setupPanel(d: PanelDeps): Panel {
   /**
    * POST /api/cmd (Track RF5): every command's first answer in its replies. A command that said nothing during its call
    * (it answers after an await: `!build file` plans first) is waited for, up to FIRST_REPLY_MS; later lines come on the
-   * chat topic as before. Track MP2: a command that said its answer comes later (chat/scope.ts answerLater: `!run`,
+   * chat topic as before. Track MP2: a command that said its answer comes later (core/scope.ts answerLater: `!run`,
    * `!test cmd`) is waited for until that answer, up to ANSWER_LATER_MS, and its lines are all in the reply.
    */
   const runWaiting = async (text: string, who?: PanelPrincipal): Promise<CommandResult> => {

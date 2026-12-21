@@ -90,7 +90,7 @@ the lines the bot said while it ran: 1 s with none ended it, and the words of th
 Every line counted, so a `!discord status` sent from the panel during a queued `!goto zzqxtest` became that job's end
 line, and a chore's `cannot ...` could fail a job that had said nothing wrong, or keep its window open.
 
-**Decision.** Each job runs in a command scope of its own (`chat/scope.ts`, ADR 0118 addendum): the queue dispatches
+**Decision.** Each job runs in a command scope of its own (`core/scope.ts`, ADR 0118 addendum): the queue dispatches
 its line inside the scope, so the replies, the timers and the user processes it starts carry it, and the watch
 (`observeReply`) keeps only lines said in it. The other end rules are unchanged: START_MS, the 1 s quiet, the 20 s
 cap, the processes and SETTLE_MS, a multi-step job's holder and end line, the frozen job of a typed command.

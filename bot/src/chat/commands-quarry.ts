@@ -28,10 +28,10 @@ import { settingsMover } from '../tasks/process/goto.ts';
 import { formatEta } from '../tasks/process/manager.ts';
 import { QuarryProcess } from '../tasks/process/quarry.ts';
 import { restockFromBoxes } from '../skills/supply/supply.ts';
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
 import { askerFacts, directionHint, waypointStoreOf } from './commands-nav.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
-import { CHAT_END_BYTES, cutWords, wireSize } from './style.ts'; // Track RF63: the game chat's end line
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
+import { CHAT_END_BYTES, cutWords, wireSize } from '../core/style.ts'; // Track RF63: the game chat's end line
 import { blockMining, toolOf } from '../data/mining.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../world/types.ts';
 import { makeToolOk } from '../skills/survival/tools.ts';

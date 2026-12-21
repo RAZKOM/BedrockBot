@@ -10,7 +10,7 @@
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** How a batch was framed: each packet's declared length, which one failed, and how many bytes the batch lacked. */
 export interface BatchFraming {

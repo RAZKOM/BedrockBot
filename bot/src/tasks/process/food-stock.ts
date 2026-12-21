@@ -28,7 +28,7 @@ import { AreaWatch } from '../../world/seen.ts';
 import { choreTrip, COOK_NEAR, FOOD_RADIUS, FoodJob, type FoodDeps } from './food.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './manager.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** The user processes the stock never pauses (a flight in the air, the owner's own follow and come, a portal trip). */
 export const NEVER_PAUSES: readonly string[] = ['fly', 'flight', 'follow', 'come', 'portal', 'fleefly'];
 /** The stock looks at most this often (ms). */

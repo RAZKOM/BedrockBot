@@ -43,7 +43,7 @@ import { stashFor } from '../../skills/container/stash.ts';
 import { fishWindow, herdTripOk, huntRefusal, HUNT_BACK_BY } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, isStopReason, partial, reasonWords, stopped, type JobResult } from './result.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
 
 /** Decision 0150: how a food job ended: a hunt counts the food items of `want`; a cook what it cooked. */

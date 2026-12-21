@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { flyEndLine, registerFlyCommands } from '../../../src/chat/commands-fly.ts';
-import { inScope, newScope } from '../../../src/chat/scope.ts';
+import { inScope, newScope } from '../../../src/core/scope.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { silentLogger } from '../../../src/log.ts';
 import type { Goal, SkillResult } from '../../../src/skills/types.ts';

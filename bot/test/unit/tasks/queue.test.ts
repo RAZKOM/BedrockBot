@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Process } from '../../../src/tasks/process/manager.ts';
 import { events } from '../../../src/events/bus.ts';
 import { buildResult, obtainResult, stepLine, stopped, type JobResult } from '../../../src/tasks/process/result.ts';
-import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
+import { currentScope, inScope, newScope } from '../../../src/core/scope.ts';
 import { AskBox, type AskSpec } from '../../../src/tasks/ask.ts';
 import { ASK_KEY, ENDED_LINE, endWords, GAP_MS, HOLD_MAX_MS, HISTORY_KEEP, JobQueue, JOB_MAX_MS, QUEUE_MAX, SETTLE_MS, START_MAX_MS, lineState, queueRefusal, typedWork, whyRoom, type JobHolder, type QueueData, type QueueJob, type QueuePorts } from '../../../src/tasks/queue.ts';
-import { openBrackets } from '../../../src/chat/style.ts';
-import type { TagLike } from '../../../src/chat/levels.ts';
+import { openBrackets } from '../../../src/core/style.ts';
+import type { TagLike } from '../../../src/core/levels.ts';
 
 interface FakeProc {
   name: string;

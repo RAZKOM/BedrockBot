@@ -14,7 +14,7 @@
 // or with too few levels for the cheapest offer. The books made on the way are the caller's to put away (`stow`).
 import { silentLogger, type Logger } from '../../log.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { EnchantOutcome } from './enchanter.ts';
 import { canPay, chooseOffer, enchantText, lapisCarried, offerText, type Choice, type EnchantAsk, type Offer } from './table.ts';
 

@@ -14,7 +14,7 @@
 //   console   a command typed in the server console (its replies go to the game chat)                           debug
 //   log       the bot's log                                                                                     debug
 //
-// The topic is the command or area (`get`, `fly`, `home`): by default the command the line belongs to (chat/scope.ts),
+// The topic is the command or area (`get`, `fly`, `home`): by default the command the line belongs to (core/scope.ts),
 // else `other`. `!verbose <channel> <level> <topic>` gives one topic its own level on one channel.
 //
 // How a line gets its level, first match:
@@ -72,7 +72,7 @@ export interface LineTag {
   priority?: Priority;
   /**
    * Track RF53: the line is a job's end line (an owner command's last line: `crafted ...`, `chests: ...`, `arrived at ...`).
-   * Past CHAT_END_BYTES (chat/style.ts) the game chat gets its short form (chatShort: `end` when it is a string, the job's
+   * Past CHAT_END_BYTES (core/style.ts) the game chat gets its short form (chatShort: `end` when it is a string, the job's
    * own short words) and the panel and the log the whole line, said first at the verbose level (chat.ts Chat.say,
    * endLines). Status answers, questions and refusals are not end lines: they keep every word.
    */

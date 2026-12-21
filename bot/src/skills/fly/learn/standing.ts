@@ -15,7 +15,7 @@
 //   4 an answer that is stale a second time is given up with a line that says what the trip does instead (it walks, and
 //     the walk asks again as it gets on). Nothing is thrown away twice in a row without that line.
 import type { Vec3 } from '../../../connection/types.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The hold the body is taken with (tasks/process/stand.ts StandProcess, or a test's). */
 export interface StandHold {

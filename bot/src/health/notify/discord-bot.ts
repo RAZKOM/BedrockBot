@@ -11,7 +11,7 @@
 // marked `discord` (viaDiscord). The rules of who, where and what are in discord-access.ts (decision 0118 "Security
 // model"); this file wires them: the gateway's MESSAGE_CREATE through gate(), refusal() and the per-user limiter; the
 // replies said during the call as one reply message, then what that command and the processes it started say for
-// FOLLOW_MS in batches (only lines in the command's own scope, chat/scope.ts; a line from any other command
+// FOLLOW_MS in batches (only lines in the command's own scope, core/scope.ts; a line from any other command
 // or from nobody's is never followed); the notes to the notes channel or the allowed users' DMs with the question's
 // choices as buttons; INTERACTION_CREATE (a press) answered within Discord's 3 s; `!discord [status|test]`. Nothing
 // here throws into the bot: every handler is caught. The messages' layout: discord.ts (notes) and discord-reply.ts.
@@ -27,7 +27,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { parseCommand, type Chat } from '../../chat/chat.ts';
 import { settingNotes } from '../../chat/commands.ts';
-import { currentScope, newScope, outsideScope, playerPerson, type CommandScope } from '../../chat/scope.ts';
+import { currentScope, newScope, outsideScope, playerPerson, type CommandScope } from '../../core/scope.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
 import { viaDiscord } from '../../events/actor.ts';
 import { events as globalBus, type EventBus } from '../../events/bus.ts';
@@ -35,18 +35,19 @@ import { durationText, type BotEvent } from '../../events/registry.ts';
 import type { Logger } from '../../log.ts';
 import type { AskCard, AskView } from '../../tasks/ask.ts';
 import { panelLine, playerLine } from '../panel/index.ts';
-import { aRole, hideCommandText, roleWords, type Role } from '../../chat/roles.ts';
+import { aRole, hideCommandText, roleWords } from '../../chat/roles.ts';
+import { type Role } from '../../core/role.ts';
 import type { Note } from '../panel/notes.ts';
 import { choiceShort, outcomePayload, payloadFor, type AskOutcome, type DiscordPayload } from './discord.ts';
 import { appIdFromToken, buttonId, COMMAND_MAX, cutText, discordUserAs, gate, idSet, idsText, IDS_MAX, IgnoreCounts, interactionGate, INTERACTION_REFUSAL, mentionId, notesText, parseButtonId, refusal, scrubToken, SNOWFLAKE_RE, tokenText, UserLimiter, USER_RATE, type TokenState } from './discord-access.ts';
-import { stripFormatting } from '../../chat/text.ts';
+import { stripFormatting } from '../../core/text.ts';
 import { asWord, last4, LinkBook, maskTag, roleText, syncRoles, SYNC_FILE, SyncStore, userEntries, withoutUser, withUser } from './discord-people.ts'; // decision 0158
 import { replyMessages } from './discord-reply.ts';
 import { DISCORD_INTENTS, discordGatewayUrl, DiscordGateway, loopbackGatewayUrl, SLASH_ONLY_INTENTS, type GatewayState, type WsFactory } from './discord-gateway.ts';
 import { DiscordRest, type RestFetch, type RestResult } from './discord-rest.ts';
 import { setupCheck, setupLines } from './discord-setup.ts';
 import { autocomplete, CALLBACK as SLASH_CALLBACK, COMMANDS_FILE, EPHEMERAL as SLASH_EPHEMERAL, INTERACTION, SlashRegistry, slashLine, slashText } from './discord-slash.ts';
-import type { TagLike } from '../../chat/levels.ts'; // a line's level (decision 0151)
+import type { TagLike } from '../../core/levels.ts'; // a line's level (decision 0151)
 
 /** What the bot says after a command is followed into its channel this long (`arrived at ...`), in batches. */
 export const FOLLOW_MS = 120_000;
@@ -568,7 +569,7 @@ export class DiscordBot {
   }
 
   /**
-   * One line through Chat.handle as the first owner, marked discord, in a command scope of its own (chat/scope.ts);
+   * One line through Chat.handle as the first owner, marked discord, in a command scope of its own (core/scope.ts);
    * the scope and the replies said in it during the call.
    */
   private runLine(text: string, from: string, how: 'text' | 'press' | 'slash'): { scope: CommandScope; lines: string[] } | undefined {

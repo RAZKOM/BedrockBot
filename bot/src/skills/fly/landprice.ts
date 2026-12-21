@@ -21,7 +21,7 @@
 import { TICKS } from '../nav/costs.ts'; // the probe's walking pace
 import { APPROACH_DISTANCE, APPROACH_HEIGHT, CLIMB_RUN, flightSeconds, GLIDE_RATIO, yawDiff, yawTo } from './plan.ts'; // the short flight's price (F24)
 import type { ProbeOutcome } from './landing.ts'; // a type only
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /**
  * Seconds a go-around costs: the median time between two go-around decisions on the Realm (91 pairs, 2026-10-30 to

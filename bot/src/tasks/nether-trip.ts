@@ -29,7 +29,7 @@
 //                  steps back
 //   groundMissing  RC16: the columns round the portal not loaded yet (no ore search, no `mined out`, over them)
 //   sameStack      RC16: the very item parked at home (its damage and enchantments), the one fetched back
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { bareType } from '../skills/combat/hostiles.ts';
 import { armourScore, armourSlotOf, type ArmourSlot } from '../skills/survival/armour.ts';

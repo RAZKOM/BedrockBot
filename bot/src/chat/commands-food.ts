@@ -17,7 +17,7 @@
 // The herd memory observes the entity tracker once a second; the breeding chore (settings autoBreed,
 // chorePen) is wired here too.
 import type { Vec3 } from '../connection/types.ts';
-import { plural, strip } from './style.ts';
+import { plural, strip } from '../core/style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { Breeder, BREED_FOOD, breedCheck, breedDetails, breedItemCount, kindPlural, penCentre, PullUndo, type BreedCheck, type BreedResult } from '../skills/food/breed.ts';
@@ -44,7 +44,7 @@ import { JOB_HOME_MAX } from '../tasks/pve.ts'; // Track RF62: `!cook` with home
 import { NightProcess } from '../tasks/process/night.ts';
 import { buildNeedOf } from '../tasks/process/build.ts';
 import { sheepForBed } from '../skills/survival/bed-place.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface FoodCommandExtra {
   /** The afk task's Containers (world/containers.ts); without it `!cook` cannot open a furnace. */

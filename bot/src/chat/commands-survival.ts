@@ -26,10 +26,10 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import type { Chat } from './chat.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // the flight kit is kept by !drop all / items
 import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // the named (bot_loot) boxes are kept by !drop all / items
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export const SURVIVAL_COMMANDS = ['eat', 'equip', 'inv', 'drop', 'mend'] as const;
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';

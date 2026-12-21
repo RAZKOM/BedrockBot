@@ -21,11 +21,11 @@
 import type { Metrics } from '../../connection/metrics.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { jobAdded, jobFinished, jobRemoved } from '../../events/jobs.ts'; // decision 0059: job events
-import { currentScope, inScope, type CommandScope } from '../../chat/scope.ts'; // a user process says its lines in its command's scope
+import { currentScope, inScope, type CommandScope } from '../../core/scope.ts'; // a user process says its lines in its command's scope
 import { errorResult, noteStop, stopWhyOf, stopped as stoppedResult, type JobResult } from './result.ts'; // decision 0150: how a job ended
 import { Watchdog, WorkWatch, type BodySignal, type Progress, type WatchRecord, type WorkAlert, type WorkView } from './watchdog.ts'; // decision 0152: the watchdog; the work clock
 import type { Vec3 } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /**
  * Track B33: the automatic processes that run in creative too: the walk home, and the flight's in-air holder (a `!fly`

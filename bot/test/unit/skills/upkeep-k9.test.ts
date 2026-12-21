@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { boxDistance, BuildUpkeep, digsOf, UPKEEP_HOME, type UpkeepHost } from '../../../src/chat/build-upkeep.ts';
 import { BUILD_ALERT } from '../../../src/chat/commands-build.ts';
-import type { TagLike } from '../../../src/chat/levels.ts';
+import type { TagLike } from '../../../src/core/levels.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { BuildJob } from '../../../src/skills/build/job.ts';
 import type { BuildSpec } from '../../../src/skills/build/types.ts';

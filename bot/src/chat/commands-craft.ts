@@ -28,9 +28,9 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessManager, type ProcessStatus } from '../tasks/process/manager.ts';
 import type { Containers } from '../world/containers.ts';
 import { keepOnDropItems } from './commands-survival.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { INGREDIENT_ONLY_FOR, keepFor } from '../skills/home/ender.ts'; // Track EC1
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 import { homeControlOf } from './commands-home.ts'; // Track RF62: the missing materials out of the home chests
 import { isShulkerBox } from '../skills/container/chest.ts';
 import { chestMachine } from '../skills/container/machine.ts';

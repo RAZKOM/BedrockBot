@@ -22,7 +22,7 @@ import { TILE_SIDE } from './job.ts';
 import { instantMapArt, MAP_COLUMN_MAX, MAP_SIDE, MAP_SUPPORT, mapArtObstacles, mapArtY, mapColourRefusals, mapCorner, mapLayout, mapSupports, mapText, stableNote, stablePixels, valley, valleyText, type GroundTop, type MapLayout, type SolidAt } from './mapart.ts';
 import { unsupportedBlock } from './states.ts';
 import { blockId, MAX_BUILD_CELLS, type BuildBlock, type BuildKind, type BuildSpec, type Cell } from './types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const BUILD_KINDS: readonly BuildKind[] = ['fill', 'clear', 'replace', 'wall', 'floor', 'pillar', 'file'];
 

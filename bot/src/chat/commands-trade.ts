@@ -28,9 +28,9 @@ import { packLines } from '../tasks/process/repair.ts'; // lines of at most REPL
 import type { ProcessManager } from '../tasks/process/manager.ts';
 import type { Containers } from '../world/containers.ts';
 import { waypointStoreOf } from './commands-nav.ts';
-import type { TagLike } from './levels.ts';
-import { plural } from './style.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import type { TagLike } from '../core/levels.ts';
+import { plural } from '../core/style.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** `!trades near` reads the villagers within this many blocks. */
 export const READ_RADIUS = 24;

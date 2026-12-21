@@ -8,7 +8,7 @@ import { ObtainController } from '../../../src/chat/commands-kit.ts';
 import { GetController } from '../../../src/chat/commands-get.ts';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { FLIGHT_GAIN_MS, FLIGHT_MIN, FLIGHT_SHARE, FLIGHT_STEP_MIN_MS, flightLine, preemptPort, StepFlights, type Preempt } from '../../../src/chat/kit-flights.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import type { ObtainOptions } from '../../../src/skills/items/obtain.ts';
 import type { Process } from '../../../src/tasks/process/manager.ts';

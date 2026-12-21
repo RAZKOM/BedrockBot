@@ -28,7 +28,7 @@ import { BURN, RISK_RANGE, type KitBurn, type RouteGoal, type RoutePlan, type Ro
 import { gridOfSnapshot, snapshotFor } from '../route/worker.ts';
 import { WaypointProvider, type RoutePoint } from './route.ts';
 import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions, type CaveStyle } from './style.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 export interface CaveBenchOptions {
   seed?: number;

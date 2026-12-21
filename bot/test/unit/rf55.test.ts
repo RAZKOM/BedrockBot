@@ -351,7 +351,7 @@ describe('3: reason codes and rule names in words in a player\'s line (RC51 LOW 
     await start();
     result = { ok: false, reason: 'unreachable', cause: 'rule:protected_area+built', note };
     const lines = await say('!goto 20211 95 -462');
-    // (a console command's game copy gets the whole line first, then the chat's form: chat/style.ts endLines)
+    // (a console command's game copy gets the whole line first, then the chat's form: core/style.ts endLines)
     expect(lines).toContain('goto: unreachable (no digging in the base (protectRadius); no breaking built blocks)');
     const end = 'goto: unreachable (no digging in the base; no breaking built blocks)';
     expect(lines).toContain(end);

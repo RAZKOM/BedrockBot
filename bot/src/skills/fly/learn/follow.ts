@@ -28,7 +28,7 @@ import { glideVelocity } from '../../input/physics.ts';
 import { boxClear, sweep, type RouteGrid } from '../route/grid.ts';
 import { BURN } from '../route/types.ts';
 import { guideLength, guideNearest, guidePoint, type Guide } from './guide.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The glide checked ahead every tick (ticks), and the aim's distance along the line: the blocks the body covers in the horizon, within these bounds. */
 export const FOLLOW_HORIZON = 6;

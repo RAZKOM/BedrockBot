@@ -23,8 +23,8 @@ import { nearBlockBound, nearWalk } from '../skills/nav/nearway.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { farmerOf } from './commands-farm.ts';
 import { homeControlOf } from './commands-home.ts';
-import { currentScope } from './scope.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { currentScope } from '../core/scope.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** Track ST1: the table's enchanter and its one-at-a-time chain, for the Silk Touch rolls (chat/commands-vault.ts). */
 export interface EnchantControl {

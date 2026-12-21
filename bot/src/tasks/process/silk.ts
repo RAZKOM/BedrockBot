@@ -27,7 +27,7 @@ import type { NearWalk } from '../../skills/nav/nearway.ts';
 import type { ChestRecord } from '../../world/cache/chests.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { silentLogger, type Logger } from '../../log.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const ENCH_SILK_TOUCH = 16;
 export const ENCH_FORTUNE = 18;
@@ -194,7 +194,7 @@ export interface SilkReport {
   ok: boolean;
   /** The reply (`get silk_touch_pickaxe: ...`). */
   line: string;
-  /** Track RF52: the game chat's form when `line` is longer than CHAT_END_BYTES (chat/style.ts endLines). */
+  /** Track RF52: the game chat's form when `line` is longer than CHAT_END_BYTES (core/style.ts endLines). */
   short?: string;
   /** Where the Silk Touch pickaxe is. */
   slot?: number;

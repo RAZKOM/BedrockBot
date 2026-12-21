@@ -36,7 +36,7 @@ import type { HealthRoute } from '../map/routes.ts';
 /** Who a stream is for: `all` (an owner) gets every message; any other stream the messages for everyone and those to one of `keys`. */
 export interface StreamAudience {
   all: boolean;
-  /** The person keys of whoever opened it (chat/scope.ts CommandScope.person: `player:<name>`, `discord:<id>`, `token`). */
+  /** The person keys of whoever opened it (core/scope.ts CommandScope.person: `player:<name>`, `discord:<id>`, `token`). */
   keys: ReadonlySet<string>;
 }
 

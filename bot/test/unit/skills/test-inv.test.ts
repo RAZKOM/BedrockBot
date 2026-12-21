@@ -27,7 +27,7 @@ import {
 } from '../../../src/skills/test/inv.ts';
 import { silentLogger } from '../../../src/log.ts';
 import type { ItemStack } from '../../../src/world/types.ts';
-import { wireSize } from '../../../src/chat/style.ts';
+import { wireSize } from '../../../src/core/style.ts';
 import { inventoryFoodPoints } from '../../../src/skills/food/finder.ts';
 import { shulkerContents } from '../../../src/skills/container/chest.ts';
 

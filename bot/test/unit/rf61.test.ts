@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { shutGetLine, shutGetShort } from '../../src/chat/commands-get.ts';
 import { scanLine, scanShort } from '../../src/chat/commands-home.ts';
-import { CHAT_END_BYTES, chatShort, wireSize } from '../../src/chat/style.ts';
+import { CHAT_END_BYTES, chatShort, wireSize } from '../../src/core/style.ts';
 import { collectItems, type CollectDeps } from '../../src/skills/collect/collect.ts';
 import type { PathResult } from '../../src/skills/nav/astar.ts';
 import { NavGrid } from '../../src/skills/nav/index.ts';

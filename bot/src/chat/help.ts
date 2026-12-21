@@ -10,7 +10,7 @@
 // "needs walking" stubs register only name and help).
 import { formatSettingValue, SETTING_KEYS, type SettingKey } from '../config/settings.ts';
 import type { CommandDef, CommandGroup, CommandTier } from './chat.ts';
-import { cutWords } from './style.ts';
+import { cutWords } from '../core/style.ts';
 
 /**
  * The front door: what `!help` shows. After the wave-9 merge `build`, `explore`

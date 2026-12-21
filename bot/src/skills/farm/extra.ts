@@ -24,7 +24,7 @@ import { supportOf, type BlockFace } from '../place/face.ts';
 import { closestDistance, type PlaceOptions, type PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export type ExtraKind = 'melon' | 'pumpkin' | 'sugar_cane' | 'sweet_berries' | 'cocoa' | 'nether_wart';
 

@@ -17,7 +17,7 @@ import { isInside, REPO_ROOT } from '../connection/realm.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { formatKit, KitError, parseKitText } from '../skills/test/kit.ts';
 import { idsText, notesText, parseIdList, parseNotesTarget, parseRoleName, parseUserList } from '../health/notify/discord-access.ts';
-import { isLevel, LEVELS, parseTopicsText } from '../chat/levels.ts'; // message levels per channel (decision 0151)
+import { isLevel, LEVELS, parseTopicsText } from '../core/levels.ts'; // message levels per channel (decision 0151)
 import { parseMembers } from '../chat/roles.ts'; // decision 0155: who may do what
 import { IRON_DOORS_DEFAULT } from '../skills/nav/redstone.ts'; // Track DR1
 import { parseVaultKit, VAULT_KIT_DEFAULT_TEXT, vaultKitText } from '../skills/home/vault-kit.ts'; // Track EV1
@@ -62,7 +62,7 @@ export function parseBlockText(raw: string, key: string): string {
   return n.join(' ');
 }
 
-/** A channel's level (chat/levels.ts): quiet, normal, verbose or debug. */
+/** A channel's level (core/levels.ts): quiet, normal, verbose or debug. */
 function levelSetting(raw: string, key: string): string {
   const v = raw.trim().toLowerCase();
   if (!isLevel(v)) throw new SettingError(`${key} must be ${LEVELS.join(', ')}, got "${raw}"`);

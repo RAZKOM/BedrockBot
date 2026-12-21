@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { BringController, endLine, type BringHost } from '../../../src/chat/commands-bring.ts';
 import type { Sender } from '../../../src/chat/chat.ts';
 import { GetController } from '../../../src/chat/commands-get.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { COMMAND_SPECS, parsePlan, planLine, stepCommand } from '../../../src/nl/plan.ts';
 import { EXAMPLES } from '../../../src/nl/prompt.ts';

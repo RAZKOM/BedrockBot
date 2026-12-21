@@ -23,7 +23,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { senderLabel } from '../chat/chat.ts';
 import type { CommandDeps } from './process/deps.ts';
 import type { JobQueue } from './queue.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 export const BRAKE_DEATHS = 3;
 export const BRAKE_DEATHS_MS = 30 * 60_000;

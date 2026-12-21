@@ -9,7 +9,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BuildController, splitMore, type BuildBoxes, type BuildHost } from '../../src/chat/commands-build.ts';
 import { Chat, parseOwners } from '../../src/chat/chat.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
 import { panelRoutes } from '../../src/health/panel/routes.ts';
 import { silentLogger, type Logger } from '../../src/log.ts';

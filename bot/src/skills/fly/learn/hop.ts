@@ -31,7 +31,7 @@ import { DRAW_BERTHS, DRAW_CAP_MAX, DRAW_HEADROOM, DRAW_LIFT, DRAW_ROCKET_TICK, 
 import { ticksOf } from './drawin.ts';
 import { ENTRY_KEEP_LAST, type EntryLine } from './entry.ts';
 import { guideLength, type Guide } from './guide.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The entry's flier takes the body this far before the touchdown (blocks along the line: where its touchdown may begin). */
 export const HOP_HAND = ENTRY_KEEP_LAST;

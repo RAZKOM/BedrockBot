@@ -1,7 +1,7 @@
 // Track RF54: leftovers of Realm check 50.
 //   1 (MED) a failed job's end line in the game chat lost its why: RF52's short form cut `mine emerald_ore: failed: got 0
 //     of 1 emerald_ore: the emerald_ore I know near is left alone: inside the protected area round home` at 80 bytes
-//     after `the emerald_ore I know near...`. The short form of a failure keeps the why (chat/style.ts failShort): the
+//     after `the emerald_ore I know near...`. The short form of a failure keeps the why (core/style.ts failShort): the
 //     counts and the subject said again go first, the reason stays; a job's own short words still win.
 //   2 (LOW) a farm run walked 31 s to a field chest a run before had found full: the farm's chest choice now skips a chest
 //     a run found full for the items it had no room for (the farmland record keeps them) and one the home memory holds
@@ -17,9 +17,9 @@ import { Chat, parseOwners } from '../../src/chat/chat.ts';
 import { mineEndLine } from '../../src/chat/commands-farm.ts';
 import { exploreEndLine } from '../../src/chat/commands-explore.ts';
 import * as home from '../../src/chat/commands-home.ts';
-import { END_ALERT, END_LINE, settingsLevels } from '../../src/chat/levels.ts';
-import * as style from '../../src/chat/style.ts';
-import { chatShort, CHAT_END_BYTES, wireSize } from '../../src/chat/style.ts';
+import { END_ALERT, END_LINE, settingsLevels } from '../../src/core/levels.ts';
+import * as style from '../../src/core/style.ts';
+import { chatShort, CHAT_END_BYTES, wireSize } from '../../src/core/style.ts';
 import { RuntimeSettings, type SettingKey } from '../../src/config/settings.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
 import { silentLogger } from '../../src/log.ts';

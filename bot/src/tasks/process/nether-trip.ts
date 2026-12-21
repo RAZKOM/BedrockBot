@@ -28,7 +28,7 @@
 // portal's level first (tunnel.ts climbTo: the walk, a pillar of the blocks carried, a dug stair), then the portal's walk,
 // then the trail. The walks of the stay take drops as deep as the blocks carried pillar back up (dropAllowance).
 import type { Vec3 } from '../../connection/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { FIRE_BLOCKS } from '../../skills/survival/fire.ts';
 import type { ArmourSlot } from '../../skills/survival/armour.ts';

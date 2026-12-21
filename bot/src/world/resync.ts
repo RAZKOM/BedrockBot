@@ -16,7 +16,7 @@
 import { silentLogger, type Logger } from '../log.ts';
 import type { Inventory } from './inventory.ts';
 import type { PacketSource } from './types.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** Packets whose loss can leave the inventory model stale. */
 export const INVENTORY_PACKETS: ReadonlySet<string> = new Set([

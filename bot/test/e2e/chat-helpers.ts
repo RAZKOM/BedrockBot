@@ -2,7 +2,7 @@
 import { execFile, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { parseTruthReply, rawTextToPlain, stripFormatting, type TruthReply } from '../../src/chat/text.ts';
+import { parseTruthReply, rawTextToPlain, stripFormatting, type TruthReply } from '../../src/core/text.ts';
 import type { Connection } from '../../src/connection/connection.ts';
 import type { BdsTarget, TextPacket } from '../../src/connection/types.ts';
 import { bdsTarget, E2E_VERSION, rawClientTransport } from './env.ts';

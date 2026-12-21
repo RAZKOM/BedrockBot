@@ -1,7 +1,7 @@
 # Chat style: colours, framed multi-line blocks, and the /me, /say and /tellraw routes
 
 **Read this before you print more than one line, want a colour, or add a command or a setting.** The
-style lives in one place (`bot/src/chat/style.ts`); everything else asks it. If you find yourself typing a
+style lives in one place (`bot/src/core/style.ts`); everything else asks it. If you find yourself typing a
 section sign (`§`), counting characters for a chat limit (the limits are in BYTES), or writing `if (chatLines)`, stop: one of the
 recipes below does it for you.
 
@@ -35,12 +35,12 @@ Chat.send()                  /tell "<asker>" text (a reply to a player) | chat p
 
 | File | What |
 |---|---|
-| `bot/src/chat/style.ts` | **The only file that builds `§` codes.** `Tone`, `paint`, `colorize`, `strip`, `fitWire`, `Doc`, `wireSize` (bytes), the limits `MAX_WIRE` (480) and `DOC_MESSAGE` / `DOC_TELLRAW` (440), `RULE_WIDTH` |
+| `bot/src/core/style.ts` | **The only file that builds `§` codes.** `Tone`, `paint`, `colorize`, `strip`, `fitWire`, `Doc`, `wireSize` (bytes), the limits `MAX_WIRE` (480) and `DOC_MESSAGE` / `DOC_TELLRAW` (440), `RULE_WIDTH` |
 | `bot/src/chat/help-rich.ts` | `!help` / `!help all` / `!help <cmd>` / `!help settings` / `!set` as Docs, built from the registered metadata |
 | `bot/src/chat/commands-style.ts` | `!colors` (the demo and the route line) |
 | `bot/src/chat/route.ts` | `routeCommand` (the only builder of /me, /say, /tellraw), `commandRequestPacket`, `SlashRoute` (the pause after a refusal), `ROUTE_INFO` (what each route looks like), `SLASH_MAX` (480 bytes) |
 | `bot/src/chat/chat.ts` | `styleSource`, `styleMode()`, `paint()`, `layout()`, `routeStatus()`, `finish()`, `send()`; `levelSource`, `onSaid()`, `channelShows()`, `whisperStatus()` (see "Levels and channels") |
-| `bot/src/chat/levels.ts` | levels, channels, topics, `at()`, `!verbose` (`verboseCommand`), the settings reader (`settingsLevels`) |
+| `bot/src/core/levels.ts` | levels, channels, topics, `at()`, `!verbose` (`verboseCommand`), the settings reader (`settingsLevels`) |
 | `bot/src/chat/help.ts` | `SETTING_GROUPS`: every setting in exactly one group (a unit test fails otherwise) |
 | `bot/test/unit/chat/style.test.ts` | the unit tests and the two guards |
 | `bot/test/e2e/chat-style.test.ts` | what the server relays and drops (re-measure after every BDS bump), and the /me, /say and /tellraw routes against bds-dev |

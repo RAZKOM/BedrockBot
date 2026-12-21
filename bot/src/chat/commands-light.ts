@@ -25,11 +25,11 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { LightProcess } from '../tasks/process/light.ts';
 import type { Sender } from './chat.ts';
-import type { TagLike } from './levels.ts';
+import type { TagLike } from '../core/levels.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { operatorOf } from './commands-operator.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 import { secondsWords } from '../tasks/xp-plan.ts';
 
 /** Track RF26 (F2): a torch's walk is probed first with this budget (the preview walk's, RF15 probeLeg). */

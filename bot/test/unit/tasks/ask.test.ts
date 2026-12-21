@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, isOwner, parseOwners, type Sender } from '../../../src/chat/chat.ts';
 import { askBoxOf, registerAskCommands } from '../../../src/chat/commands-ask.ts';
 import { registerNlCommands } from '../../../src/chat/commands-nl.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import type { Connection } from '../../../src/connection/connection.ts';
 import { events } from '../../../src/events/bus.ts';

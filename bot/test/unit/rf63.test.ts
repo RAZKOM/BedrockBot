@@ -15,7 +15,7 @@ import { exploreShort } from '../../src/chat/commands-explore.ts';
 import { scanLine, scanShutShort, scanShort } from '../../src/chat/commands-home.ts';
 import { noShovelWhy, quarryShort } from '../../src/chat/commands-quarry.ts';
 import { homeFuelTake } from '../../src/chat/commands-smelt.ts';
-import { CHAT_END_BYTES, wireSize } from '../../src/chat/style.ts';
+import { CHAT_END_BYTES, wireSize } from '../../src/core/style.ts';
 import { PlacedBlocks } from '../../src/skills/items/placed.ts';
 import { aimAt, ARROW_MODEL, arrowPath, bystander, MISS_DROP, OVERSHOOT } from '../../src/skills/combat/bow.ts';
 import { MobTracker } from '../../src/skills/combat/hostiles.ts';

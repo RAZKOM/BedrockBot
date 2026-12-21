@@ -6,7 +6,7 @@
 // 139-block walk for one cell, from which no walk led back onto the field.
 import { describe, expect, it } from 'vitest';
 import type { CorrectPlayerMovePredictionPacket, MovePlayerPacket, PlayerAuthInputPacket, RespawnPacket, Vec3 } from '../../src/connection/types.ts';
-import { wireSize } from '../../src/chat/style.ts';
+import { wireSize } from '../../src/core/style.ts';
 import * as collect from '../../src/skills/collect/collect.ts';
 import { collectItems, type CollectDeps } from '../../src/skills/collect/collect.ts';
 import { isShulkerBox } from '../../src/skills/container/chest.ts';

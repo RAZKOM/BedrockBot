@@ -14,7 +14,7 @@
 // target; else the brain waits (the window is still ahead) or flies the circle (too close: it never fits).
 import type { Vec3 } from '../../connection/types.ts';
 import { APPROACH_HEIGHT, approachYaw, entryTop, glideRollout, hdist, hitsObstacle, midpoint, type FlightBody, type LandingTarget, type Obstacle } from './plan.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The hand-over window: this many blocks before the target centre (the planner starts at 56). */
 export const DIVE_END_MIN = 48;

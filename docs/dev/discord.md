@@ -14,7 +14,7 @@ phone layout and the scopes, the slash commands), [0116](../decisions/0116-away-
 | `bot/src/health/notify/discord-access.ts` | the rules, pure: who and where (`gate`, `interactionGate`), the refused commands (`refusal`, `DISCORD_REFUSE`), the per-user limit (`UserLimiter`), the token (`loadToken`, `parseToken`, `tokenText`, `scrubToken`), the id lists, the button ids, `DISCORD_KEYS`, `COMMAND_MAX` |
 | `bot/src/health/notify/discord-reply.ts` | a reply laid out for a phone (`replyMessages`: plain lines, lists, code only for columns) |
 | `bot/src/health/notify/discord.ts` | the messages: notes, questions and their outcome (`payloadFor`, `outcomePayload`), `escapeMarkdown`; the webhook sink |
-| `bot/src/chat/scope.ts` | which command a line belongs to |
+| `bot/src/core/scope.ts` | which command a line belongs to |
 | `bot/src/health/notify/discord-gateway.ts` | `DiscordGateway`: the websocket (identify, heartbeat, resume, reconnect, backoff, the fatal closes) |
 | `bot/src/health/notify/discord-rest.ts` | `DiscordRest`: the HTTP calls (rate-limit buckets, 429, 401, timeouts) |
 | `bot/src/health/notify/discord-bot.ts` | `DiscordBot`: the wiring (messages and slash commands to commands, replies, notes, buttons (`askButtons`), `!discord`) |
@@ -169,7 +169,7 @@ say. A command typed in the panel or the game, a chore, the queue's own lines an
 in it. Why: with "whatever the bot says for 2 minutes", a `!status` from the panel during a Discord `!goto` went to the
 Discord channel, and a reply could carry text the Discord user never asked for.
 
-How a line is tied to its command (`bot/src/chat/scope.ts`, decision 0118, its second addendum):
+How a line is tied to its command (`bot/src/core/scope.ts`, decision 0118, its second addendum):
 
 - Every command line `Chat.handle` runs as a command (typed in the game, sent from the panel or Discord, a console
   line) gets a **scope** of its own: an id, where it came from and the line. It is carried by Node's

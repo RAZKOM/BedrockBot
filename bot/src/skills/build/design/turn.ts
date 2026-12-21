@@ -13,7 +13,7 @@
 //                   (every column it covers); else the turn is refused and the change call offered.
 //
 // The turned answer is placed and checked like any version by the caller.
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 import type { Cardinal } from '../states.ts';
 import type { BuildBlock, Cell } from '../types.ts';
 import { DESIGN_LIMITS, placeAnswer, type DesignAnswer, type DesignLimits } from './answer.ts';

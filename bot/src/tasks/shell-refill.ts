@@ -17,7 +17,7 @@ import { BaseProcess, PRIORITY, type Process, type ProcessManager, type ProcessS
 import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from './mend-threat.ts';
 import { WorkProcess } from './process/recover.ts';
 
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 /** Ways out of the base tried by one refill. */
 export const REFILL_EXITS = 3;
 /**

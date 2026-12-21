@@ -32,12 +32,12 @@
 // got reads the home chests again once; a full inventory stows what waits into the carried boxes (never into a box the
 // build places) and says so when nothing makes room; `fetch skip missing` builds without what cannot be got.
 import { resolve } from 'node:path';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BoxWorkProcess, BuildHoldProcess, BuildProcess, buildKeepsOf, setBuildBoxes, setBuildKeeps, setBuildKinds, setBuildNeed, setBuildStock, type BuildEnd, type BuildKinds } from '../tasks/process/build.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BaseProcess, PRIORITY, type Process, type ProcessManager, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
-import { scopeMark } from './scope.ts'; // Track B30
+import { scopeMark } from '../core/scope.ts'; // Track B30
 import { fillAtWorldWater } from '../skills/build/bucket.ts';
 import { BILL_LINE_MAX, SNOW_ITEMS, billLines, billNeeds, billOf, billSteps, cannotText, carriesSilkTouch, FETCH_NOTHING_MAX, freeSlotsOf, HOME_OUT, HOME_TAKE_FREE, inventoryFullWhy, noRoomFor, UNBOX_FREE, nextFetchStep, packLines, stepTarget, stepWords, stowUndoes, type Bill, type FetchNow, type FetchStep } from '../skills/build/bill.ts';
 import { withoutMissing } from '../skills/build/skip.ts'; // Track B6
@@ -67,7 +67,7 @@ import { blockId, MAX_BUILD_CELLS, SECTION_CELLS, type BuildBlock, type BuildSpe
 import { resolveBlocks, sameBlock } from '../skills/build/states.ts';
 import type { BuildCells } from '../skills/operator/instant.ts';
 import { instantAsk, operatorOf } from './commands-operator.ts';
-import { roleAllows } from './roles.ts';
+import { roleAllows } from '../core/role.ts';
 import { CREATIVE_FIRST_ID, CreativeTaker, type CreativeTake } from '../skills/build/creative.ts'; // Track B33
 import { isCreativeMode } from '../world/creative.ts';
 import { StackRequests, sureInventory, type ScreenContainers } from '../skills/survival/screen.ts';
@@ -108,10 +108,10 @@ import { keptCounts, keptNote, keptSet, keptSlots, type KeptSlot } from '../skil
 import { boxStacks, spareTools, wholeBoxes, wornTools, type RoomBox } from '../skills/build/room.ts'; // decision 0167
 import { flightKitMemoryOf } from '../skills/fly/kit.ts'; // Track F23: the slot `!fly box` named
 import { keepBoxNameOf } from '../skills/home/boxing.ts'; // Track F23: the bot's own named boxes
-import { at as atLevel, type LineTag, type TagLike } from './levels.ts'; // which line goes first (decision 0164)
+import { at as atLevel, type LineTag, type TagLike } from '../core/levels.ts'; // which line goes first (decision 0164)
 import { upkeepFor } from './commands-repair.ts'; // Track K9: the upkeep decision at the start and the fetch rounds
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
-import { CHAT_END_BYTES, cutWords, moreList, plural, wireSize } from './style.ts';
+import { CHAT_END_BYTES, cutWords, moreList, plural, wireSize } from '../core/style.ts';
 import { secondsWords } from '../tasks/xp-plan.ts';
 
 /**

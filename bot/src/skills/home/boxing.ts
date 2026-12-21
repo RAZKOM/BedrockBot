@@ -19,7 +19,7 @@ import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/ch
 import { isFireworksBox } from '../fly/kit.ts';
 import { chestName } from './memory.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 export const DEFAULT_KEEP_BOX_NAME = 'bot_loot';
 /** Slots of a shulker box. */
 export const BOX_SLOTS = 27;

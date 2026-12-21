@@ -3,9 +3,9 @@
 // told once. The limit on the wire (maxReplies per replyWindowMs) is unchanged.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, KEPT_MS, MERGE_SEP, parseOwners, PROGRESS_RESERVE, REPLY_QUEUE_MAX, REPLY_QUEUE_MS } from '../../../src/chat/chat.ts';
-import { newScope, inScope } from '../../../src/chat/scope.ts';
-import { MAX_WIRE, wireSize } from '../../../src/chat/style.ts';
-import { parseText } from '../../../src/chat/text.ts';
+import { newScope, inScope } from '../../../src/core/scope.ts';
+import { MAX_WIRE, wireSize } from '../../../src/core/style.ts';
+import { parseText } from '../../../src/core/text.ts';
 import type { TextPacket } from '../../../src/connection/types.ts';
 import { ChatTap } from '../../../src/health/panel/index.ts';
 import { silentLogger, type Logger } from '../../../src/log.ts';

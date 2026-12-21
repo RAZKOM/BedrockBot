@@ -24,7 +24,7 @@ import type {
 } from './types.ts';
 import { createLogger, type Logger } from '../log.ts';
 import type { HandClick } from '../world/types.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 export const TICK_MS = 50;
 /** Eye height above the feet for a standing player. */

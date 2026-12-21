@@ -27,9 +27,9 @@ import { InWallProcess } from '../tasks/process/inwall.ts';
 import { NETHER_TRIP } from '../tasks/process/nether-trip.ts';
 import { SurfaceProcess } from '../tasks/process/surface.ts';
 import { bedsWork, dimensionName, dimWaypointName, hasDayCycle, NETHER, OVERWORLD, THE_END, voidBelow } from '../world/dimension.ts';
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
 import { wirePortalBuild, PORTAL_BUILD_USAGE } from './commands-portal-build.ts'; // Track NP1
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export const PORTAL_COMMANDS = ['nether', 'overworld', 'portal'] as const;
 /** Track NP1: `!portal status` lists at most this many portals (pairs) of the book. */

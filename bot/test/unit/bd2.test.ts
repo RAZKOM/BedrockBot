@@ -12,7 +12,7 @@ import type { Sender } from '../../src/chat/chat.ts';
 import { CHAT_LINE_MAX, DesignCommand, wordsTooLong, type DesignHost } from '../../src/chat/commands-design.ts';
 import { designAtArgs } from '../../src/chat/commands-build.ts';
 import { requiredRole } from '../../src/chat/roles.ts';
-import { inScope, newScope } from '../../src/chat/scope.ts';
+import { inScope, newScope } from '../../src/core/scope.ts';
 import { commandMax, DESIGN_WORDS_MAX } from '../../src/health/panel/shared.ts';
 import { designPlaces, designSite, type DesignFile } from '../../src/skills/build/design/answer.ts';
 import { resolveDesignConfig } from '../../src/skills/build/design/config.ts';

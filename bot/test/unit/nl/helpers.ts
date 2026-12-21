@@ -1,6 +1,6 @@
 // Fakes for the natural-language unit tests: a chat with scripted commands and a process list.
 import type { CommandEvent } from '../../../src/chat/chat.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { NlFrontEnd, type NlChat, type NlFrontEndOptions } from '../../../src/nl/executor.ts';
 import { FakeProvider, type FakeRule } from '../../../src/nl/fake.ts';
 import type { PromptContext } from '../../../src/nl/prompt.ts';

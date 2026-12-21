@@ -22,8 +22,8 @@ import { FishProcess } from '../tasks/process/fish.ts';
 import { COOK_NEAR, fishStatusLast, keptLine, rawFishCount, rawKeptWhy, type FoodFisher } from '../tasks/process/food.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import type { Vec3 } from '../world/types.ts';
-import { plural } from './style.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { plural } from '../core/style.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** `!fish` looks for open water this far round the bot (blocks). */
 export const FISH_NEAR = 32;

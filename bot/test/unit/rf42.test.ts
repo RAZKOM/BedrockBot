@@ -17,7 +17,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as getMod from '../../src/chat/commands-get.ts';
 import { GetController, type GetStock } from '../../src/chat/commands-get.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import { RuntimeSettings } from '../../src/config/settings.ts';
 import { MobTracker } from '../../src/skills/combat/hostiles.ts';
 import * as pathReach from '../../src/skills/combat/pathReach.ts';

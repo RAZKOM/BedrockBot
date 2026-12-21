@@ -15,7 +15,7 @@ chunking.
 
 ## Decisions
 
-1. **One module owns the look.** `bot/src/chat/style.ts` is the only file that builds `§` codes (a unit test
+1. **One module owns the look.** `bot/src/core/style.ts` is the only file that builds `§` codes (a unit test
    fails on any other file, except an allow-list of files that only strip codes). It has a small tone palette
    (no dark colours: the chat background is dark), `paint`, `colorize`, `strip`, `fitWire` and the `Doc` builder.
 2. **Two layers, both automatic.** A one-line reply needs no change: `Chat.say()` runs `colorize()` over it when

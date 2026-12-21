@@ -25,7 +25,7 @@ import { WaypointStore, waypointName, waypointsLocation, type Waypoint } from '.
 import { parseCommand, type Chat, type CommandDef } from './chat.ts';
 import { dimensionName, dimWaypointName, surfaceRefusal, waypointDimension } from '../world/dimension.ts';
 import { findPlayer } from '../skills/follow/follow.ts';
-import { stripFormatting } from './text.ts';
+import { stripFormatting } from '../core/text.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
 import type { Process, ProcessManager } from '../tasks/process/manager.ts';
 import { formatEta } from '../tasks/process/manager.ts'; // Track RF10 (F1)
@@ -34,7 +34,7 @@ import type { StatusNow } from './commands.ts';
 import { queueOf } from './commands-queue.ts';
 import { canEatNow } from '../tasks/danger.ts';
 import { CUT_OUTSIDE, walkLeftWords } from '../tasks/process/goto.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 import { ruleTagShort } from '../skills/nav/reach.ts'; // Track RF55: a rule's refusal in short words
 
 const NEEDS_WALK = 'needs a task that can walk (start with --walk, --home or --target realm)';

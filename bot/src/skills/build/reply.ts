@@ -10,7 +10,7 @@
 // 16 waiting. Before, `!build materials` of a 125-kind house said dozens of lines and the queue dropped all but 24.
 import { BILL_LINE_MAX, billItemText, billSteps, packLines, stepWords, type Bill } from './bill.ts';
 import { materialsNotes, type Materials } from './materials.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Lines a `!build` reply says at most. */
 export const REPLY_LINES = 3;

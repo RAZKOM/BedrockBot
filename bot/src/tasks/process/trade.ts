@@ -3,7 +3,7 @@
 import { BaseProcess, PRIORITY, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, failed, type JobResult } from './result.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 export type TradeJob =
   | { kind: 'buy'; item: string; want: number }
   | { kind: 'sell'; item: string; want: number }

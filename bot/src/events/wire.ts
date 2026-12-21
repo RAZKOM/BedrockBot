@@ -13,7 +13,7 @@
 // combat.flee (tasks/pve.ts), job.* and home.arrived (tasks/process/manager.ts via jobs.ts).
 import { senderLabel, type CommandEvent } from '../chat/chat.ts';
 import { hideCommandText } from '../chat/roles.ts';
-import type { ChatLine } from '../chat/text.ts';
+import type { ChatLine } from '../core/text.ts';
 import type { AnyPacket, CloseInfo, Vec3 } from '../connection/types.ts';
 import { gameRulesOf } from '../world/game-rules.ts';
 import { bareType as bare } from '../skills/combat/hostiles.ts';

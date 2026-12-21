@@ -4,7 +4,7 @@
 // a trip home (skills/home/trip.ts: walk home, unload, walk back) and resume; no home or no room there:
 // the job ends with why. A job that has its count (StashJob.done) skips all of it. A pre-emption cancels the step or the trip (the manager's control change,
 // commands-get, commands-home) and the next tick in control checks again.
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import { stashFor } from '../../skills/container/stash.ts';
 import { homeTripFor } from '../../skills/home/trip.ts';
 

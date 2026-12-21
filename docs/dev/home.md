@@ -831,7 +831,7 @@ too few names the ender count (`12 in my ender chest: !bring diamond from ender`
 (carried, the carried boxes, the chests at home); short, it says what and stops; else `Supply.ensure` each (home: true)
 and the crafter makes them. The eye of ender is in `neverConsume` and `INGREDIENT_ONLY_FOR` lets it be an ingredient of
 the ender chest only (`keepFor`, the crafter's `kept`). `!stock ender` is `enderStatusLine` (`enderListing`; `!stock ender_chest`
-counts ender chests as any item). Track RF35: `!put`'s end line is the command's answer (`endAnswer`, chat/scope.ts
+counts ender chests as any item). Track RF35: `!put`'s end line is the command's answer (`endAnswer`, core/scope.ts
 `answerLater`): the panel's POST /api/cmd waits for it, not only its first 3 s.
 
 **The stash step** (skills/container/stash.ts `viaEnder`, `Stash.ender`, `stashEnder` on): after the chest, before the
@@ -1132,7 +1132,7 @@ for came (Realm check 35 left `job bring partly done` for 5 of 5). The items sta
 64` hands them over).
 
 A bring sent while one runs is queued (`BringController.queue`, at most `BRING_QUEUE_MAX` 8, `(after the bring under
-way)`), never replacing the running one, and started in its own command's scope (chat/scope.ts `inScope`) when that one
+way)`), never replacing the running one, and started in its own command's scope (core/scope.ts `inScope`) when that one
 ends; a stop drops the queue (`; 2 waiting brings dropped`). `EnderOps.session` waits for a session under way up to
 `BUSY_WAIT_MS` (30 s) before `busy with the ender chest` (Realm check 35: a second bring 6 s after the first stopped
 it and then failed busy at once).

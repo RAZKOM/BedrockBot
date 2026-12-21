@@ -11,7 +11,7 @@
 //   buttonId(run, ask, choice) / parseButtonId(id)                // `bb:<run>:<ask id>:<choice>`
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutWords, strip } from '../../chat/style.ts';
+import { cutWords, strip } from '../../core/style.ts';
 import { SettingError } from '../../config/settings.ts';
 
 export const BOT_TOKEN_ENV = 'BEDROCKBOT_DISCORD_TOKEN';

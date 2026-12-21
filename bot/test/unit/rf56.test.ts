@@ -18,7 +18,7 @@ import { SceneWorld, canGetOf } from './skills/design-scenes.ts';
 import { BuildController, type BuildHost } from '../../src/chat/commands-build.ts';
 import { registerHardeningCommands, type HardeningDeps } from '../../src/chat/commands.ts';
 import type { Chat } from '../../src/chat/chat.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import { BuildRunner } from '../../src/skills/build/runner.ts';
 import type { JobResult } from '../../src/tasks/process/result.ts';
 import { BaseProcess, PRIORITY, ProcessManager } from '../../src/tasks/process/manager.ts';

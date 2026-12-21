@@ -32,10 +32,10 @@ import { survivalKitOf } from '../chat/commands-survival.ts';
 import { homeControlOf } from '../chat/commands-home.ts';
 import { testControlOf } from '../chat/commands-test.ts';
 import type { Sender } from '../chat/chat.ts';
-import type { TagLike } from '../chat/levels.ts';
-import { roleAllows, type Role } from '../chat/roles.ts';
-import { plural, strip } from '../chat/style.ts';
-import { currentScope } from '../chat/scope.ts';
+import type { TagLike } from '../core/levels.ts';
+import { roleAllows, type Role } from '../core/role.ts';
+import { plural, strip } from '../core/style.ts';
+import { currentScope } from '../core/scope.ts';
 import type { Vec3 } from '../connection/types.ts';
 import type { Logger } from '../log.ts';
 import { entityFeet } from '../skills/combat/hostiles.ts';
@@ -56,7 +56,7 @@ import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type St
 import { PortalProcess } from './process/portal.ts';
 import { RecoverProcess, WorkProcess } from './process/recover.ts';
 import { done, failed, partial, reasonWords, type JobResult } from './process/result.ts';
-import { END_LINE } from '../chat/levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** Items within this many blocks of the spot are picked up (they land within 7). */
 export const RECOVER_RADIUS = DEATH_COLLECT_RADIUS;

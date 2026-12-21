@@ -175,7 +175,7 @@ ended the user processes, and between two steps there was none: on the Realm `!s
 left legs 8 to 14 going on, `!fly stop` there said `fly: not flying`, and a corridor took a walk stopped a block short
 of its leg's end as the leg walked and began the next leg 30 ms after the stop.
 
-Decided: a trip runs inside one trip context (`chat/trip-stop.ts` `TripStops.run`, carried by AsyncLocalStorage as the
+Decided: a trip runs inside one trip context (`core/trip-stop.ts` `TripStops.run`, carried by AsyncLocalStorage as the
 command scope is); each step asks `stopped()` before it starts and the walks it adds are its own (`tripOwn`). One stop
 (`TripStops.stop`, wired as `pve.tripStop` and `FlyControl.stop`) serves every source: `!stop` (chat, Discord, the
 panel), `!fly stop` and the test harness. It marks the trips stopped, ends their walks, releases the trip's hold on the

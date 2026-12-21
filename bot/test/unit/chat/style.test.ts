@@ -8,7 +8,7 @@ import { Chat, KICK_OFF_MS, type CommandDef } from '../../../src/chat/chat.ts';
 import { colorsDemo, registerStyleCommands } from '../../../src/chat/commands-style.ts';
 import { FIRST_SETTINGS, settingGroups, SETTING_GROUPS } from '../../../src/chat/help.ts';
 import { SETTING_DEFS, SETTING_KEYS } from '../../../src/config/settings.ts';
-import { colorize, cutTo, cutWords, DOC_MESSAGE, DOC_TELLRAW, Doc, fitWire, isStyled, MAX_WIRE, openBrackets, paint, RULE_WIDTH, strip, wireSize } from '../../../src/chat/style.ts';
+import { colorize, cutTo, cutWords, DOC_MESSAGE, DOC_TELLRAW, Doc, fitWire, isStyled, MAX_WIRE, openBrackets, paint, RULE_WIDTH, strip, wireSize } from '../../../src/core/style.ts';
 import { commandRequestPacket, fitsTellraw, isRouteStyle, ROUTE_INFO, ROUTE_VIAS, routeCommand, SLASH_MAX, SlashRoute, tellrawCommand } from '../../../src/chat/route.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { connectAndSpawn, setup, type FakeClient } from '../connection-fakes.ts';
@@ -665,11 +665,11 @@ describe('guards for future work', () => {
     expect(settingGroups().map(([g]) => g)).not.toContain('other');
   });
 
-  it('only chat/style.ts builds section-sign codes; the other files that mention one only strip them from names', () => {
+  it('only core/style.ts builds section-sign codes; the other files that mention one only strip them from names', () => {
     // Files that touch a section sign today, and why. A new file here is a smell: use style.ts (docs/chat-style.md).
     const ALLOWED: Record<string, string> = {
-      'chat/style.ts': 'the style module',
-      'chat/text.ts': 'stripFormatting of relayed names',
+      'core/style.ts': 'the style module',
+      'core/text.ts': 'stripFormatting of relayed names',
       'chat/welcome.ts': 'strips a name',
       'chat/commands-bring.ts': 'strips a name',
       'chat/commands-pve.ts': 'strips a name',

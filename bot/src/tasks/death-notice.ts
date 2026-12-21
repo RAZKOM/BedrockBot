@@ -28,10 +28,10 @@
 //                it. The event life.playerdied notifies the owner at once (Discord, the panel's notes and Activity).
 // Owners and members only (chat/roles.ts); the deathNotice setting turns it off.
 import { dimensionWords, waypointStoreOf } from '../chat/commands-nav.ts';
-import type { TagLike } from '../chat/levels.ts';
-import type { Role } from '../chat/roles.ts';
-import { inScope, newScope } from '../chat/scope.ts';
-import { plural, strip as stripCodes } from '../chat/style.ts';
+import type { TagLike } from '../core/levels.ts';
+import type { Role } from '../core/role.ts';
+import { inScope, newScope } from '../core/scope.ts';
+import { plural, strip as stripCodes } from '../core/style.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { events } from '../events/index.ts';
 import { silentLogger, type Logger } from '../log.ts';

@@ -16,7 +16,7 @@
 // Mending is held when the catch's orbs come, so they mend it (2 uses a point; a catch pays 1 to 6 points for 1 use):
 // the job counts the uses it got back. The rod with Lure first (it bites sooner), then Mending, then the least worn.
 import { silentLogger, type Logger } from '../../log.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { ItemStack, Vec3 } from '../../world/types.ts';
 import { fmtPos, FISH_ROD, type CastAim, type CastResult, type FishSpot } from './fisher.ts';
 

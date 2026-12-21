@@ -119,7 +119,7 @@ Row: the process in control. Column: a process that starts wanting control.
 **A stop stops the whole trip** (decision 0012, Track FR6). A trip that flies (`!fly`, a `!goto` or `!come` that flies,
 the trips home) is a chain of steps: the takeoff decision, a walk to a takeoff site or out to open sky in legs, the
 flight (a part of the way the elytra covers too), a corridor's legs, the walk after it. Between two steps no process
-holds the body (the trip owns it: `ProcessManager.own`), so the chain runs inside a trip (`chat/trip-stop.ts`): every
+holds the body (the trip owns it: `ProcessManager.own`), so the chain runs inside a trip (`core/trip-stop.ts`): every
 step asks whether its trip was stopped before it starts, and the walks it adds and the trip's hold on the body are the
 trip's. `!stop` (chat, Discord, the panel), `!fly stop` and the test harness all use the one stop (`TripStops.stop`):
 the trips are marked stopped, their walks end, the hold is released, the flight lands and a corridor trip ends.

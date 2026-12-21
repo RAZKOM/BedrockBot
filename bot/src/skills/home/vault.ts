@@ -20,7 +20,7 @@ import type { ChestRecord } from '../../world/cache/chests.ts';
 import { FOODS } from '../survival/eat.ts';
 import { THROWAWAY_BLOCKS } from '../survival/keeper.ts';
 import { ENDER_SIZE, type EnderSlot } from '../../world/cache/ender.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { VaultKit } from './vault-kit.ts';
 
 export type VaultTheme = 'rockets' | 'emergency' | 'elytras' | 'bulk';

@@ -23,7 +23,7 @@
 // Natural blocks in a structure's cells (the stone of an underground wall the design lines with bricks) and in a site
 // `set` box are dug first: the place planner leaves a cell holding another block as it is (`occupied`), so they join
 // the dug cells. A site `fill` cell the ground already fills stays ground (no block, no dig).
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 import { bedrockNameOf, blockSchema, type BlockSchema } from '../formats/java.ts';
 import { DIR_VEC, itemsUsed, resolveBlocks, sameBlock, type Placement } from '../states.ts';
 import { plainPlacement } from '../plan.ts';

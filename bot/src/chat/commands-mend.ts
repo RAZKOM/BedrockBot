@@ -10,7 +10,7 @@ import { wireNetherTrip } from './commands-nether-trip.ts'; // Track NQ1
 import { owedFileOf, tripsFileOf } from '../tasks/process/nether-owed.ts'; // Track RF19, PF1
 import { queueFileOf } from './commands-queue.ts';
 import { NETHER_STAY_MAX, NETHER_STAY_MIN, type NetherStep } from '../tasks/nether-trip.ts';
-import type { TagLike } from './levels.ts';
+import type { TagLike } from '../core/levels.ts';
 import { canHarvestCarried } from '../skills/craft/table-spot.ts';
 import { fuelValue, rawFoodCounts } from '../skills/food/finder.ts';
 import { fuelItems } from '../skills/food/smelt.ts';
@@ -35,10 +35,10 @@ import { MEND_STOP_HOLD_MS, MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FU
 import { dimensionName } from '../world/dimension.ts';
 import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { heldBySave } from '../skills/test/guard.ts';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import { OBTAIN_ABORT_ON } from './commands-kit.ts';
 import { foodControllerOf } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
@@ -51,7 +51,7 @@ import { throwSpots } from '../skills/inventory/thrown.ts';
 import { findFishSpot, Fisher, FISH_ROD, rodSlot, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
 import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { PenGateGuard } from '../skills/food/gate.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** Ores within this many blocks of the bot are a `!mend` source. */
 export const MEND_ORE_NEAR = 24;

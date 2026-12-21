@@ -1,7 +1,7 @@
 // docs/dev/home.md "Chest memory": turning what the bot saw inside a container into a
 // ChestRecord (world/cache/chests.ts), the records into the unloader's PlanChests, and the replies of
 // `!chests` and `!stock`.
-import { stripFormatting } from '../../chat/text.ts';
+import { stripFormatting } from '../../core/text.ts';
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
 import type { Vec3 } from '../../world/types.ts';
 import { isShulkerBox, type ContainerSnapshot } from '../container/chest.ts';

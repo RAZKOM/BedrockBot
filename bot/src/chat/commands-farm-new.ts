@@ -19,14 +19,14 @@ import { isBuiltBlock } from '../skills/terrain/classify.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { BREAD_WHEAT, FarmChore, FarmNewProcess, SEED_TOPUP_MS } from '../tasks/process/farm-new.ts';
 import type { WorldClock } from '../tasks/night.ts';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import { farmerOf, setFarmNewHook } from './commands-farm.ts';
 import { foodControllerOf, isChoreTime } from './commands-food.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { obtainControlOf } from './commands-kit.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** The waypoint at the middle (the water cell) of the bot's own farm; its y is the soil's. */
 export const FARM_WAYPOINT = 'farm';

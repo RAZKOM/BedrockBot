@@ -7,7 +7,7 @@
 // The same holds for a walk to a block the caller found near the body (a chest, a crafting table, an anvil, an
 // enchanting table, a villager: `nearBlockBound`), with its failure in a player's words (`nearWalk`).
 import type { Vec3 } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The bound: at least `min` blocks of flat walking, else `factor` x the distance + `plus`. */
 export const NEAR_WAY = Object.freeze({ min: 24, factor: 3, plus: 16 });

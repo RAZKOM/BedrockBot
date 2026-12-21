@@ -80,7 +80,7 @@ import { REPLANTS } from '../farm/crops.ts';
 import { armourSlotOf } from '../survival/armour.ts';
 import { gearClass, gearRank, goldKept, junkOf, type JunkPick } from '../inventory/junk.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** One inventory slot as the planner sees it. */
 export interface UnloadSlot {
   slot: number;

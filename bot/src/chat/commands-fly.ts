@@ -59,7 +59,7 @@ import type { BlockInfo, EntityInfo, ItemStack } from '../world/types.ts';
 import { CORRIDOR_MIN, corridorAirborne, corridorProviderOf, corridorWanted } from '../skills/fly/corridor/registry.ts';
 import type { CorridorReport, SkyHint, StepOutcome } from '../skills/fly/corridor/executor.ts';
 import { CORRIDOR_HEALTH_MIN, corridorEndLine, flyWayWindow, REFILL_MOB_REACH, runCorridorTrip, stopCorridorTrip, type CorridorWiring, type TripStyle } from './commands-corridor.ts';
-import { TripStops, tripOwn } from './trip-stop.ts';
+import { TripStops, tripOwn } from '../core/trip-stop.ts';
 import { flySeconds as tripFlyS, walkSeconds as tripWalkS } from '../skills/items/upkeep.ts'; // (Track XP2: a trip's options priced as the mend planner prices them)
 import { tripMendLine, tripPlan, type TripPlan } from '../tasks/xp-plan.ts';
 import type { TripMend } from '../tasks/process/readiness.ts';
@@ -67,7 +67,7 @@ import { nodeFeet, wayAt, wayGate, wayMobs, wayPrice, wayProven, WayScout, waySt
 import { windowRequest } from '../skills/fly/corridor/drive.ts';
 import { flightPrice, flyThenWalkDecide, flyThenWalkWhy, PATH_PACE, takeoffTurn, walkSeconds, type FlyThenWalkAnswer } from '../skills/fly/landprice.ts';
 import { EFFECT } from '../skills/input/effects.ts';
-import { currentScope } from './scope.ts';
+import { currentScope } from '../core/scope.ts';
 import type { RoutePlan } from '../skills/fly/route/types.ts';
 import type { PathNode } from '../skills/nav/astar.ts';
 import { DEFAULT_COSTS } from '../skills/nav/costs.ts';
@@ -76,11 +76,11 @@ import { proveShortcutInWorker } from '../skills/fly/cave/proof.ts';
 import { CAVE_STYLE, caveExecutorOptions, caveStretchOptions } from '../skills/fly/cave/style.ts';
 import { takeoffWet } from '../skills/fly/takeoff-water.ts';
 import { cellPrice, LAND_MOBS, landMobsNear, landMobsSaid, type LandMob } from '../skills/fly/landmobs.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { FLEE_FLY, fleeAway, fleeBearings, fleeHeadings, fleeHomeClear, fleeToward, type FleeFlight } from '../skills/fly/flee.ts'; // fleeToward
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
 import { takeoffHealthWhy } from '../skills/fly/health.ts'; // decision 0168
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export const FLY_COMMANDS = ['fly', 'land'] as const;
 
@@ -231,7 +231,7 @@ export interface FlyControl {
   supersede(): void;
   /**
    * Track FR6: the one stop of every trip (`!stop`, `!fly stop`, the test harness; Discord and the panel send `!stop`):
-   * every trip running (chat/trip-stop.ts) starts no further step and its walks end, the `!fly` chains say nothing more,
+   * every trip running (core/trip-stop.ts) starts no further step and its walks end, the `!fly` chains say nothing more,
    * a corridor trip stops. A flight in the air is not landed here (`!stop` stops its process, `!fly stop` lands it).
    * The lines of what was stopped; `corridor`: a corridor trip outside every trip was stopped (the cave e2e's legs).
    */
@@ -2427,7 +2427,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
    */
   const owned = async <T>(why: string, run: () => Promise<T>): Promise<T> => {
     const release = (processes as { own?: (why: string) => () => void }).own?.(why);
-    // (Track FR6: a stop of the trip this runs in releases the hold at once, chat/trip-stop.ts)
+    // (Track FR6: a stop of the trip this runs in releases the hold at once, core/trip-stop.ts)
     let ended!: () => void;
     if (release) tripOwn(release, new Promise<void>((r) => (ended = r)));
     try {
@@ -2602,7 +2602,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       log.warn(`fly: the rockets before the trip: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
-  // (Track FR6: each a trip a stop ends between any two of its steps, chat/trip-stop.ts)
+  // (Track FR6: each a trip a stop ends between any two of its steps, core/trip-stop.ts)
   pve.walk = (goal: Goal, opts: GotoOptions = {}, label?: string): Promise<SkillResult> => {
     if (goal.type !== 'block') return walk0(goal, opts, label);
     // (Track XP2: a trip's own start may mend the elytra first; a walk that is a step of a trip, not)
@@ -3434,7 +3434,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       if (drawnIn) log.info(`fly: ${t.label} lies under a roof and no recording leads into it: the plain flight, its end along a drawn entry when one proves clear`);
       if (!t.player && !learnedIn && !drawnIn && provider && corridorWanted(String(d.settings.get('flyCorridor')), provider, distance, top === undefined || top >= t.goal.y)) {
         reply(`flying to ${t.label} along a corridor (${Math.round(distance)} blocks; ${kitLine(k)})`);
-        // (Track FR6: the trip a stop ends, chat/trip-stop.ts)
+        // (Track FR6: the trip a stop ends, core/trip-stop.ts)
         void tripRuns.run(t.label, () => owned(trip, async () => {
           tripRuns.stage('following a corridor');
           const r = await runCorridorTrip(corridorWiring(), provider, t.goal, t.label, tripStyle());
@@ -3448,7 +3448,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
         }), { flies: true });
         return;
       }
-      void tripRuns.run(t.label, () => owned(trip, plain), { flies: true }); // (Track FR6: the trip a stop ends, chat/trip-stop.ts)
+      void tripRuns.run(t.label, () => owned(trip, plain), { flies: true }); // (Track FR6: the trip a stop ends, core/trip-stop.ts)
     },
   };
   d.chat.register(flyDef);

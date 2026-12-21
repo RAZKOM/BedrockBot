@@ -33,7 +33,7 @@ import { blockMining, toolOf } from '../../data/mining.ts';
 import { maxDurability, mendReserve } from '../survival/tools.ts';
 import { USES_PER_XP } from '../survival/mend.ts';
 import { checkOp, chooseBase, materialOp, renewalsLeft, unitsNeeded, UNIT_SHARE, type AnvilOp, type AnvilPiece, type Ench } from './anvil.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /**
  * The one time model of the upkeep decision. Each value with where it was measured.

@@ -7,30 +7,13 @@
 //
 // The role of every command line is decided in one place, Chat.handleLine (the dispatch), whatever door the line came
 // through: the game chat, a whisper, the console, the panel (the device's role), Discord (the user's role) or the
-// queue (the role of whoever queued it). The role rides on the command's scope (chat/scope.ts), so a step a command
+// queue (the role of whoever queued it). The role rides on the command's scope (core/scope.ts), so a step a command
 // dispatches (the obtain job's, a plan's) is checked as that command. Each command's required role is in
 // COMMAND_ROLES; a guard test fails when a registered command has none.
 import type { OwnerConfig, Sender } from './chat.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { currentScope } from './scope.ts';
-
-export type Role = 'owner' | 'member' | 'guest';
-
-const RANK: Readonly<Record<Role, number>> = { guest: 0, member: 1, owner: 2 };
-
-/** Does `have` reach `need`? */
-export function roleAllows(have: Role, need: Role): boolean {
-  return RANK[have] >= RANK[need];
-}
-
-/** The lower of two roles (a device approved by a member is at most a member). */
-export function lowerRole(a: Role, b: Role): Role {
-  return RANK[a] <= RANK[b] ? a : b;
-}
-
-export function isRole(v: unknown): v is Role {
-  return v === 'owner' || v === 'member' || v === 'guest';
-}
+import { roleAllows, type Role } from '../core/role.ts';
+import { currentScope } from '../core/scope.ts';
 
 // ---- the members list (the `members` setting) ----------------------------------------------------------------------
 

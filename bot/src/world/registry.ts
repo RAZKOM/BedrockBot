@@ -20,7 +20,7 @@ import type { ItemRegistry, ItemStateEntry, StartGame } from './packets.ts';
 import type { BlockInfo, Box } from './types.ts';
 import { shimFor, SHIMS, type VersionShim } from './version-shims/index.ts';
 import { fastBlockHash, loadPalette, paletteFromMinecraftData, shapeDonor, type BlockPalette } from './version-shims/palette.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 const require = createRequire(import.meta.url);
 

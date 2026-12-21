@@ -10,7 +10,7 @@ import type { Chat } from '../../src/chat/chat.ts';
 import { registerGatherCommands } from '../../src/chat/commands.ts';
 import { asked } from '../../src/chat/commands-get.ts';
 import { ObtainController, targetsText } from '../../src/chat/commands-kit.ts';
-import { plural } from '../../src/chat/style.ts';
+import { plural } from '../../src/core/style.ts';
 import { silentLogger } from '../../src/log.ts';
 import type { Tree } from '../../src/skills/index.ts';
 import { junkOf, ownsElytra } from '../../src/skills/inventory/junk.ts';

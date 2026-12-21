@@ -1,7 +1,7 @@
 // the `!get` catalog (skills/items/catalog.ts) and the !get controller (chat/commands-get.ts) on fakes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetController, startLine } from '../../src/chat/commands-get.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import { categories, CATEGORY_ITEMS, commandFor, DEFAULT_COUNTS, entryFor, lookup, minedItem, parseGetArgs, unknownReply } from '../../src/skills/items/catalog.ts';
 import type { Process } from '../../src/tasks/process/manager.ts';
 

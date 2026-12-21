@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { events } from '../../../src/events/bus.ts';
 import type { BotEvent } from '../../../src/events/registry.ts';
-import { currentScope, inScope, newScope } from '../../../src/chat/scope.ts';
+import { currentScope, inScope, newScope } from '../../../src/core/scope.ts';
 import { BuildProcess } from '../../../src/tasks/process/build.ts';
 import { FarmProcess } from '../../../src/tasks/process/farm.ts';
 import { FoodProcess } from '../../../src/tasks/process/food.ts';

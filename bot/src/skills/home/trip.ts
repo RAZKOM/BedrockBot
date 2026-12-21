@@ -17,14 +17,14 @@
 // The trip runs inside the job's process (the stash step, tasks/process/stashStep.ts, or the farm's own loop): a
 // pre-emption (flee, night, `!pause`) moves the manager's control, which cancels the trip (chat/commands-home.ts, as
 // the stash step's), and the job checks again when it has the body back.
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ScanReport, UnloadReport } from './logistics.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** After a trip home fewer free slots than this: the trip did not help (the rest is kit), the job ends. */
 export const TRIP_MIN_FREE = 4;
 /** The estimate of the unload itself (s): measured 2.2 to 6.9 s for 10 stacks, more for a full inventory and boxes. */

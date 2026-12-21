@@ -25,7 +25,7 @@ import { MilkController, milkReply } from '../tasks/process/milk.ts';
 import { craftControlOf } from './commands-craft.ts';
 import { foodControllerOf, foodExtrasOf, isChoreTime, penCrossDeps } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface MilkCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */

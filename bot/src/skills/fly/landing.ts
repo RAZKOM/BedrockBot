@@ -49,7 +49,7 @@ import type { RouteGrid } from './route/grid.ts';
 import { planLandingRoute, type LandingRouteSpec } from './route/landing.ts';
 import { routeClock, type KitBurn } from './route/types.ts';
 import type { Planner } from './route/tracker.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** A cell of the live world model as the search sees it. */
 export interface CellBlock {

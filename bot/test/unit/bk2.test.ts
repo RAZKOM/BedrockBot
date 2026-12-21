@@ -7,7 +7,7 @@
 // 13.5 s for 2.5 minutes. F8: 8 of 11 phantom episodes ended `it dives into reach before the release` 0.25 to 0.8 s in.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GetController, type GetStock } from '../../src/chat/commands-get.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import { bowGearSlots, bowScore, bowTarget, DIVE_SPEED, ENCH_INFINITY, ENCH_POWER, phantomShot, type BowView } from '../../src/skills/combat/bow.ts';
 import type { UnloadReport } from '../../src/skills/home/logistics.ts';
 import { planUnload, type UnloadSlot } from '../../src/skills/home/unloader.ts';

@@ -19,7 +19,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { Vec3 } from '../../world/types.ts';
 import type { Goal } from '../nav/goals.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { areaChunks, chunkKey, keyChunk, gamemodeCommand, isSpectator, MAX_ROUNDS, modeWord, planStops, restoreCommands, scanSendable, STOP_Y, timeWords, TP_FIXED_S, tpCommand, type ChunkXZ, type ScanArea, type ScanMethod, type ScanSave, type Stop } from './plan.ts';
 
 /** How long a stop waits for its chunks (measured on BDS: the whole disc of 10 chunks in 3 s after a /tp). */

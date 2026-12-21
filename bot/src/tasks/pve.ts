@@ -75,8 +75,8 @@ import { failed as failedResult, skillResult, type JobResult } from './process/r
 import type { Progress } from './process/watchdog.ts'; // decision 0152
 import { checkTrip, longTrip, needsPrep, prepareTrip, type PrepPhase, type TripCheck, type TripKit, type TripStock } from './process/readiness.ts';
 import { PlayerLocator } from './process/locator.ts';
-import { plural } from '../chat/style.ts';
-import { tripOwn } from '../chat/trip-stop.ts';
+import { plural } from '../core/style.ts';
+import { tripOwn } from '../core/trip-stop.ts';
 import { durationText } from '../events/registry.ts'; // Track M13: the shell's lines
 import { isNight } from './night.ts'; // Track M12: the bare night's shell
 
@@ -1046,7 +1046,7 @@ export class PveController {
    */
   flightStrike: (() => boolean) | undefined;
   /**
-   * Track FR6 (decision 0012 addendum): the trips (`!fly`, `!goto`, `!come`: chat/trip-stop.ts) stopped, wired by
+   * Track FR6 (decision 0012 addendum): the trips (`!fly`, `!goto`, `!come`: core/trip-stop.ts) stopped, wired by
    * chat/commands-fly.ts: between two of a trip's steps no process holds the body, and its next step started after a
    * `!stop`. Returns the lines of the trips stopped (`the trip to home (walking out to open sky to take off)`).
    */

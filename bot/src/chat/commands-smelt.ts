@@ -24,7 +24,7 @@ import { cookerTakes, PLANNED_SMELTS, SMELTS, smeltableCounts, smeltInputsOf } f
 import { planWords, Smelter, type SmelterPlan } from '../skills/food/smelter.ts';
 import { cookerWeight } from '../skills/food/split.ts';
 import { secondsWords } from '../tasks/xp-plan.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { buildKindsOf, buildNeedOf } from '../tasks/process/build.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { FURNACE_RECALL, placedOf } from '../skills/items/placed.ts';
@@ -41,7 +41,7 @@ import type { ChestRecord } from '../world/cache/chests.ts';
 import { homeControlOf } from './commands-home.ts';
 import { NightProcess } from '../tasks/process/night.ts';
 import { JOB_HOME_AT, JOB_HOME_MAX } from '../tasks/pve.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** Cobblestone the automatic furnace leaves carried (the night shell's 10 cells and a few pillars: the stone kit's 16). */
 export const FURNACE_KEEP_COBBLE = 16;

@@ -5,8 +5,8 @@
 // first`) at the verbose level, so the bot stood idle with no line the owner could see.
 import { describe, expect, it } from 'vitest';
 import { BUILD_REFUSED, BuildController, withFetch, type BuildHost } from '../../src/chat/commands-build.ts';
-import type { TagLike } from '../../src/chat/levels.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { TagLike } from '../../src/core/levels.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import { silentLogger } from '../../src/log.ts';
 import { PRESETS_DIR, presetPath, shippedPresets } from '../../src/skills/build/design/presets.ts';
 import { loadStructure } from '../../src/skills/build/formats/index.ts';

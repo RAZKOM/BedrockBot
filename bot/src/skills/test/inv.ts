@@ -21,7 +21,7 @@
 // slots (empty or restorable) are the preset's.
 import type { ItemStack } from '../../world/types.ts';
 import { itemDisplayName, itemEnchants } from '../../world/inventory.ts';
-import { wireSize } from '../../chat/style.ts';
+import { wireSize } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { isShulkerBox, shulkerContents } from '../container/chest.ts';
 import { maxDurability } from '../survival/tools.ts';

@@ -16,7 +16,7 @@
 //      changed (world/repair.ts), a goto from there arrives, or the body is moved away.
 import type { SkillResult } from '../types.ts';
 import type { Vec3 } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const HELD_CORRECTIONS = 20;
 export const HELD_GAP_TICKS = 60;

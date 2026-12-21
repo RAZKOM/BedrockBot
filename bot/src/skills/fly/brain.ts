@@ -92,7 +92,7 @@ import { GuideFollower } from './learn/follow.ts';
 import { entrySaid, guideLength, guideSaid, type Guide } from './learn/guide.ts';
 import { ENTRY_JOIN, EntryFlier, entryJoin } from './learn/entry.ts';
 import { clearGround, clearOfCreepers, LAND_MOBS, touchdownThreat, type CreeperTrack, type LandMob } from './landmobs.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { descentUses, groundRound, ROCKET_RISE, ROCKET_USES, useShare, UsesCount, WEAR, wornLimitAt } from './wear.ts'; // useShare
 
 /** `route`: the RouteTracker flies the last blocks onto a route landing (docs/dev/flight-routes.md "Route landings and takeoffs"). */

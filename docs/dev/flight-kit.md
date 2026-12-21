@@ -881,7 +881,7 @@ mend is weighed against the walk alone. The plan is logged once a goal (`fly: th
 Files: `tasks/xp-plan.ts` (`tripPlan`, `tripMendLine`, `XP_TRIP_NEAR`, `nearOffers`), `tasks/process/mend.ts`
 (`XpOffer.walk` by source, `MendPlan.near`, `TripMendProcess`), `tasks/process/readiness.ts` (`TripMend`,
 `TripStock.tripMend` / `mendFor`), `chat/commands-mend.ts` (`tripMend`, `mendFor`), `chat/commands-fly.ts`
-(`coverShort`, `mendFirst`, `mendWins`, `mendThenFly`), `chat/trip-stop.ts` (`inside`). Tests: unit xp2.test.ts,
+(`coverShort`, `mendFirst`, `mendWins`, `mendThenFly`), `core/trip-stop.ts` (`inside`). Tests: unit xp2.test.ts,
 fly.test.ts "Track XP2", fr8.test.ts, skills/fly-fr8.test.ts; e2e xp-sources.test.ts `XP_PROBE=trip` (bds-farm).
 
 ### Unbreaking at the takeoff

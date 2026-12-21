@@ -15,7 +15,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Vec3 } from '../../connection/types.ts';
 import { bareType, classify, entityFeet } from '../../skills/combat/hostiles.ts';
 import type { EntityInfo } from '../../world/types.ts';
-import { roleAllows, type Role } from '../../chat/roles.ts';
+import { roleAllows, type Role } from '../../core/role.ts';
 import type { HealthRoute } from '../map/routes.ts';
 import { LIVE_ENTITIES } from '../map/data.ts';
 import { principalOf } from './auth.ts';

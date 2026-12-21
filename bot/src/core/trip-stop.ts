@@ -13,8 +13,8 @@
 //   });
 //   trips.stop();                              // every trip running: ['the trip to home (walking out ...)']
 //
-// The trip rides on Node's AsyncLocalStorage (as chat/scope.ts does with the command), so every await and timer of
-// the chain carries it. What runs in another command's scope or in none (chat/scope.ts inScope / outsideScope: the
+// The trip rides on Node's AsyncLocalStorage (as core/scope.ts does with the command), so every await and timer of
+// the chain carries it. What runs in another command's scope or in none (core/scope.ts inScope / outsideScope: the
 // process manager runs every process there) leaves the trip: a chore the chain's walk resumed is no part of it.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -120,7 +120,7 @@ export function tripOwn(stop: () => void, done: Promise<unknown>): void {
   void done.then(off, off);
 }
 
-/** Run `fn` outside every trip (chat/scope.ts: code run in a command's scope or in none is no trip's). */
+/** Run `fn` outside every trip (core/scope.ts: code run in a command's scope or in none is no trip's). */
 export function outsideTrip<T>(fn: () => T): T {
   return store.exit(fn);
 }

@@ -31,7 +31,7 @@ import { silentLogger, type Logger } from '../../log.ts';
 import type { SkillResult } from '../../skills/types.ts';
 import { findBeds, inSleepWindow, type BedWorld, type SleepController, type SleepResult } from '../../skills/survival/sleep.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** Retry delay after a refusal (monsters near, not night yet) or a failed walk. */
 export const BED_RETRY_MS = 20_000;
 /** Failures per night before the beds are given up until the next night. */

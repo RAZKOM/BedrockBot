@@ -4,7 +4,7 @@
 // melts checked once more before `done` within a bound, and the cells by a strong block light counted.
 import { readFileSync } from 'node:fs';
 import { BuildController, type BuildHost } from '../../../src/chat/commands-build.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { ProcessManager } from '../../../src/tasks/process/manager.ts';
 import { describe, expect, it } from 'vitest';

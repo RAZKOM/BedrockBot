@@ -17,7 +17,7 @@
 import { events, type EventBus } from '../events/bus.ts';
 import { clipText, durationText } from '../events/registry.ts';
 import { silentLogger, type Logger } from '../log.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 export interface AskChoice {
   /** The word `!answer` takes (`retry`); lower case, no spaces. */

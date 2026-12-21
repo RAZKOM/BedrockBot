@@ -16,7 +16,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import type { Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';
 
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 /** Home or the shelter farther than this (blocks, level): no walk (the bot guards itself where it is, as before). */
 export const HEAL_FAR = 400;
 /** Within this of the place (blocks, level) the bot is there. */

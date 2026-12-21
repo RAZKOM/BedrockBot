@@ -10,10 +10,10 @@ import type { CommandDeps } from '../tasks/process/deps.ts';
 import { FIRST_SETTINGS, type HelpSettings } from './help.ts';
 import { richSettings } from './help-rich.ts'; // chat style (docs/chat-style.md)
 import { commandRequestPacket } from './route.ts';
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
 import { foodLow, healthLow, vitalsOf } from './vitals.ts'; // health and food in words (docs/survival.md)
 import { WOOD_KINDS, woodKindOf } from '../skills/items/catalog.ts'; // Track RF11: `!gather n more oak`
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 import { ruleTagShort } from '../skills/nav/reach.ts'; // Track RF56: `!home go`'s why in RF55's words
 
 export { commandRequestPacket }; // kept for the importers that knew it from here

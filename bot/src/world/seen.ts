@@ -16,7 +16,7 @@
 // finds none in an area it has not seen does not wait its long back-off: it looks again at its next check (the bot
 // arrives, the view fills), or walks there first.
 import type { Vec3 } from './types.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** Blocks (horizontal) from the bot within which the server sends the mobs: a second player was tracked at 70 and not at 80 (decision 0018). */
 export const ENTITY_VIEW = 64;

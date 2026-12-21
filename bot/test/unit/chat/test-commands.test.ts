@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CMD_REFUSED, MAX_RUNS, parseSlash, parseTestArgs, recordFileName, resolveKit, testControlOf, testsDirOf } from '../../../src/chat/commands-test.ts';
 import { settingGroups } from '../../../src/chat/help.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import type { Vec3 } from '../../../src/connection/types.ts';
 import { respawnClaimed } from '../../../src/skills/test/recovery.ts';
 import { heldBySave, saveGuardOf } from '../../../src/skills/test/guard.ts';

@@ -4,7 +4,7 @@
 // with 51 bows in the home chests, and nothing at home took a bow when none was carried.
 import { describe, expect, it } from 'vitest';
 import { GetController, type GetStock } from '../../src/chat/commands-get.ts';
-import type { ChatLine } from '../../src/chat/text.ts';
+import type { ChatLine } from '../../src/core/text.ts';
 import type { ScanReport, UnloadReport } from '../../src/skills/home/logistics.ts';
 import { ProcessManager, type Process } from '../../src/tasks/process/manager.ts';
 import { BOW_BACKOFF_MS, HomeChore, type HomeRunner } from '../../src/tasks/process/unload.ts';

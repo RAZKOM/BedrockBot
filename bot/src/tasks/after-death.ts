@@ -38,7 +38,7 @@ import { dimensionWords } from '../chat/commands-nav.ts';
 import { gearKey } from '../skills/inventory/owned.ts';
 import { itemsOfKind } from '../skills/collect/sweep.ts';
 import type { CollectOptions, CollectResult } from '../skills/collect/collect.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import type { EntityInfo, ItemStack, Vec3 } from '../world/types.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus } from './process/manager.ts';

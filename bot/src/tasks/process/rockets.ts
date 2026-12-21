@@ -23,7 +23,7 @@ import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type St
 import { choreStart, cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** A hostile this near that can reach the bot or shoot it (tasks/mend-threat.ts choreThreat, Track CT1): the chore does not start. */
 export const ROCKETS_THREAT = 16;

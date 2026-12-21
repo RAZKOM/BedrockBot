@@ -14,7 +14,7 @@ import { NavGrid } from '../../../src/skills/nav/grid.ts';
 import { BIG_SEARCH, EXPLAIN_MAX_SEARCHES, FRONTIER_MAX_LEGS, OFF_PATH_LOOP } from '../../../src/skills/nav/navigator.ts';
 import { EXPLAIN_WEIGHT, REACH_RULES, RELAXED_DIG_BLOCKS, RELAXED_THROWAWAY, RULE_WORDS, causeTag, causeWords, goalCells, goalNeedsPlace, goalSealed, relaxOptions, rulesOnPath, sealedPocket } from '../../../src/skills/nav/reach.ts';
 import { fallPolicy } from '../../../src/skills/fall/policy.ts';
-import { wireSize } from '../../../src/chat/style.ts';
+import { wireSize } from '../../../src/core/style.ts';
 import { GenWorld, flatGen } from './genworld.ts';
 
 const POLICY = fallPolicy({ enabled: true, health: 20, healthKnown: true, absorption: 0, margin: 8, epf: 0, burning: false, hostileDistance: Infinity, bucket: false, clutchOn: false, waterWorks: true, clutchMax: 40 })!;

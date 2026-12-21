@@ -57,7 +57,7 @@ import { DEFAULT_JUNK } from '../survival/keeper.ts';
 import { classify } from '../terrain/classify.ts';
 import { DEFAULT_THROWAWAY, DIG_SETTLE_TICKS } from '../nav/actions.ts';
 import { durabilityLeft, hasMending } from '../survival/tools.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export type MineState = 'idle' | 'scan' | 'walk' | 'dig' | 'collect' | 'waiting' | 'paused' | 'done' | 'none_left' | 'low_health' | 'no_pickaxe' | 'stopped' | 'failed';
 

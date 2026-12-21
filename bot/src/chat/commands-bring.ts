@@ -46,11 +46,11 @@ import type { Sender } from './chat.ts';
 import { getControllerOf } from './commands-get.ts';
 import { homeControlOf } from './commands-home.ts';
 import { keepBoxNameOf, notCarriedBoxSlots } from '../skills/home/boxing.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 import { flightKitMemoryOf } from '../skills/fly/kit.ts';
 import { sessionWords } from '../skills/home/ender.ts'; // Track EC1 // the slot `!fly box` named
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
-import { currentScope, inScope, type CommandScope } from './scope.ts'; // Track RF35: a waiting bring starts in its own command's scope
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
+import { currentScope, inScope, type CommandScope } from '../core/scope.ts'; // Track RF35: a waiting bring starts in its own command's scope
 
 export interface BringExtra {
   logger?: Logger | undefined;

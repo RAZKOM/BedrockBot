@@ -14,7 +14,7 @@
 //                Touch pickaxe in hand (the Digger refuses any other dig of an ender chest: a plain pickaxe breaks it
 //                into 8 obsidian); a Mending elytra never goes in (`enderRefusal`); an eye of ender is never an
 //                ingredient but of an ender chest (`ingredientOnlyFor`), and one is crafted only when asked.
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import type { BlockInfo, ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
 import type { CollectOptions, CollectResult } from '../collect/collect.ts';

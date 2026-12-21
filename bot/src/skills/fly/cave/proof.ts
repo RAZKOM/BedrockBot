@@ -17,7 +17,7 @@ import { gridOfSnapshot, snapshotGrid, SNAPSHOT_MAX, type GridSnapshot } from '.
 import { BURN, type KitBurn } from '../route/types.ts';
 import { flyWindow, type WindowRun } from './bench.ts';
 import { CAVE_STYLE, caveStretchOptions, type CaveStyle } from './style.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The burns a window is proven over: the nominal, the shortest and the longest (F0's range). */
 export const PROOF_BURNS: readonly number[] = [BURN.nominal, BURN.min, BURN.max];

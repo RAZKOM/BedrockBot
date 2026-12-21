@@ -15,7 +15,7 @@ import type { FarmOptions, FarmState } from '../../skills/farm/farmer.ts';
 import type { FarmPlotJob, PlotJobDeps } from '../../skills/farm/setup.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** The chore works a farm whose middle is within this many blocks of the bot. */
 export const FARM_CHORE_RANGE = 64;
 /** Ripe crops that start a harvest whatever the food carried (or a quarter of the crops when that is fewer). */

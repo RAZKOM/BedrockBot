@@ -17,7 +17,7 @@
 //   if (s) manager.stop(p, 'stalled');       // s.why: `nothing changed for 10 min since 14:02 (walking to ...): ...`
 import type { Vec3 } from '../../connection/types.ts';
 import { durationText } from '../../events/registry.ts';
-import { cutWords } from '../../chat/style.ts';
+import { cutWords } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 
 /** A process's own progress signal. */

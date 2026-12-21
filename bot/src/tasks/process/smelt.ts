@@ -12,7 +12,7 @@
 //   rules (Smelter.placeOne) and picks it up after the smelt (`pickOne`); the end line counts the cookers that smelted;
 //   a smelt whose input left the inventory before it went in says so.
 // Both are user processes (priority 40): guard, flee and night pre-empt them; a resume goes on with what is left.
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { Logger } from '../../log.ts';
 import type { CookOptions, CookResult } from '../../skills/food/cook.ts';
 import type { FurnaceResult } from '../../skills/food/furnace.ts';

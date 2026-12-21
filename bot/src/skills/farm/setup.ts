@@ -24,7 +24,7 @@ import { cropOf, FARMLAND } from './crops.ts';
 import { HOES, type FarmOptions, type FarmState } from './farmer.ts';
 import { clearCell, isWater, seedPlant, TILLABLE, type PlotSite } from './plot.ts';
 import { searchLegs, surfaceSource, WATER_POOL_LINK, WATER_POOLS, WATER_SEARCH_MS, WATER_SEARCH_STEP, WATER_SEEN, waterPools, type WaterLookDeps, type WaterPool } from './water.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Grass this far from the plot's middle (x, z; 6 up and down) is broken for seeds. */
 export const SEED_RANGE = 24;

@@ -26,10 +26,10 @@ import { senderLabel, type OwnerConfig, type Sender } from './chat.ts';
 import { obtainControlOf } from './commands-kit.ts';
 import { mendControlOf } from './commands-mend.ts';
 import { askBoxOf } from './commands-ask.ts';
-import type { ChatLine } from './text.ts';
+import type { ChatLine } from '../core/text.ts';
 import { obtainResult, type JobResult } from '../tasks/process/result.ts'; // decision 0150
 import { registerBrake } from '../tasks/brake.ts'; // decision 0152
-import { currentScope } from './scope.ts';
+import { currentScope } from '../core/scope.ts';
 import { queuedLineRefusal } from './roles.ts'; // decision 0155: a queued line is checked against the adder's role
 
 const queues = new WeakMap<object, JobQueue>();

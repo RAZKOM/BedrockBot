@@ -75,7 +75,7 @@ import { booksOf } from '../enchant/table.ts'; // Track ST1: the enchanted books
 import { itemDisplayName } from '../../world/inventory.ts'; // Track EV1: a box with a name is never the vault's spare
 import { BOX_SLOTS, carriedBoxes, carriedSpares, isKeptBox, keepNameOf, MAX_BOX_STEPS, MAX_FILL_STEPS, MAX_TIDY_STEPS, namedBoxesWord, notCarriedBoxSlots, placesExactly } from './boxing.ts'; // Track AV
 import { DEFAULT_THROWAWAY_MIN, THROWAWAY_BLOCKS } from '../survival/keeper.ts';
-import { cutWords, plural, wireSize } from '../../chat/style.ts';
+import { cutWords, plural, wireSize } from '../../core/style.ts';
 import { codeWords } from '../../chat/code-words.ts'; // Track RF55
 import { exchangeFor } from '../container/exchange.ts';
 import { dropFirst } from '../container/stash.ts'; // the junk the stash drops first is never boxed at unload either

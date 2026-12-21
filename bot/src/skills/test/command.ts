@@ -15,7 +15,7 @@
 // MAX_PER_MINUTE a minute, refuses a command over route.ts SLASH_MAX bytes (511 makes the server drop the connection),
 // and logs every command with its result.
 import { commandRequestPacket, SLASH_MAX } from '../../chat/route.ts';
-import { wireSize } from '../../chat/style.ts';
+import { wireSize } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 
 /** Wait this long for a command's answer. */

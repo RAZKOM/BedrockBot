@@ -166,7 +166,7 @@ the footer showed event kinds (`ask.asked`). And the follow window took whatever
    more coordinate lines; a long `;` line a bulleted list under its head; a `head: key value, ...` line of 5 or more
    pairs the head with the pairs a few to a row. The rules go by the shape of a line, never by command, so a new
    command needs nothing.
-4. **Attribution** (`chat/scope.ts`): every command line `Chat.handle` runs gets a scope (an id, where it came from,
+4. **Attribution** (`core/scope.ts`): every command line `Chat.handle` runs gets a scope (an id, where it came from,
    the line) carried by `AsyncLocalStorage`. Reply closures re-enter their scope; the process manager runs a user
    process's calls in the scope it was added in, an automatic process's in none; `sayKept` keeps the scope a line was
    said in; a step a command dispatches stays in its scope; the queue opens one per job. The Discord bot keeps, for

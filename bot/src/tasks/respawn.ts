@@ -18,7 +18,7 @@ import type { AnyPacket, Vec3 } from '../connection/types.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { eyeToFeet } from './echo.ts';
 
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 export interface DeathRecord {
   n: number;
   ts: string;

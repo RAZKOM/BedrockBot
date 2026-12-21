@@ -23,7 +23,7 @@ import { assumedTop, type TerrainQuery } from './terrain.ts';
 import type { TakeoffRoute } from './route/takeoff.ts';
 import { routeClock } from './route/types.ts';
 import { BURN_PLAIN, proofBurns, proofDuds, proofMixes, searchProofBurns } from './burn.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** The ledge's fall corridor: no solid at the body's height (feet .. head + 1) this many blocks out along the heading, a block either side. */
 export const LEDGE_CORRIDOR = 10;

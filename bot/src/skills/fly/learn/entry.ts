@@ -37,7 +37,7 @@ import { boxClear, sweep, type RouteGrid } from '../route/grid.ts';
 import { FOLLOW_MARGIN, GuideFollower, type FollowBody } from './follow.ts';
 import { entrySaid, guideHead, guideLength, guideNearest, guidePoint, guideTail, type Guide } from './guide.ts';
 import type { GuideMatch } from './match.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The hand-over window ends this far before the line's last open sky (blocks along it): a body off the line comes onto it in the open, not in the mouth. */
 export const ENTRY_WINDOW_END = 20;

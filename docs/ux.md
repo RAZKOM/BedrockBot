@@ -14,10 +14,10 @@ Decision record: [decisions/0034-ux-tiers-help-modes.md](decisions/0034-ux-tiers
 | `bot/src/chat/help.ts` | `FRONT_DOOR`, `GROUP_ORDER`, `splitHelp`, `frontHelp` / `allHelp` / `commandHelp` / `settingsHelp` / `helpReplies`, `SETTING_GROUPS`, `hintFor` (the three rules) |
 | `bot/src/chat/modes.ts` | `!mode`, `MODE_CHANGES`, `modeValues` / `currentMode` / `modeLine` / `applyMode`; `registerUxCommands` (one entry in tasks/registry.ts: `!mode`, `!help settings`, the hints, the welcome) |
 | `bot/src/chat/welcome.ts` | `attachWelcome`, `welcomeLines`, `welcomeVersion` (the package version) |
-| `bot/src/chat/levels.ts` | message levels, channels, topics, `!verbose` (chat-style.md "Levels and channels") |
+| `bot/src/core/levels.ts` | message levels, channels, topics, `!verbose` (chat-style.md "Levels and channels") |
 | `bot/src/chat/commands*.ts`, `health/panel/index.ts` | one line per command: `tier` / `group` / `example` / `auto` |
 | `bot/src/config/settings.ts` | `lastWelcomed` (text, default `none`); `chatColor`, `chatLines`, `chatVia` (chat style, off by default) |
-| `bot/src/chat/style.ts`, `help-rich.ts`, `commands-style.ts`, `route.ts` | colours, multi-line help and `!set` blocks, `!colors`, the `/tellraw` route: **[chat-style.md](chat-style.md)** (read it before you print more than one line) |
+| `bot/src/core/style.ts`, `help-rich.ts`, `commands-style.ts`, `route.ts` | colours, multi-line help and `!set` blocks, `!colors`, the `/tellraw` route: **[chat-style.md](chat-style.md)** (read it before you print more than one line) |
 | `bot/src/nl/plan.ts`, `prompt.ts`, `executor.ts` | the `answer` step (`isTalk`), its rules and two examples |
 | `bot/src/health/panel/state.ts`, `routes.ts`, `page.ts` | `buildPanelHelp`, `GET /api/help`, the Help section |
 | `bot/test/unit/chat/ux.test.ts` | unit tests (real afk registry, fakes) |

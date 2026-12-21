@@ -5,7 +5,7 @@
 // seen ore left, low health, no pickaxe) or with `!mine stop` / `!stop` / a `!farm`. A death drops it.
 // while the job explores for more ore (nothing known, below n) the status line says so with the
 // round and the blocks dug (`mine iron_ore 212/1000: exploring (round 3, 420 blocks)`).
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import { minedCount, type MineOptions, type MineState, type MineTask } from '../../skills/mine/miner.ts';
 import { minedItem } from '../../skills/items/catalog.ts';
 import { branchSkipOf } from '../../skills/mine/branch.ts';
@@ -14,7 +14,7 @@ import { StashStep } from './stashStep.ts'; // the stash step, shared with the q
 import type { Vec3 } from '../../world/types.ts';
 import { counted, reasonWords, type JobResult } from './result.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** What to do when branch mining was not started (skills/mine/branch.ts branchSkipOf). */
 function exploreAdvice(skip: string): string {
   if (skip.startsWith('emerald')) return 'bring me up into the mountains, then run it again';

@@ -10,7 +10,7 @@
 // or setting shows up with the right heading without anyone touching this file.
 import { formatSettingValue, SETTING_KEYS } from '../config/settings.ts';
 import { byGroup, byKind, FIRST_SETTINGS, FOOTER, KIND_HEADING, placeLabel, shownGroups, type CommandInfo, type HelpOptions, type HelpSettings } from './help.ts';
-import { Doc, type StyleMode } from './style.ts';
+import { Doc, type StyleMode } from '../core/style.ts';
 
 export interface RichHelpOptions extends HelpOptions {
   mode: StyleMode;

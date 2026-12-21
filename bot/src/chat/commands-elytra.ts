@@ -22,7 +22,7 @@ import type { TripStock } from '../tasks/process/readiness.ts';
 import { isChoreTime } from './commands-food.ts';
 import { homeAreaOf, homeControlOf } from './commands-home.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface ElytraCommandExtra {
   /** World clock (tasks/night.ts WorldClock): the chore runs by day. Unknown time counts as day. */

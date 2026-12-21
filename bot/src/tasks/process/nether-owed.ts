@@ -19,7 +19,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { silentLogger, type Logger } from '../../log.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import type { ItemStack } from '../../world/types.ts';
 import { portalMemoryData, sameStack, stackId, type PortalMemoryData, type StackId } from '../nether-trip.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus } from './manager.ts';

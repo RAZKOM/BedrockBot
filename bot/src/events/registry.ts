@@ -8,7 +8,7 @@
 // docs/events.md, one line of doc, a zod schema, a formatter), regenerate the table in docs/events.md
 // (the guard test prints it), then one emit line at the seam. Never rename a kind: stored lines keep it.
 import { z } from 'zod';
-import { cutWords } from '../chat/style.ts';
+import { cutWords } from '../core/style.ts';
 import { ENDED_BY } from '../tasks/process/result.ts';
 
 export const SEVERITIES = ['info', 'notable', 'alert'] as const;

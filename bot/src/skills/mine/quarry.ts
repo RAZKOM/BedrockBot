@@ -56,7 +56,7 @@ import type { GotoOptions, SkillResult } from '../types.ts';
 import { carriesPickaxe, carriesTorch, dirFromYaw, placeTorch, TORCH_EVERY, TORCH_RESTOCK, turnRight, type Dir } from './branch.ts';
 import { climbTo, type TunnelWorld } from './tunnel.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 export interface Box {
   min: Vec3;
   max: Vec3;

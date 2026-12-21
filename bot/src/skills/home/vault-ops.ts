@@ -21,7 +21,7 @@ import { carriedBoxes, carriedSpares } from './boxing.ts';
 import { enderRefusal, type EnderMemory, type EnderOps, type EnderSessionOptions } from './ender.ts';
 import { ELYTRA, readLedger, themeBox, vaultDiff, type KitNeed, type VaultDiff, type VaultLedger, type VaultStep, type VaultTheme } from './vault.ts';
 import type { VaultKit } from './vault-kit.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** A spare elytra goes into the vault with at least this share of its uses left. */
 export const ELYTRA_VAULT_SHARE = 0.5;

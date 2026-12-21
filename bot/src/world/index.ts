@@ -28,7 +28,7 @@ import { DimensionWatcher } from './dimension.ts';
 import { CreditsWatcher } from './credits.ts';
 import { InventoryResync } from './resync.ts';
 import { BlockRepair } from './repair.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 export const EYE_HEIGHT = 1.62;
 

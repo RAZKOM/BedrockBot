@@ -72,7 +72,7 @@ of a word (`120 whea`). `!chests scan` with no home said `chests: no home set` a
    - `!test goto` and the plan steps count all three replies as the end of the walk.
 2. **A reply that says nothing was set or known fails.** `<x>: no home set` and `<x>: I know no ...` are failure
    words for a command that only answers.
-3. **One way to shorten a line** (`chat/style.ts cutWords`): after a whole word, or a whole list item (`, ` or `; `)
+3. **One way to shorten a line** (`core/style.ts cutWords`): after a whole word, or a whole list item (`, ` or `; `)
    when that loses at most 24 characters more, then `...` and every bracket the cut left open closed. The chat's reply
    limit, the wire limit (in bytes), the job's why and end line (200), the events' texts, the panel's notes, the
    Discord messages and buttons, the watchdog's and the retries' words, the help lines and the plan's lines all use

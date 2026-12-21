@@ -9,8 +9,8 @@ import { dirname, join } from 'node:path';
 import type { Logger } from '../log.ts';
 import { pathLine, PathRecorder, validPathName, type LearnedPath } from '../skills/fly/learn/recorder.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import type { TagLike } from './levels.ts'; // a line's level (decision 0151)
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import type { TagLike } from '../core/levels.ts'; // a line's level (decision 0151)
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 export interface LearnExtra {
   /** Where the paths go (tests: a temp dir); default <dir of the settings file>/paths, or BEDROCKBOT_PATHS_DIR. */

@@ -32,9 +32,9 @@ import { FLOOR_STOP, HIGH_CRUISE_Y, highCruiseWanted, UNKNOWN_SLACK } from '../.
 import { ARRIVE_NEAR, arrivalOver, groundRound, isTripCoverLine, stopShape, tripCover, tripCoverLine, WEAR } from '../../skills/fly/wear.ts'; // arrivalOver
 import type { SkillResult } from '../../skills/types.ts';
 import { BaseProcess, PRIORITY, type Process, type ProcessKind, type ProcessStatus, type StopReason } from './manager.ts';
-import { at as atLevel } from '../../chat/levels.ts'; // a line's level (decision 0151)
+import { at as atLevel } from '../../core/levels.ts'; // a line's level (decision 0151)
 import { failed, skillResult, type JobResult } from './result.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { takeoffHealthWhy } from '../../skills/fly/health.ts'; // decision 0168
 
 /** The flight in the air outranks flee (100): nothing pre-empts a glide. */

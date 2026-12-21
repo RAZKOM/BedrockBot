@@ -15,7 +15,7 @@
 //     (landmobs.ts): never inside a creeper's range, away from the rest;
 //   - it never lands because the health is low (a flight's own rule, tasks/process/fly.ts): the health is why it flies.
 import type { LandMob } from './landmobs.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const FLEE_FLY = Object.freeze({
   /** Loose rockets a flee needs before it takes off. */

@@ -5,7 +5,7 @@
 // work clock (watchdog.ts WorkWatch through ProcessManager.watchWork): at 30 min, again every 30 min, the over line,
 // held time not counted and said when the hold itself lasts 30 min, nothing for a job that works.
 import { describe, expect, it } from 'vitest';
-import { inScope, newScope, type CommandScope } from '../../../src/chat/scope.ts';
+import { inScope, newScope, type CommandScope } from '../../../src/core/scope.ts';
 import { EventBus } from '../../../src/events/bus.ts';
 import type { BotEvent } from '../../../src/events/registry.ts';
 import { noteFor } from '../../../src/health/panel/notes.ts';

@@ -38,13 +38,13 @@ import type { ManyOptions, ManyResult, PlaceOptions, PlaceResult } from '../plac
 import { closestDistance, cornerDistance, SERVER_CLICK_REACH } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { ClickResult } from './click.ts';
-import type { TagLike } from '../../chat/levels.ts';
+import type { TagLike } from '../../core/levels.ts';
 import type { TripJob, TripResult } from '../home/trip.ts';
 import type { OtherTrample, TrampleOutcome } from './trample.ts';
 import { FarmlandMemory, type FarmlandRecord } from '../../world/cache/farmland.ts'; // Track RF45
 import { BONE_MEAL, CROPS, FARMLAND, FARM_ITEMS, SEEDS, cropOf, fieldCell, posKey, scanField, type CropDef, type FieldCell, type FieldScan } from './crops.ts';
 import { aboutText, emptyField, FIELD_MAX, FIELD_RANGE, floodField, planRoute, routeSeconds, type ColumnKind, type Field, type RoutePlan, type StandOption } from './route.ts';
-import { cutWords, plural, wireSize } from '../../chat/style.ts';
+import { cutWords, plural, wireSize } from '../../core/style.ts';
 import { ExtraCrops, extraDone, extraLine, kindCounts, EXTRA_CROPS, type ExtraKind } from './extra.ts';
 import { heldBack, type UnloadSlot } from '../home/unloader.ts';
 import { chestNeighbours, chestPairOf } from '../home/discovery.ts';

@@ -4,7 +4,7 @@
 // Runs only with BDS_E2E=1:  BDS_E2E=1 pnpm --filter bot exec vitest run --project e2e chat-style
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chat } from '../../src/chat/chat.ts';
-import { strip } from '../../src/chat/style.ts';
+import { strip } from '../../src/core/style.ts';
 import { Connection } from '../../src/connection/connection.ts';
 import { silentLogger } from '../../src/log.ts';
 import { bdsCmd, connectObserver, E2E, isChatFrom, sleep, TARGET, VERSION, type Observer } from './chat-helpers.ts';

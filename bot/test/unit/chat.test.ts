@@ -2,9 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Chat, chatPacket, isOwner, KEPT_MAX, KEPT_MS, parseCommand, parseOwners, senderOf, type CommandEvent, type Sender } from '../../src/chat/chat.ts';
 import { formatStatus, registerBuiltinCommands } from '../../src/chat/commands.ts';
-import { currentScope, inScope, newScope, type CommandScope } from '../../src/chat/scope.ts';
-import type { TagLike } from '../../src/chat/levels.ts';
-import { parseText } from '../../src/chat/text.ts';
+import { currentScope, inScope, newScope, type CommandScope } from '../../src/core/scope.ts';
+import type { TagLike } from '../../src/core/levels.ts';
+import { parseText } from '../../src/core/text.ts';
 import { Metrics } from '../../src/connection/metrics.ts';
 import type { TextPacket } from '../../src/connection/types.ts';
 import { silentLogger } from '../../src/log.ts';

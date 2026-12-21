@@ -18,7 +18,7 @@ import { wireItemOf } from '../place/place.ts';
 import { useItemTransaction } from '../survival/eat.ts';
 import { burnRange } from './burn.ts';
 import { isRocket } from './kit.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** Ticks between two rockets (the item-use transaction must settle; the boost of one rocket lasts 12 to 18). */
 export const ROCKET_COOLDOWN = 4;

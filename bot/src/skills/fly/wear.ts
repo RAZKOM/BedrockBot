@@ -23,7 +23,7 @@ import { glideVelocity } from '../input/physics.ts';
 import { elytraMax } from './kit.ts';
 import { APPROACH_DISTANCE, APPROACH_HEIGHT, CLIMB_RUN, DEFAULT_CLEARANCE, DEFAULT_MARGIN, flightSeconds, GLIDE_RATIO, glideMargin } from './plan.ts';
 import { BUILD_TOP, FLOOR_AHEAD, UNKNOWN_SLACK } from './terrain.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export const WEAR = Object.freeze({
   /** Gliding ticks a use (the server's rule: one a second). */

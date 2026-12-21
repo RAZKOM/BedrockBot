@@ -18,7 +18,7 @@ import { testControlOf } from './commands-test.ts';
 import { NEEDS_OP } from '../skills/test/ops.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import type { Sender } from './chat.ts';
-import type { LineTag, TagLike } from './levels.ts';
+import type { LineTag, TagLike } from '../core/levels.ts';
 import { entityFeet, isPlayerEntity } from '../skills/combat/hostiles.ts';
 import { buildProgressFile, loadProgress } from '../skills/build/progress.ts';
 import { asBlockInfo, siteCellOf } from '../skills/build/design/site.ts';
@@ -122,7 +122,7 @@ import {
 import type { CommandDeps } from '../tasks/process/deps.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from '../tasks/process/manager.ts';
 import { done, failed, partial, reasonWords, stopped as stoppedResult, stopWhyOf, type JobResult } from '../tasks/process/result.ts';
-import { cutWords, plural } from './style.ts';
+import { cutWords, plural } from '../core/style.ts';
 
 /** Track B37: how long a job waits for a player who stands where its next blocks go before it ends. */
 export const PLAYER_WAIT_MS = 5 * 60_000;

@@ -34,7 +34,7 @@ import { FOLLOW_MARGIN, GuideFollower } from './follow.ts';
 import type { BurnRange } from '../burn.ts';
 import { GUIDE_STEP, guideLength, type Guide } from './guide.ts';
 import { OPEN_POINTS, OUT_AFTER } from './match.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** The flood's reach (blocks from the start, straight) and cells. */
 export const DRAW_RADIUS = 128;

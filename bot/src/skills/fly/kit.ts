@@ -10,7 +10,7 @@ import { DEFAULT_MEND_AT, durabilityLeft, hasMending, maxDurability, mendReserve
 import { isShulkerBox, shulkerContents, shulkerSlotsUsed } from '../container/chest.ts';
 import { renewalsWord } from '../items/anvil.ts';
 import type { ItemStack } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { ROCKETS_PER_CRAFT } from './rockets.ts';
 
 export const ROCKET = 'firework_rocket';

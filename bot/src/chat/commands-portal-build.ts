@@ -34,8 +34,8 @@ import { getControllerOf } from './commands-get.ts';
 import { waypointStoreOf } from './commands-nav.ts';
 import { queueFileOf } from './commands-queue.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import type { TagLike } from './levels.ts';
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import type { TagLike } from '../core/levels.ts';
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /** A preview waits this long for its `!portal yes`. */
 export const PORTAL_PREVIEW_MS = 5 * 60_000;

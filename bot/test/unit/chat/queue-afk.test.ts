@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { goalsOf, queueOf } from '../../../src/chat/commands-queue.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import type { QueueData } from '../../../src/tasks/queue.ts';
 import type { WalkingTask } from '../../../src/tasks/registry.ts';
 import { afkChat } from './afk-chat.ts';

@@ -14,7 +14,7 @@ import { planRoute } from './search.ts';
 import { checkRobust } from './robust.ts';
 import { RouteTracker, type TrackerStats } from './tracker.ts';
 import { BURN, headingOf, type PrimitiveFamily, type RoutePlan, type RouteRequest } from './types.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 export interface BenchOptions {
   seed?: number;

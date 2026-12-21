@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, parseOwners, WHISPER_REFUSED, type SaidLine } from '../../../src/chat/chat.ts';
-import { at, CHANNELS, DEFAULT_LEVELS, parseTopicsText, settingsLevels, shows, topicLevels, topicOf, verboseCommand, verboseStatus, withTopic } from '../../../src/chat/levels.ts';
+import { at, CHANNELS, DEFAULT_LEVELS, parseTopicsText, settingsLevels, shows, topicLevels, topicOf, verboseCommand, verboseStatus, withTopic } from '../../../src/core/levels.ts';
 import { SLASH_MAX, tellCommand } from '../../../src/chat/route.ts';
-import { wireSize } from '../../../src/chat/style.ts';
+import { wireSize } from '../../../src/core/style.ts';
 import { RuntimeSettings, SETTING_DEFS, type SettingKey } from '../../../src/config/settings.ts';
 import type { TextPacket } from '../../../src/connection/types.ts';
 import { silentLogger } from '../../../src/log.ts';
@@ -300,7 +300,7 @@ describe('Chat: levels per channel and whispered replies', () => {
     expect(said.at(-1)).toMatchObject({ channel: 'whisper', to: 'Steve', private: true, sent: true });
     client.sent.length = 0;
     const { viaPanel, viaDiscord } = await import('../../../src/events/actor.ts');
-    const { newScope } = await import('../../../src/chat/scope.ts');
+    const { newScope } = await import('../../../src/core/scope.ts');
     const line = { type: 'chat', source: 'Steve', message: '!people', body: '!people', xuid: '', truth: false } as never;
     viaPanel(() => chat.handle(line, true, newScope('panel', '!people')));
     expect(await sent()).toEqual([]); // no game copy

@@ -22,7 +22,7 @@ import type { PathResult } from '../nav/astar.ts';
 import type { NavGoal } from '../nav/goals.ts';
 import { dropAt, LEDGE_MIN_DROP, standable } from './glide.ts';
 import type { CellQuery } from './plan.ts';
-import { cutWords, plural } from '../../chat/style.ts';
+import { cutWords, plural } from '../../core/style.ts';
 import { routeClock } from './route/types.ts';
 
 /** Floors are looked for within this many blocks of the feet, horizontally ... */

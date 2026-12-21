@@ -18,7 +18,7 @@ import { blockId, SECTION_CELLS, type BuildSpec, type Cell } from '../skills/bui
 import { canHarvest } from '../skills/dig/breakTime.ts';
 import { THROWAWAY_BLOCKS } from '../skills/survival/keeper.ts';
 import type { UpkeepDone, UpkeepUse } from '../tasks/process/repair.ts';
-import type { TagLike } from './levels.ts';
+import type { TagLike } from '../core/levels.ts';
 
 /** The upkeep runs at home only: the bot within this many blocks of the home point (a take's chest included). */
 export const UPKEEP_HOME = 48;

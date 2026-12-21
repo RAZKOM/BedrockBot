@@ -18,7 +18,7 @@
 import type { Vec3 } from '../../connection/types.ts';
 import { blockMining, toolOf } from '../../data/mining.ts';
 import { silentLogger, type Logger } from '../../log.ts';
-import { plural } from '../../chat/style.ts'; // Track RF7 (W8)
+import { plural } from '../../core/style.ts'; // Track RF7 (W8)
 import type { BlockInfo, ItemStack } from '../../world/types.ts';
 import type { TickExtrasProvider } from '../input/inputLoop.ts';
 import type { SkillResult } from '../types.ts';

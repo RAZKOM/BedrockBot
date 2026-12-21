@@ -3,7 +3,7 @@
 // more row on its north side (the "noob line": the blocks the first row's shading is measured against). `!build file
 // <name> map [x z | x y z]` puts the art's first map square on the grid square holding x z (or the bot's feet), the
 // noob line just north of it, and, without a y, the art's lowest block of each column above the ground of that column.
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { REPLACEABLE } from '../place/place.ts';
 import type { TerrainSource } from '../terrain/query.ts';
 import { sameKind } from './states.ts';

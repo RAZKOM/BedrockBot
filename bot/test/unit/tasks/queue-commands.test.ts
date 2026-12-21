@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat, parseOwners, type CommandEvent } from '../../../src/chat/chat.ts';
 import { loadQueueFile, ownerLine, queueFileOf, saveQueueFile } from '../../../src/chat/commands-queue.ts';
-import { parseText } from '../../../src/chat/text.ts';
+import { parseText } from '../../../src/core/text.ts';
 import type { TextPacket } from '../../../src/connection/types.ts';
 import { silentLogger } from '../../../src/log.ts';
 import { DEFAULT_GOALS, StandingGoals, goalDefs, registerGoal } from '../../../src/tasks/goals.ts';

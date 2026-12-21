@@ -14,7 +14,7 @@ import type { Sender } from '../../src/chat/chat.ts';
 import * as bringCmd from '../../src/chat/commands-bring.ts';
 import * as homeCmd from '../../src/chat/commands-home.ts';
 import { RuntimeSettings } from '../../src/config/settings.ts';
-import * as scope from '../../src/chat/scope.ts';
+import * as scope from '../../src/core/scope.ts';
 import * as materials from '../../src/skills/build/materials.ts';
 import { planBuild, planLine } from '../../src/skills/build/plan.ts';
 import { BuildRunner } from '../../src/skills/build/runner.ts';

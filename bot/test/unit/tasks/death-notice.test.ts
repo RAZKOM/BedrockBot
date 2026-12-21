@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
 import { waypointStoreOf } from '../../../src/chat/commands-nav.ts';
-import type { Role } from '../../../src/chat/roles.ts';
+import type { Role } from '../../../src/core/role.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import type { Vec3 } from '../../../src/connection/types.ts';
 import { RuntimeSettings, SETTINGS_VALUE_KEY } from '../../../src/config/settings.ts';

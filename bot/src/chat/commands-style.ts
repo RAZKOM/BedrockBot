@@ -4,7 +4,7 @@
 // draw this?" before the settings are turned on. The last line says what the two settings are now.
 import type { Chat } from './chat.ts';
 import { ROUTE_INFO } from './route.ts';
-import { colorize, Doc, type StyleMode } from './style.ts';
+import { colorize, Doc, type StyleMode } from '../core/style.ts';
 
 const SHOWN: StyleMode = { color: true, lines: true };
 

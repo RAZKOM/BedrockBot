@@ -18,7 +18,7 @@ import { MAX_JUMP_RISE } from '../../nav/astar.ts';
 import type { KitBurn, RoutePlan } from '../route/types.ts';
 import { boreMargin, lineClear, nextWindow, standable, WINDOW_STEP, type CellSolid, type Stretch, type Window } from '../corridor/stretches.ts';
 import { CAVE_STYLE, caveStretchOptions } from './style.ts';
-import { plural } from '../../../chat/style.ts';
+import { plural } from '../../../core/style.ts';
 
 /** A node of the way as the walk has it (nav/astar.ts PathNode: the cell, the feet height, the move's ticks into it). */
 export interface WayNode {

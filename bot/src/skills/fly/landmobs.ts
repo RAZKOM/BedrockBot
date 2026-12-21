@@ -18,7 +18,7 @@
 // and the callers do nothing they did not do before (the flights without mobs are tick for tick the same).
 import { bareType, classify, entityFeet, isCreeper, isFlying, RANGED_TYPES } from '../combat/hostiles.ts';
 import type { EntityInfo } from '../../world/types.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 export type LandMobKind = 'creeper' | 'melee' | 'ranged' | 'flying';
 

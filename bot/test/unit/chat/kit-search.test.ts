@@ -7,7 +7,7 @@ import type { CommandEvent } from '../../../src/chat/chat.ts';
 import { ObtainController } from '../../../src/chat/commands-kit.ts';
 import { keepOnDropItems } from '../../../src/chat/commands-survival.ts';
 import { HUNT_SEARCH_OUT, HUNT_SEARCH_STEP, huntLegs, searchNote, searchPorts, standAt } from '../../../src/chat/kit-search.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { planChain } from '../../../src/skills/craft/chain.ts';
 import { planCraft, RecipeIndex, type CraftingDataPacket } from '../../../src/skills/craft/recipes.ts';
 import type { ObtainOptions } from '../../../src/skills/items/obtain.ts';

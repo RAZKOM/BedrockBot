@@ -33,7 +33,7 @@ import type { PlaceOptions, PlaceResult } from '../place/place.ts';
 import type { GotoOptions, SkillResult } from '../types.ts';
 import type { MineState } from './miner.ts';
 import type { Trail } from './trail.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { clearStep, flatStep, stairStep, type Dir, type Step } from './tunnel.ts'; // one step primitive for the staircase and the direct tunnels
 
 export { flatStep, stairStep, type Dir, type Step } from './tunnel.ts';

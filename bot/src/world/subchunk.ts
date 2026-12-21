@@ -7,7 +7,7 @@
 // a state id, which is wrong for hashed ids. The unit tests cross-check this decoder against
 // prismarine-chunk on recorded payloads.
 import nbt from 'prismarine-nbt';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 
 /** Index of a block inside a 16^3 section: x, then z, then y (Bedrock's XZY order). */
 export function localIndex(x: number, y: number, z: number): number {

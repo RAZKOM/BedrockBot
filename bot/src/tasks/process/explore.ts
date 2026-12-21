@@ -8,7 +8,7 @@ import type { ExploreOptions, ExploreState, Explorer } from '../../skills/explor
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import type { PrepPhase } from './readiness.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** Trip readiness as the PvE controller offers it (tasks/pve.ts prepNeeded / prepare). */
 export interface ExplorePrep {
   needed(): boolean;

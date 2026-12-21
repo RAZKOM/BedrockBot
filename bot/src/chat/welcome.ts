@@ -11,7 +11,7 @@ import type { Connection } from '../connection/connection.ts';
 import { silentLogger, type Logger } from '../log.ts';
 import { isOwner, senderOf, type Chat } from './chat.ts';
 import { whisperOwners } from './commands.ts';
-import { plural } from './style.ts';
+import { plural } from '../core/style.ts';
 
 let pkgVersion: string | undefined;
 

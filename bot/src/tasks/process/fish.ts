@@ -6,7 +6,7 @@ import type { FishJob, FishJobDeps } from '../../skills/fish/job.ts';
 import { BaseProcess, PRIORITY, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, partial, type JobResult } from './result.ts';
 import type { Progress } from './watchdog.ts';
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 
 /** How a fishing job ended (decision 0150): a count of catches, or the time asked for. */
 export function fishResult(job: FishJob, stoppedWhy?: string): JobResult {

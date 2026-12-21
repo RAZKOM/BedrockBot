@@ -15,7 +15,7 @@ import type { GotoOptions } from '../types.ts';
 import { TICKS } from '../nav/costs.ts';
 import { noHurtFalls } from '../fall/policy.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** Node budget of one probe (the navigator's main plan in the worker allows 500 000). */
 export const PROBE_NODES = 4000;
 /** Search time budget of one probe (ms, summed over its slices). */

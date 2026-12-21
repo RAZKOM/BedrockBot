@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { homeLooseCounts, homeThere } from '../../src/chat/commands-get.ts';
-import { wireSize } from '../../src/chat/style.ts';
+import { wireSize } from '../../src/core/style.ts';
 import { planChain } from '../../src/skills/craft/chain.ts';
 import { isShulkerBox } from '../../src/skills/container/chest.ts';
 import { RecipeIndex, type CraftingDataPacket } from '../../src/skills/craft/recipes.ts';

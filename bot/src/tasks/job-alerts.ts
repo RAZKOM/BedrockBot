@@ -7,7 +7,7 @@
 //               (chat/commands-queue.ts jobHolders) with the processes of its steps. It ends when none of its
 //               processes is left for JOB_SETTLE_MS. How it ended: its multi-step job's result, else its last result
 //               that is not a step (the queue's rule, decision 0150).
-//   its end     said once where its lines go (chat/levels.ts: a whisper to the player who typed it, else the chat), at
+//   its end     said once where its lines go (core/levels.ts: a whisper to the player who typed it, else the chat), at
 //               the quiet level, when none of its own lines reached the game since its result came (an untagged end
 //               line is verbose: a job started from the panel, Discord, the queue or a restart said it nowhere).
 //   a long one  ran jobAlertTimes.longMs (10 min) or more and ended partly done or failed, not stopped by a person and
@@ -19,9 +19,9 @@
 import type { SaidLine } from '../chat/chat.ts';
 import { whereText } from '../chat/commands.ts';
 import { jobHolders } from '../chat/commands-queue.ts';
-import { topicOf } from '../chat/levels.ts';
-import { currentScope, inScope, type CommandScope } from '../chat/scope.ts';
-import { cutWords } from '../chat/style.ts';
+import { topicOf } from '../core/levels.ts';
+import { currentScope, inScope, type CommandScope } from '../core/scope.ts';
+import { cutWords } from '../core/style.ts';
 import { events as defaultBus, type EventBus } from '../events/bus.ts';
 import { resultPromise } from '../events/jobs.ts';
 import { silentLogger, type Logger } from '../log.ts';

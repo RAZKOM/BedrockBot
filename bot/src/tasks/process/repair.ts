@@ -70,7 +70,7 @@ import { cutsPass, NOT_NOW, type ChoreThreatLine } from '../mend-threat.ts';
 import { choreArea, choreHere, NOT_HERE } from '../home-area.ts';
 import type { HomeAreaLook } from '../../skills/home/reach.ts';
 
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 /** An anvil this near the bot is walked to (blocks); Track K10: or this near home. */
 export const ANVIL_NEAR = 24;
 /** Track K10: an anvil (or home) farther than this from the bot: the trip home first (a near walk is bounded: nav/nearway.ts). */

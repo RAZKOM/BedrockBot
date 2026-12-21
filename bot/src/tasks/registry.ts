@@ -58,7 +58,7 @@ import { registerLearnCommands } from '../chat/commands-learn.ts'; // !learn: re
 import { registerRoleCommands } from '../chat/roles.ts'; // decision 0155: members, !role, !say
 import { registerRecoverCommands } from './recover-player.ts'; // decision 0165 addendum: !recover
 import { respawnClaimed } from '../skills/test/recovery.ts';
-import { formatChatLine } from '../chat/text.ts';
+import { formatChatLine } from '../core/text.ts';
 import { PenGateGuard } from '../skills/food/gate.ts'; // Track RF29: the pen gate rule of every walk that closes its gates
 import type { RuntimeSettings } from '../config/settings.ts';
 import { settingsFromValues } from '../config/settings.ts';
@@ -79,12 +79,12 @@ import { settingsMover } from './process/goto.ts';
 import { formatStack, ProcessManager } from './process/manager.ts';
 import { NightProcess } from './process/night.ts';
 import { PveController, pveOptionsFrom } from './pve.ts';
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 import { RESPAWN_HEALTH_MS, RESPAWN_WALK_MAX, respawnFarLine } from './respawn.ts'; // decision 0168: the trip home after a respawn
 import { AfterDeath, setAfterDeath } from './after-death.ts'; // Track RF36: the way home, the drops and the re-kit first
 import { setOwnDrops } from '../skills/inventory/owned.ts';
 import { keepsInventory } from '../world/game-rules.ts';
-import { END_ALERT } from '../chat/levels.ts'; // Track RF53: job end lines
+import { END_ALERT } from '../core/levels.ts'; // Track RF53: job end lines
 
 const TASKS = new Map<string, TaskDefinition>();
 

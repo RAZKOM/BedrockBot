@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { Chat } from '../../../src/chat/chat.ts';
 import { instantAsk, OPERATOR_ALERT, registerOperatorCommands, type InstantCells, type OperatorOptions, type OperatorPorts } from '../../../src/chat/commands-operator.ts';
-import type { TagLike } from '../../../src/chat/levels.ts';
+import type { TagLike } from '../../../src/core/levels.ts';
 import { instantBuildWord, instantStoppedWord } from '../../../src/chat/commands-build.ts';
 import { isInstantBuild, requiredRole } from '../../../src/chat/roles.ts';
 import type { BuildBlock } from '../../../src/skills/build/types.ts';
@@ -13,7 +13,7 @@ import { buildDirs, loadStructure } from '../../../src/skills/build/formats/inde
 import { parseSpec } from '../../../src/skills/build/spec.ts';
 import type { NavGoal } from '../../../src/skills/nav/goals.ts';
 import type { SkillResult } from '../../../src/skills/types.ts';
-import type { ChatLine } from '../../../src/chat/text.ts';
+import type { ChatLine } from '../../../src/core/text.ts';
 import { RuntimeSettings } from '../../../src/config/settings.ts';
 import { Metrics } from '../../../src/connection/metrics.ts';
 import { silentLogger } from '../../../src/log.ts';

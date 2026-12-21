@@ -15,8 +15,8 @@
 import { foodLow, HEALTH_CRITICAL, vitalsOf, type Vitals } from '../chat/vitals.ts';
 import type { Chat } from '../chat/chat.ts';
 import { whereText } from '../chat/commands.ts';
-import type { LineTag } from '../chat/levels.ts';
-import { inScope, newScope } from '../chat/scope.ts';
+import type { LineTag } from '../core/levels.ts';
+import { inScope, newScope } from '../core/scope.ts';
 import type { Vec3 } from '../connection/types.ts';
 import { events as defaultBus, type EventBus } from '../events/bus.ts';
 import { OnlinePlayers } from '../health/notify/discord-people.ts';
@@ -25,7 +25,7 @@ import { chooseFood } from '../skills/survival/eat.ts';
 import type { ItemStack } from '../world/types.ts';
 import type { CommandDeps } from './process/deps.ts';
 
-import { plural } from '../chat/style.ts';
+import { plural } from '../core/style.ts';
 /** How long a danger lasts before it is said, and how long it is gone before "over" is said. */
 export const DANGER_HOLD_MS = 60_000;
 /** While it lasts, the line again this often. */

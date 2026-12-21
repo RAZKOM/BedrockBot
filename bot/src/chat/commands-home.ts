@@ -71,14 +71,14 @@ import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 import { isAnvil } from '../skills/items/anvil.ts';
 import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
-import { CHAT_END_BYTES, plural, wireSize } from './style.ts';
-import type { TagLike } from './levels.ts'; // Track EC1
+import { CHAT_END_BYTES, plural, wireSize } from '../core/style.ts';
+import type { TagLike } from '../core/levels.ts'; // Track EC1
 import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { ENDER_CHEST, ENDER_EYE, ENDER_RECIPE, EnderMemory, EnderOps, enderRefusal, enderStatusLine, sessionWords, watchEnder } from '../skills/home/ender.ts'; // Track EC1
 import { boxSpots } from '../skills/container/stash.ts'; // Track EC1: where the carried ender chest is set down
-import { answerLater } from './scope.ts'; // Track RF35: `!put`'s end line is the panel's answer
-import { END_LINE } from './levels.ts'; // Track RF53: job end lines
+import { answerLater } from '../core/scope.ts'; // Track RF35: `!put`'s end line is the panel's answer
+import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
 /**
  * decision 0166: a build runs: one of its processes (a section, a hold, its box work) is in the manager, whoever started
@@ -158,7 +158,7 @@ export interface HomeControl {
 
 /**
  * Track RF35: a command whose line comes when its job ends (`!put`) has that line as its answer: the panel's POST
- * /api/cmd waits for it (chat/scope.ts answerLater, Track MP2) instead of returning no reply after its first 3 s (Realm
+ * /api/cmd waits for it (core/scope.ts answerLater, Track MP2) instead of returning no reply after its first 3 s (Realm
  * check 35: `!put` said its end line 3.4 s later and the panel's reply list was empty).
  */
 export function endAnswer(end: Promise<unknown>): void {

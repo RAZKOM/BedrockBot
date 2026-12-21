@@ -16,7 +16,7 @@
 //               anvil (tasks/process/silk.ts, the pickaxe it looked with); the books made on the way go into a chest at
 //               home (the chest memory notes their enchantments: ChestRecord.books), the plain books, lapis and pickaxe
 //               the job took go back
-import { plural } from '../../chat/style.ts';
+import { plural } from '../../core/style.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { CORNER_SHELVES, type CornerPlan } from '../../skills/enchant/corner.ts';
 import type { EnchantOutcome } from '../../skills/enchant/enchanter.ts';

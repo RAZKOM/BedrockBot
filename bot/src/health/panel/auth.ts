@@ -30,7 +30,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { isRole, lowerRole, roleAllows, type Role } from '../../chat/roles.ts';
+import { isRole, lowerRole, roleAllows, type Role } from '../../core/role.ts';
 import { addressText, agoText, CODE_MS, CONFIRM_MS, DEVICE_COOKIE, DEVICE_MS, PENDING_COOKIE, type DeviceBook, type DeviceRecord, type PendingDevice, type SignedIn, type Subject } from './devices.ts';
 
 /** The old token cookie (read once more, then cleared). */

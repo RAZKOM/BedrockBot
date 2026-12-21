@@ -15,7 +15,7 @@ import type { Chat } from './chat.ts';
 import { wireItemOf } from '../skills/place/place.ts';
 import { inventorySlot, isOk, slotInfo } from '../skills/survival/screen.ts';
 import { survivalKitOf } from './commands-survival.ts';
-import { END_LINE, type TagLike } from './levels.ts'; // Track RF53: job end lines
+import { END_LINE, type TagLike } from '../core/levels.ts'; // Track RF53: job end lines
 
 const WINDOW_INVENTORY = 0;
 const WINDOW_OFFHAND = 119;
