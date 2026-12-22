@@ -1,9 +1,9 @@
 // Track XP1: the bot earns experience by itself, from the fastest source near it, when its gear needs it (decision 0110
 // addendum, docs/dev/survival.md "Choosing a source of experience", "Fishing for experience"). The planner
 // (tasks/xp-plan.ts), the mend job's offers (tasks/process/mend.ts mendOffers, planMendSource), the chore and the trip's
-// mend on fakes, the fishing spot finder and one cast on the wire (features/fish/cast.ts).
-import { describe, expect, it } from 'vitest';
-import { FISH_ROD } from '../../src/features/fish/cast.ts';
+// mend on fakes, the fishing spot finder and one cast on the wire (skills/fish/fisher.ts).
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { findFishSpot, Fisher, FISH_ROD, hookInWater, rodSlot, type FishCells } from '../../src/skills/fish/fisher.ts';
 import type { GearInventory, MendPiece } from '../../src/skills/survival/mend.ts';
 import { ENCH_MENDING, maxDurability } from '../../src/skills/survival/tools.ts';
 import { MendHand, type MendHandDeps } from '../../src/tasks/mend-hand.ts';
@@ -100,7 +100,7 @@ describe('Track XP1: a trip the elytra does not cover', () => {
 
 describe('Track XP1: the mend job offers every source by time', () => {
   const base = (o: Partial<MendSourceState> = {}): MendSourceState => ({ points: 60, furnaces: [], carried: new Map(), rawFood: 0, fuelItems: 64, home: new Map(), tried: new Set(), ...o });
-  const fish = { spot: { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, aim: { yaw: -90, pitch: 20 } }, walk: 6, rod: 'carried' as const, uses: 300, lure: 3 };
+  const fish = { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, walk: 6, rod: 'carried' as const, uses: 300, lure: 3 };
 
   it('the own furnace output first; then fishing over a smelt of raw iron from home; the ore near only with mendTrips', () => {
     expect(planMendSource(base({ furnaces: [{ x: 1, y: 64, z: 1 }], fish }), { trips: false, critical: false })).toMatchObject({ kind: 'collect' });
@@ -126,7 +126,7 @@ describe('Track XP1: the mend job offers every source by time', () => {
     const offers = mendOffers(base({ fish: { ...fish, rod: 'home', walk: 20 } }));
     const f = offers.find((o) => o.kind === 'fish')!;
     expect(f.setupS).toBeGreaterThan(20 / 3.8 + 12);
-    expect(f.step).toMatchObject({ kind: 'fish', spot: { stand: { x: 5, y: 64, z: 0 } } });
+    expect(f.step).toMatchObject({ kind: 'fish', rodHome: true });
     expect(f.ppm).toBeCloseTo(fishPpm(3), 5);
   });
 
@@ -184,7 +184,7 @@ describe('Track XP1: the chore and the trip choose by time', () => {
     };
     return { chore: new MendChore(d), jobs, lines, steps, jd };
   };
-  const fish = { spot: { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, aim: { yaw: -90, pitch: 20 } }, walk: 6, rod: 'carried' as const, uses: 300, lure: 3 };
+  const fish = { stand: { x: 5, y: 64, z: 0 }, water: { x: 9, y: 63, z: 0 }, walk: 6, rod: 'carried' as const, uses: 300, lure: 3 };
 
   it('the idle chore with no smelt at home fishes (before: no source of experience, the body not taken)', () => {
     const before = rig({ pieces: () => [elytra(200)], fish, plan: false });
@@ -229,6 +229,60 @@ describe('Track XP1: the chore and the trip choose by time', () => {
     expect(r.steps.length).toBe(1);
     expect(r.steps[0]).toMatchObject({ kind: 'fish' });
     expect(rep.why).toMatch(/has the uses it needs/);
+  });
+});
+
+describe('Track XP1: a place to fish', () => {
+  // a 7 x 7 pond at y 62 (surface), grass at y 63 round it, air above
+  const pond = (o: { roof?: boolean; deep?: boolean } = {}): FishCells => (x, y, z) => {
+    const inPond = x >= 4 && x <= 10 && z >= -3 && z <= 3;
+    const solid = { liquid: undefined, floor: true, boxes: [{}] as never[], danger: false };
+    const air = { liquid: undefined, floor: false, boxes: [] as never[], danger: false };
+    const water = { liquid: 'water' as const, floor: false, boxes: [] as never[], danger: false };
+    const surfaceY = o.deep ? 58 : 62;
+    if (o.roof && y === 66) return solid;
+    if (inPond) return y <= surfaceY && y >= surfaceY - 2 ? water : y < surfaceY - 2 ? solid : air;
+    return y <= 62 ? solid : air;
+  };
+
+  it('a bank cell from which the cast floats in the pond, nearest the point asked about (Track RF27: where the hook floats, not a cell 2 to 5 off)', () => {
+    const s = findFishSpot(pond(), { x: 0, y: 63, z: 0 }, 12);
+    expect(s).toBeDefined();
+    expect(s!.stand.y).toBe(63);
+    expect(s!.stand.x).toBeLessThan(4);
+    expect(s!.water.y).toBe(62);
+    expect(s!.water.x).toBeGreaterThanOrEqual(4);
+    expect(s!.water.x).toBeLessThanOrEqual(10);
+    expect(Math.abs(s!.water.z)).toBeLessThanOrEqual(3);
+    expect(s!.aim).toBeDefined();
+  });
+
+  it('a pond the hook would fly over is no place (the hook lands past the cell aimed at); the hook floats or lies dry', () => {
+    // a 3 x 3 pond: open water at its centre only, 2 blocks off the bank, nothing past it for the hook
+    const small: FishCells = (x, y, z) => {
+      const inPond = x >= 4 && x <= 6 && z >= -1 && z <= 1;
+      if (inPond && y === 62) return { liquid: 'water', floor: false, boxes: [], danger: false };
+      return y <= 62 ? { liquid: undefined, floor: true, boxes: [{}] as never[], danger: false } : { liquid: undefined, floor: false, boxes: [], danger: false };
+    };
+    expect(findFishSpot(small, { x: 0, y: 63, z: 0 }, 12)).toBeUndefined();
+    // the 7 x 7 pond: the hook floats with water round it
+    const s = findFishSpot(pond(), { x: 0, y: 63, z: 0 }, 12)!;
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) expect(pond()(s.water.x + dx!, 62, s.water.z + dz!)?.liquid).toBe('water');
+    expect(hookInWater(pond(), { x: 6.5, y: 62.8, z: 0.5 })).toBe(true);
+    expect(hookInWater(pond(), { x: 1.5, y: 63, z: 0.5 })).toBe(false);
+  });
+
+  it('no water, or water too far under the feet: none', () => {
+    const dry: FishCells = (_x, y) => (y <= 62 ? { liquid: undefined, floor: true, boxes: [{}] as never[], danger: false } : { liquid: undefined, floor: false, boxes: [], danger: false });
+    expect(findFishSpot(dry, { x: 0, y: 63, z: 0 }, 12)).toBeUndefined();
+    expect(findFishSpot(pond({ deep: true }), { x: 0, y: 63, z: 0 }, 12, 2)).toBeUndefined();
+  });
+
+  it('the rod with the most uses that is not worn out', () => {
+    const rod = (damage: number): ItemStack => ({ name: FISH_ROD, count: 1, damage }) as ItemStack;
+    const slots: (ItemStack | null)[] = [null, rod(300), null, rod(20), rod(380)];
+    expect(rodSlot(slots, (s) => (s.damage ?? 0) < 370)).toBe(3);
+    expect(rodSlot([null], () => true)).toBeUndefined();
   });
 });
 
@@ -397,5 +451,117 @@ describe('Track XP1 (round 10, W3): a hold that mended nothing is not a hold', (
     expect(r.hand.stats.skipped.nothing).toBe(2);
     r.hand.tick();
     expect(r.hand.busy).toBe(false);
+  });
+});
+
+describe('Track XP1: one cast on the wire', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+  const rig = (o: { hook: boolean; biteAfter?: number; cells?: FishCells; away?: [number, number]; takeIn?: boolean; selected?: number }) => {
+    let clock = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const sent: unknown[] = [];
+    const ents = new Map<bigint, EntityInfo>();
+    let handler: ((p: Record<string, unknown>) => void) | undefined;
+    let ticksSinceHook = -1;
+    const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
+    slots[2] = { name: FISH_ROD, count: 1, damage: 0 } as ItemStack;
+    let selected = o.selected ?? 0;
+    const selects: number[] = [];
+    const looks: { yaw?: number; pitch?: number }[] = [];
+    const fisher = new Fisher({
+      loop: {
+        state: { pos: { x: 0.5, y: 64, z: 0.5 } },
+        setCommand: (c) => looks.push(c),
+        waitTicks: (n) => {
+          clock += n * 50;
+          if (ticksSinceHook >= 0) ticksSinceHook += n;
+          // a hold takes the hand for a while (it selects the piece's slot, then the rod's back)
+          if (o.away?.[0] === ticksSinceHook) {
+            selected = 1;
+            if (o.takeIn) ents.delete(77n); // the server takes the hook in as the hand leaves the rod
+          }
+          if (o.away?.[1] === ticksSinceHook) selected = 2;
+          if (o.biteAfter !== undefined && ticksSinceHook === o.biteAfter) handler?.({ runtime_entity_id: 77n, event_id: 'fish_hook_hook' });
+          return Promise.resolve();
+        },
+      },
+      source: {
+        queue: (name, p) => {
+          sent.push({ name, p });
+          if (o.hook && sent.length === 1) {
+            ents.set(77n, { runtimeId: 77n, type: 'minecraft:fishing_hook', pos: { x: 4.5, y: 63, z: 0.5 } } as EntityInfo);
+            ticksSinceHook = 0;
+          }
+          if (sent.length === 2) ents.delete(77n);
+        },
+        on: (_name, fn) => {
+          handler = fn;
+          return () => {
+            handler = undefined;
+          };
+        },
+      },
+      inventory: { slots, get selected() { return selected; }, rawItem: () => ({ network_id: 1, count: 1, metadata: 0, has_stack_id: false, block_runtime_id: 0 }) },
+      select: (s) => {
+        selects.push(s);
+        selected = s;
+      },
+      entities: () => ents,
+      ...(o.cells ? { cells: o.cells } : {}),
+    });
+    return { fisher, sent, looks, selects, get selected() { return selected; } };
+  };
+
+  it('cast, the bite on its own hook, the reel at once, then the hold (the tick after)', async () => {
+    const r = rig({ hook: true, biteAfter: 40 });
+    const order: string[] = [];
+    const c = await r.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false, afterReel: () => Promise.resolve(void order.push(`hold after ${r.sent.length} uses`)) });
+    expect(c.bite).toBe(true);
+    expect(r.selected).toBe(2);
+    expect(r.sent.length).toBe(2);
+    expect(order).toEqual(['hold after 2 uses']);
+    expect((r.sent[0] as { p: { transaction: { transaction_data: { action_type: string; hotbar_slot: number } } } }).p.transaction.transaction_data).toMatchObject({ action_type: 'click_air', hotbar_slot: 2 });
+    expect(r.looks[0]!.pitch).toBeGreaterThan(0);
+    expect(r.fisher.stats).toMatchObject({ casts: 1, bites: 1 });
+  });
+
+  it('no hook thrown: said so (the place is tried 3 times, then left)', async () => {
+    const r = rig({ hook: false });
+    const c = await r.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false });
+    expect(c).toMatchObject({ bite: false, why: 'no hook' });
+  });
+
+  it('no bite in the bound: reeled in, said so', async () => {
+    const r = rig({ hook: true });
+    const c = await r.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false, maxMs: 5000 });
+    expect(c).toMatchObject({ bite: false, why: 'no bite' });
+    expect(r.sent.length).toBe(2);
+  });
+
+  it('a hook that landed on dry ground is reeled in 3 s after the cast (before: it lay there for the 60 s bound, every cast)', async () => {
+    const dry: FishCells = (_x, y) => (y <= 62 ? { liquid: undefined, floor: true, boxes: [{}] as never[], danger: false } : { liquid: undefined, floor: false, boxes: [], danger: false });
+    const r = rig({ hook: true, cells: dry });
+    const c = await r.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false });
+    expect(c).toMatchObject({ bite: false, why: 'not in the water' });
+    expect(c.ms).toBeLessThan(4000);
+    expect(r.sent.length).toBe(2);
+    expect(r.fisher.stats.dry).toBe(1);
+  });
+
+  it('a hold that has the hand while the hook is out: a hook left out is reeled when the rod is back; one the server takes in is said so (no miss of the place)', async () => {
+    const r = rig({ hook: true, biteAfter: 40, away: [30, 45] });
+    const c = await r.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false });
+    expect(c.bite).toBe(true);
+    expect(r.sent.length).toBe(2);
+    // a hold that keeps the hand while the server takes the hook in (as BDS does): said so, not the place's fault
+    const taken = rig({ hook: true, away: [10, 60], takeIn: true });
+    const t = await taken.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false });
+    expect(t).toMatchObject({ bite: false, why: 'the hand left the rod' });
+    // the rod's slot is announced before the cast even when the model has it selected
+    const again = rig({ hook: false, selected: 2 });
+    await again.fisher.cast(2, { x: 4, y: 62, z: 0 }, { cancelled: () => false });
+    expect(again.selects).toEqual([2]);
   });
 });

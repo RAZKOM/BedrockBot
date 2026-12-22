@@ -21,7 +21,7 @@ import { registerFarmCommands } from '../chat/commands-farm.ts';
 import { registerFarmNewCommands } from '../chat/commands-farm-new.ts';
 import { registerNlCommands } from '../chat/commands-nl.ts';
 import { registerFoodCommands } from '../chat/commands-food.ts';
-import { registerFish } from '../features/fish/index.ts';
+import { registerFishCommands } from '../chat/commands-fish.ts'; // Track FD1
 import { registerGetCommands } from '../chat/commands-get.ts';
 import { registerUxCommands } from '../chat/modes.ts';
 import { registerBuildCommands } from '../chat/commands-build.ts';
@@ -482,7 +482,7 @@ export const afkTask: TaskDefinition = {
       (d) => registerSurvivalCommands({ chat: d.chat, source: d.conn, mob, pve, task, containers, inactive: () => respawn.dead || ctx.conn.state !== 'spawned' || mob?.loop.state.gliding === true /* hotfix 2026-11-06: no meal, armour or keeper pass mid-glide (a meal took the hotbar from a rocket in a cave) */, logger: ctx.logger('survival'), settings: () => ({ toolWearLimit: d.settings.get('toolWearLimit'), mendAt: d.settings.get('mendAt'), throwawayMin: d.settings.get('throwawayMin'), avoidMobRadius: d.settings.get('avoidMobRadius'), avoidSpawnerRadius: d.settings.get('avoidSpawnerRadius') }) }), // the runtime settings reach the kit (they never did: !set toolWearLimit, avoidMobRadius and !mode had no effect on it)
       (d) => void registerNlCommands(d, ctx.values),
       (d) => void registerFoodCommands(d, { containers, clock }), // !food, !cook, the food chore
-      registerFish, // !fish, and the fishing the food chore and mending use (after the food commands)
+      (d) => void registerFishCommands(d), // !fish, the food chore's fishing (foodFish; Track FD1, after the food commands)
       (d) => void (d.skills && d.world && d.skills.nav.attachPlanner(d.world, { threads: () => d.settings.get('plannerThreads') })), // planner worker (plannerThreads)
       (d) => void registerGetCommands(d, { containers, logger: ctx.logger('stash') }), // !get, the stash step (after gather / farm / survival / food)
       registerUxCommands, // !mode, !help settings, next-step hints, the welcome whisper (docs/ux.md)

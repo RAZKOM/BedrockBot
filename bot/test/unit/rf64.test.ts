@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { homeShovels, noShovelWhy } from '../../src/chat/commands-quarry.ts';
 import { SMELT_FETCH_S, smeltEta, SPLIT_SETUP_S } from '../../src/chat/commands-smelt.ts';
 import { collectItems, type CollectDeps } from '../../src/skills/collect/collect.ts';
+import { findFishSpots, STAND_FAIL_NEAR, type FishCells, type FishSearchInfo } from '../../src/skills/fish/fisher.ts';
 import { gatesShut } from '../../src/skills/food/cross.ts';
 import { EggPicker } from '../../src/skills/food/eggs.ts';
 import { GATE_DANGER_CREEPER, PenGateGuard } from '../../src/skills/food/gate.ts';
@@ -585,6 +586,33 @@ describe('Track RF64 (lows)', () => {
     const s = src('chat/commands-smelt.ts');
     expect(s).toMatch(/const fetchS = plannedFuel\(n\)\.size > 0 \? SMELT_FETCH_S : 0;/);
     expect(s).toMatch(/set down near home and picked up after, \$\{smeltEta\(n, \[smoker \? 'smoker' : FURNACE\], false, SPLIT_SETUP_S \+ fetchS\)\}/);
+  });
+
+  it('the fish stand search: the stands round a failed one are passed over, so the pond farther off is found; with none the nearest water is named (RC60: `no open water within 32` with a pond 30 off)', () => {
+    // a 1-wide arm of water 2 deep under a roof (no cast gets in) beside the start, a pond 22 blocks east
+    const Wt = { liquid: 'water' as const, floor: false, boxes: [], danger: false };
+    const A = { liquid: undefined, floor: false, boxes: [], danger: false };
+    const S = { liquid: undefined, floor: true, boxes: [[0, 0, 0, 1, 1, 1]], danger: false };
+    const arm = (x: number, z: number): boolean => x === 3 && z >= -12 && z <= 12;
+    const pond = (x: number, z: number): boolean => x >= 22 && x <= 28 && z >= -3 && z <= 3;
+    const cells = ((x: number, y: number, z: number) => {
+      if ((arm(x, z) || pond(x, z)) && y >= -2 && y <= -1) return Wt;
+      if (arm(x, z) && y === 1) return S; // the roof
+      if ((x === 2 || x === 4) && z >= -13 && z <= 13 && y === 0) return S; // its walls
+      if ((x === 3 && (z === -13 || z === 13)) && y === 0) return S;
+      return y < 0 ? S : A;
+    }) as unknown as FishCells;
+    const info: FishSearchInfo = { tried: 0 };
+    const got = findFishSpots(cells, { x: 0.5, y: 0, z: 0.5 }, 32, 8, undefined, 1, info);
+    expect(got).toHaveLength(1);
+    expect(pond(got[0]!.water.x, got[0]!.water.z)).toBe(true);
+    expect(STAND_FAIL_NEAR).toBe(2);
+    // the arm alone: none, with the water it saw
+    const none: FishSearchInfo = { tried: 0 };
+    const armOnly = ((x: number, y: number, z: number) => (pond(x, z) ? (y < 0 ? S : A) : (cells as unknown as (x: number, y: number, z: number) => unknown)(x, y, z))) as unknown as FishCells;
+    expect(findFishSpots(armOnly, { x: 0.5, y: 0, z: 0.5 }, 32, 8, undefined, 1, none)).toEqual([]);
+    expect(none.water).toMatchObject({ x: 3, y: -1, z: 0 });
+    expect(none.tried).toBeGreaterThan(0);
   });
 
   it('an undead horse\'s death is no animal\'s; the bow\'s no-line note only near and on foot at info', () => {

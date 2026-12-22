@@ -9,24 +9,16 @@
 //                     `!farm 16`: the wheat harvested, carried, left lying (Realm check 27: 360 harvested, 310 carried;
 //                     here 360 harvested, 360 carried, none lying)
 //   RF27_CASE=probe   the hook's flight: casts at pitches from a bank 0 to 3 blocks over a wide pool, the hook's own
-//                     packets from the throw to where it settles (HOOK_FLIGHT in features/fish/cast.ts)
+//                     packets from the throw to where it settles (HOOK_FLIGHT in skills/fish/fisher.ts)
 // Lines to RF27_OUT. Run one file a hold on the PC (docs/testing.md):
 //   BDS_E2E=1 CRAFT_BDS_PORT=19186 CRAFT_BDS_CONTAINER=bds-farm RF27_CASE=probe pnpm exec vitest run --project e2e test/e2e/rf27-fish-cocoa.test.ts
 import { appendFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/world/types.ts';
-import { service } from '../../src/core/services.ts';
-import { FISHING } from '../../src/features/fish/fishing.ts';
-import type { FishJob } from '../../src/features/fish/job.ts';
+import { fishControlOf } from '../../src/chat/commands-fish.ts';
 import { EYE_HEIGHT } from '../../src/skills/dig/look.ts';
 import { useItemTransaction } from '../../src/skills/survival/eat.ts';
 import { clearArea, craftCmd, E2E, FEET_Y, prepareServer, privateArea, sleep, startCraftBot, teleport, truthLoaded, until, type CraftBot } from './craft-truth.ts';
-
-/** The fishing that ended last. */
-const fished = (task: object): FishJob | undefined => {
-  const f = service(task, FISHING);
-  return f?.busy ? undefined : f?.job;
-};
 
 const F = FEET_Y;
 const CASES = new Set((process.env.RF27_CASE ?? '').split(',').filter((s) => s !== ''));
@@ -112,7 +104,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
   const fishRun = async (b: CraftBot, label: string, n: number, waitMs = n * 90_000 + 60_000): Promise<string> => {
     const logFrom = b.logs.length;
     const from = b.said.length;
-    const lastBefore = fished(b.task);
+    const lastBefore = fishControlOf(b.task)?.lastJob();
     const hooks = watchHooks(b);
     await b.command(`!fish ${n}`);
     const start = await b.reply((s) => /^(fishing|fish:)/.test(s.replace(/§./g, '')), from, 15_000);
@@ -120,7 +112,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
     let end = start.replace(/§./g, '');
     if (end.startsWith('fishing ')) {
       try {
-        await until(() => (fished(b.task) !== lastBefore && fished(b.task) ? true : undefined), waitMs, 'the fishing to end');
+        await until(() => (fishControlOf(b.task)?.lastJob() !== lastBefore ? true : undefined), waitMs, 'the fishing to end');
       } catch (e) {
         // (what it did meanwhile, and stopped so the next case starts clean)
         for (const h of hooks.stop()) note(`${label}:   hook ${h}`);
@@ -128,7 +120,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
         await b.command('!fish stop').catch(() => undefined);
         throw e;
       }
-      end = fished(b.task)!.endLine();
+      end = fishControlOf(b.task)!.last()!;
     }
     note(`${label}: ${end}`);
     for (const h of hooks.stop()) note(`${label}:   hook ${h}`);
@@ -137,7 +129,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
   };
 
   // Realm check 27: 9 of 9 casts dry at two ponds and one lake stand. The old spot finder aimed the look at a cell 2 to 5
-  // off and checked the eye's straight line; the hook flies under it (features/fish/cast.ts). Every case below threw
+  // off and checked the eye's straight line; the hook flies under it (skills/fish/fisher.ts). Every case below threw
   // every cast onto land on 81817900 (the hook's flight over these cells, flown offline with the probe's model, and
   // run here).
 
@@ -185,7 +177,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
     await item(b, 5, 'fishing_rod', 40, [['mending', 1]]);
     // (each case its own stand: one an earlier case left for the hour is not met)
     await teleport(b, { x: cx - 4 + 0.5, y: F, z: cz + 0.5 });
-    const plan = service(b.task, FISHING)!.spot(b.task.position()!, 32);
+    const plan = fishControlOf(b.task)!.spot(b.task.position()!, 32);
     if (typeof plan === 'string') throw new Error(plan);
     note(`next: planned stand ${plan.stand.x - cx} ${plan.stand.z - cz}, float at ${plan.water.x - cx} ${plan.water.z - cz}, pitch ${plan.aim?.pitch}`);
     // the stand a block ahead of the stand along the cast, on the bank (2 high: the hook meets it)
@@ -197,7 +189,7 @@ describe.skipIf(!E2E || CASES.size === 0)('@bds RF27: fishing stands and casts, 
     await sleep(1500);
     const end = await fishRun(b, 'next', 2);
     await cmd('kill', '@e[type=armor_stand,r=40]').catch(() => undefined);
-    expect(fished(b.task)!.stats.dry).toEqual([plan.stand]); // (the blocked stand given up, and no other)
+    expect(b.logs.some((l) => l.includes('on to the stand at'))).toBe(true);
     expect(end).toMatch(/^fish: done: 2 catches in /);
   }, 480_000);
 

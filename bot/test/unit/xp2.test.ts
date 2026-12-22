@@ -45,7 +45,7 @@ describe('Track XP2: the fastest of the part, the mend and the walk', () => {
 
 describe('Track XP2: a trip mends only at a source near its start', () => {
   const base = (o: Partial<MendSourceState> = {}): MendSourceState => ({ points: 80, furnaces: [], carried: new Map(), rawFood: 0, fuelItems: 64, home: new Map(), tried: new Set(), ...o });
-  const fish = (walk: number) => ({ spot: { stand: { x: walk, y: 64, z: 0 }, water: { x: walk + 4, y: 63, z: 0 }, aim: { yaw: -90, pitch: 20 } }, walk, rod: 'carried' as const, uses: 300, lure: 3 });
+  const fish = (walk: number) => ({ stand: { x: walk, y: 64, z: 0 }, water: { x: walk + 4, y: 63, z: 0 }, walk, rod: 'carried' as const, uses: 300, lure: 3 });
   const piece = (left: number): MendPiece => ({ name: 'elytra', where: 'worn', slot: 1, left, max: 432, mending: true, aside: false, wornOut: false });
   const jd = (o: Partial<MendJobDeps>): MendJobDeps => ({
     pieces: () => [piece(120)],

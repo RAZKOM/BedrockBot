@@ -45,7 +45,6 @@
 // Containers (`shared` counts its item_stack_requests while a job ran; `requests` the job's own).
 import { guardedNames, ownedGearSlots } from '../inventory/owned.ts';
 import type { RuntimeSettings } from '../../config/settings.ts';
-import { serviceKey } from '../../core/services.ts';
 import { silentLogger, type Logger } from '../../log.ts';
 import { chestKey, type ChestMemoryStore, type ChestRecord } from '../../world/cache/chests.ts';
 import type { ContainerView, ItemStack, Vec3 } from '../../world/types.ts';
@@ -659,8 +658,6 @@ const centre = (p: Vec3): Vec3 => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 });
 /** Track B13: an item name without its namespace. */
 const bare = (n: string): string => (n.startsWith('minecraft:') ? n.slice(10) : n);
 const hdist = (a: Vec3, b: Vec3): number => Math.hypot(a.x - b.x, a.z - b.z);
-
-export const HOME_CHESTS = serviceKey<HomeLogistics>('home chests');
 
 export class HomeLogistics {
   private readonly d: HomeDeps;

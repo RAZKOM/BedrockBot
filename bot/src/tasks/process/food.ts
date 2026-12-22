@@ -43,7 +43,6 @@ import { stashFor } from '../../skills/container/stash.ts';
 import { fishWindow, herdTripOk, huntRefusal, HUNT_BACK_BY } from '../../skills/food/stock.ts';
 import { BaseProcess, PRIORITY, type ProcessManager, type ProcessStatus, type StopReason } from './manager.ts';
 import { counted, done, failed, isStopReason, partial, reasonWords, stopped, type JobResult } from './result.ts';
-import { serviceKey } from '../../core/services.ts';
 import { plural } from '../../core/style.ts';
 import type { Progress } from './watchdog.ts'; // decision 0152
 
@@ -172,7 +171,7 @@ export interface SmeltCookRun {
 }
 
 /**
- * The food chore's fishing (features/fish/index.ts): with nothing to hunt near, a rod
+ * Track FD1, docs/food.md "Fishing": the food chore's fishing (chat/commands-fish.ts): with nothing to hunt near, a rod
  * carried and open water by the bot, the chore may fish instead.
  */
 export interface FoodFisher {
@@ -511,8 +510,6 @@ export function whyKind(why: string): string {
   return why.replace(/\d+(\.\d+)?/g, '#');
 }
 
-export const FOOD_CHORE = serviceKey<FoodChore>('food chore');
-
 /** The automatic food chore (auto, PRIORITY.chore). Registered once; never done. */
 export class FoodChore extends BaseProcess {
   readonly kind = 'auto' as const;
@@ -521,7 +518,7 @@ export class FoodChore extends BaseProcess {
   private lastCheck = -Infinity;
   /** the bot's own farm can feed it now (the farm chore, `farmFood`): no hunt is started meanwhile. */
   farmFirst: (() => boolean) | undefined;
-  /** Track FD1: the fishing it may choose with nothing to hunt near (features/fish/index.ts; setting foodFish). */
+  /** Track FD1: the fishing it may choose with nothing to hunt near (chat/commands-fish.ts; setting foodFish). */
   fisher: FoodFisher | undefined;
   /**
    * Track RF27: raw fish a fishing kept for want of a furnace near (the chore's or `!fish`'s): cooked by the chore the
@@ -704,26 +701,6 @@ export class FoodChore extends BaseProcess {
     this.d.log?.info(`food chore: the day is over, the hunt stops after ${plural(r.gained, 'item')} from ${plural(r.killed, 'kill')}; going home`);
     // after this arbitration (wants() runs inside it): the home return is a process of its own
     queueMicrotask(() => this.d.afterJob?.());
-  }
-
-  /**
-   * The raw fish a `!fish` caught: cooked at home by the smelter's rules (a cooker of its own, the fuel out of the chests),
-   * elsewhere in a cooker near that holds nobody's things. What came of it in words; what stays raw waits for the next
-   * cook at home.
-   */
-  async cookCaught(cancelled: () => boolean): Promise<string | undefined> {
-    const d = this.d;
-    const smelt = d.cooker.canCook() || (d.fuelHome?.() ?? false) ? d.smeltCook?.({ typed: false }) : undefined;
-    let r: CookResult | undefined;
-    if (smelt) {
-      if (!(await smelt.run(cancelled))) return undefined;
-      r = smelt.result().cook;
-    } else if (d.cooker.canCook()) r = await d.cooker.cook({ near: COOK_NEAR, skipForeign: true, nearWalk: true }, cancelled);
-    if (cancelled()) return undefined;
-    const cooked = Object.entries(r?.cooked ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`);
-    const why = rawKeptWhy(d, r);
-    if (why) this.cookLater = true;
-    return [cooked.length ? `cooked ${cooked.join(', ')}` : '', why ? keptLine(rawFishCount(d.inventory.slots), why) : ''].filter(Boolean).join('; ') || undefined;
   }
 
   /** Drop the current attempt (a `!food` / `!cook` from the owner replaces it). */

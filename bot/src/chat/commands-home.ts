@@ -32,7 +32,7 @@ import { ChestMemory, type ChestMemoryStore, type ChestRecord } from '../world/c
 import type { Containers } from '../world/containers.ts';
 import type { ItemStack } from '../world/types.ts'; // Track B27
 import { blocksSeen } from '../world/seen.ts';
-import { HOME_CHESTS, HomeLogistics, junkCleanLine, reachableAgain, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
+import { HomeLogistics, junkCleanLine, reachableAgain, putLine, putPick, putShort, type ScanReport, shutWords, unreachableFrom, unloadLine, unloadShort, type UnloadReport } from '../skills/home/logistics.ts';
 import { isHomeContainer } from '../skills/home/discovery.ts';
 import { chestKey, chestName, chestsLine, familyLines, fmtPos, stockLine, unreachableLines, unreadRecord } from '../skills/home/memory.ts';
 import { cookFuelKeep } from '../skills/food/finder.ts'; // Track RF62: the cook's fuel kept from the unload
@@ -71,7 +71,6 @@ import { elytraPieces, elytraToStore } from '../skills/supply/elytra.ts';
 import { HomeTrip, setHomeTrip } from '../skills/home/trip.ts';
 import { isAnvil } from '../skills/items/anvil.ts';
 import { homeAnvil } from '../tasks/process/repair.ts'; // Track RF23: the anvil by home, in the home area
-import { provide } from '../core/services.ts';
 import { CHAT_END_BYTES, plural, wireSize } from '../core/style.ts';
 import type { TagLike } from '../core/levels.ts'; // Track EC1
 import { isItemName } from '../skills/container/chest.ts'; // Track RF33: `!put`
@@ -709,7 +708,6 @@ export function registerHomeCommands(d: CommandDeps, extra: HomeExtra = {}): Hom
     };
   const control: HomeControl = { logistics, chore, memory, start, ender, enderMemory };
   controls.set(d.task, control);
-  provide(d.task, HOME_CHESTS, logistics);
   // decision 0052: the task's supply layer: carried boxes first (placed wherever the bot is: the box goes into
   // the hotbar with the survival kit, never by a walk to a home chest), then the chests at home through `!bring`'s withdrawal.
   // It shares the logistics' box state (left and standing boxes) and serial lock.

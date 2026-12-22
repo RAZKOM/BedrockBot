@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chat, CommandDef } from '../../src/chat/chat.ts';
 import { registerPanelCommands, type PanelCommandDeps, type PanelKit } from '../../src/chat/commands-panel.ts';
 import { MobTracker } from '../../src/skills/combat/hostiles.ts';
+import { rodSlot } from '../../src/skills/fish/fisher.ts';
 import { gearKept } from '../../src/skills/home/unloader.ts';
 import * as junk from '../../src/skills/inventory/junk.ts';
 import type { JunkItem } from '../../src/skills/inventory/junk.ts';
@@ -116,9 +117,11 @@ describe('F2: a hostile keeps the mend chore off only when it can reach the bot 
 
   it('the chore is wired to that rule (no longer to any hostile within 16)', () => {
     expect(src('chat/commands-mend.ts')).toMatch(/threat: \(\) => choreThreat\(threatDeps, mobility\.loop\.state\.pos, MEND_CHORE_HOME\)/);
-    // and so is the ore step that stands at its source (live on bds-farm: the chore started past 3 penned drowned; the
-    // fishing by the same rule: features/fish.test.ts "a reason to stop")
+    // and so are the steps that stand at their source: the fishing (between casts and in a cast) and the ore (live on
+    // bds-farm: the chore started past 3 penned drowned, then its fishing ended at once for `a drowned 13 blocks off`)
     const m = src('chat/commands-mend.ts');
+    expect(m).toMatch(/const t = reaches\(\);\s*if \(t\) return \{ n, why: `a hostile/);
+    expect(m).toMatch(/cancelled: \(\) => cancelled\(\) \|\| reaches\(\) !== undefined/);
     expect(m).toMatch(/const t = reaches\(\);\s*if \(t\) \{\s*why = `a hostile/);
   });
 });
@@ -308,7 +311,7 @@ describe('W3: the chore\'s smelt fills the furnace and goes; it comes back for t
       ore: () => undefined,
       run: () => Promise.resolve(undefined),
       now: () => 0,
-      fishing: () => (fish ? { spot: { stand: { x: 330, y: 64, z: -38 }, water: { x: 330, y: 63, z: -36 }, aim: { yaw: 0, pitch: 20 } }, walk: 10, rod: 'carried', uses: 300, lure: 3 } : undefined),
+      fishing: () => (fish ? { stand: { x: 330, y: 64, z: -38 }, water: { x: 330, y: 63, z: -36 }, walk: 10, rod: 'carried', uses: 300, lure: 3 } : undefined),
       fish: () => (steps.push('fish'), Promise.resolve({ n: 0, why: 'stopped' })),
     };
     const job = new MendJob(jd, undefined, 10, { cap: () => 32, spent: () => undefined, plan: { trips: () => false, critical: () => false } });
@@ -340,6 +343,15 @@ describe('W3: the chore\'s smelt fills the furnace and goes; it comes back for t
 });
 
 describe('W4, W12: a rod\'s Lure counts', () => {
+  const rod = (damage: number, ench: { id: number; lvl: number }[] = []): ItemStack => ({ name: 'fishing_rod', count: 1, damage, enchants: ench, networkId: 1, metadata: 0 });
+
+  it('the rod fished with: the most Lure first (before: the least worn)', () => {
+    const slots: (ItemStack | null)[] = Array.from({ length: 36 }, () => null);
+    slots[3] = rod(0);
+    slots[7] = rod(120, [{ id: 24, lvl: 3 }]);
+    expect(rodSlot(slots, () => true)).toBe(7);
+  });
+
   it('the unload keeps the best rod (the Lure III one), and a Mending one as ever', () => {
     const kept = gearKept([
       { slot: 3, name: 'fishing_rod', count: 1, damage: 0, enchants: [{ id: 24, lvl: 3 }] },
@@ -349,9 +361,10 @@ describe('W4, W12: a rod\'s Lure counts', () => {
     expect([...kept].sort()).toEqual([3, 4]);
   });
 
-  it('the chest memory keeps the best Lure of its rods', () => {
+  it('the chest memory keeps the best Lure of its rods; a rod at home is priced by it', () => {
     expect(src('skills/home/logistics.ts')).toMatch(/if \(lure > 0\) r3\.lure = lure;/);
     expect(src('world/cache/chests.ts')).toMatch(/\.\.\.\(Number\(o\.lure\) > 0 \? \{ lure: Number\(o\.lure\) \} : \{\}\)/);
+    expect(src('chat/commands-mend.ts')).toMatch(/lure: rod \? enchantLevel\(rod, LURE\) : homeRodLure\(\)/);
   });
 });
 

@@ -17,7 +17,6 @@
 // The herd memory observes the entity tracker once a second; the breeding chore (settings autoBreed,
 // chorePen) is wired here too.
 import type { Vec3 } from '../connection/types.ts';
-import { provide } from '../core/services.ts';
 import { plural, strip } from '../core/style.ts';
 import { BabyTracker, foodKindOf, FOOD_ANIMALS, inventoryFoodPoints, rawFoodCounts } from '../skills/food/finder.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
@@ -38,7 +37,7 @@ import { FoodStockProcess, setFoodStock } from '../tasks/process/food-stock.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { saveGuardOf } from '../skills/test/guard.ts';
 import type { CommandDeps } from '../tasks/process/deps.ts';
-import { BREED_PERIOD_MS, BREED_RADIUS, BREED_TARGET, COOK_NEAR, DEFAULT_FOOD_ITEMS, FOOD_CHORE, FOOD_RADIUS, FoodController, HOME_RETURN_NEAR, noPenLine, parseChorePen, type FoodJobResult } from '../tasks/process/food.ts';
+import { BREED_PERIOD_MS, BREED_RADIUS, BREED_TARGET, COOK_NEAR, DEFAULT_FOOD_ITEMS, FOOD_RADIUS, FoodController, HOME_RETURN_NEAR, noPenLine, parseChorePen, type FoodJobResult } from '../tasks/process/food.ts';
 import { settingsMover } from '../tasks/process/goto.ts';
 import { isNight } from '../tasks/night.ts';
 import { JOB_HOME_MAX } from '../tasks/pve.ts'; // Track RF62: `!cook` with home farther than a walk home goes
@@ -340,7 +339,6 @@ export function registerFoodCommands(d: CommandDeps, extra: FoodCommandExtra = {
     home, // the hunts start near home
   });
   controllers.set(d.task, food);
-  provide(d.task, FOOD_CHORE, food.chore);
   // docs/dev/food.md "A job's food stock": a long job keeps foodStock points carried
   const stock = processes.add(
     new FoodStockProcess({

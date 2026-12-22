@@ -14,7 +14,7 @@ import { silentLogger, type Logger } from '../log.ts';
 import { ARMOUR_SLOT_NAMES, armourSlotOf, wearSlotOf } from '../skills/survival/armour.ts';
 import type { ItemStack } from '../world/types.ts';
 import { foodInfo } from '../skills/survival/eat.ts';
-import { SURVIVAL, SurvivalKit, type SurvivalSettings } from '../skills/survival/index.ts';
+import { SurvivalKit, type SurvivalSettings } from '../skills/survival/index.ts';
 import { supplyOf } from '../skills/supply/supply.ts';
 import { durabilityLeft, hasMending, maxDurability, mendReserve, setAsideForMending } from '../skills/survival/tools.ts';
 import type { Mobility } from '../tasks/mobility.ts';
@@ -26,7 +26,6 @@ import { entityFeet } from '../skills/combat/hostiles.ts';
 import { resolveItemWord, splitItemCount } from '../skills/items/catalog.ts';
 import { isItemName } from '../skills/container/chest.ts';
 import type { Chat } from './chat.ts';
-import { provide, service } from '../core/services.ts';
 import { plural } from '../core/style.ts';
 import { ELYTRA, flightKitMemoryOf, flightKitSlots, isElytra, keptKitLine, readKit, ROCKET, type KitInventory } from '../skills/fly/kit.ts'; // the flight kit is kept by !drop all / items
 import { keepBoxNameOf, keepNameOf, keptBoxesLine, keptBoxSlots } from '../skills/home/boxing.ts'; // the named (bot_loot) boxes are kept by !drop all / items
@@ -53,6 +52,8 @@ export interface SurvivalCommandDeps {
   logger?: Logger;
 }
 
+const kits = new WeakMap<object, SurvivalKit>();
+
 /**
  * Track B26: the Mending items that went under their reserve since the last look, in one alert (one line each made 5 at
  * once at a spawn with 5 worn pickaxes): one item as before, several by name with their uses left.
@@ -70,7 +71,7 @@ export function mendAsideLine(items: readonly { name: string; left: number | und
 
 /** The kit built for a task (tests, status). */
 export function survivalKitOf(task: object): SurvivalKit | undefined {
-  return service(task, SURVIVAL);
+  return kits.get(task);
 }
 
 /** Build the kit on the movement stack (see the file comment). */
@@ -97,7 +98,7 @@ export function createSurvivalKit(deps: SurvivalCommandDeps): SurvivalKit | unde
   });
   const task = deps.task;
   if (task) {
-    provide(task, SURVIVAL, kit);
+    kits.set(task, kit);
     const stop = task.stop.bind(task);
     task.stop = () => {
       kit.dispose();

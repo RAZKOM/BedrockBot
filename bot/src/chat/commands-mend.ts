@@ -33,8 +33,9 @@ import type { SmeltJobResult } from '../tasks/process/smelt.ts';
 import { registerGoal } from '../tasks/goals.ts';
 import { MEND_STOP_HOLD_MS, MEND_CHORE_HOME, MEND_CHORE_ITEMS_HOUR, MEND_HOME_FUEL, MEND_CHORE_MINUTES, MEND_SMELT_MAX, MEND_CHORE_SHARE, MendChore, MendJob, ORE_XP, parseMendArgs, postCheck, postWithinGround, SMELT_XP, TripMendProcess, type MendJobDeps, type MendReport, type MendSourceState, type MendStep, type PostInput, type PostResult } from '../tasks/process/mend.ts';
 import { dimensionName } from '../world/dimension.ts';
-import type { Vec3 } from '../world/types.ts';
+import type { ItemStack, Vec3 } from '../world/types.ts';
 import { isChoreTime } from './commands-food.ts';
+import { plural } from '../core/style.ts';
 import { respawnClaimed } from '../skills/test/recovery.ts';
 import { heldBySave } from '../skills/test/guard.ts';
 import type { ChatLine } from '../core/text.ts';
@@ -45,11 +46,10 @@ import { choreArea } from '../tasks/home-area.ts'; // Track RF23
 import { smeltControlOf, smeltLine } from './commands-smelt.ts';
 import { survivalKitOf } from './commands-survival.ts';
 import { repairControlOf } from './commands-repair.ts'; // Track K9: the pieces the build's upkeep parked at home
-import { hasMending } from '../skills/survival/tools.ts';
+import { enchantLevel, hasMending, maxDurability } from '../skills/survival/tools.ts';
 import { throwSpots } from '../skills/inventory/thrown.ts';
-import { service } from '../core/services.ts';
-import { FISHING } from '../features/fish/fishing.ts';
-import { FishJob } from '../features/fish/job.ts';
+import { findFishSpot, Fisher, FISH_ROD, rodSlot, type FishCells, type FishSpot } from '../skills/fish/fisher.ts';
+import { classAt, worldSource } from '../skills/terrain/query.ts';
 import { PenGateGuard } from '../skills/food/gate.ts';
 import { END_LINE } from '../core/levels.ts'; // Track RF53: job end lines
 
@@ -68,8 +68,18 @@ const DROPS_TICKS = 200;
 export const MEND_FISH_NEAR = 24;
 /** Track XP1: with `mendTrips` on, water this far off is a place to fish too (out of the home's reach: `far`). */
 export const MEND_FISH_FAR = 64;
+/** Track XP1: the Lure enchantment's id (Bedrock). */
+const LURE = 24;
 /** Track XP1: a trip's mend runs this many minutes at most. */
 const MEND_TRIP_MINUTES = 15;
+/** Track XP1: a place to fish found is kept this long before it is looked for again (ms). */
+const FISH_SPOT_MS = 60_000;
+/** Track XP1: a cast that threw no hook, lost it, landed it on dry ground or had no bite this many times running: the place does not work. */
+const FISH_MISSES = 3;
+/** The body this far (blocks) off its bank cell is walked back before the next cast. */
+const FISH_STAND_OFF = 1.2;
+/** Track XP1: a rod in the chests at home is priced with this many uses (its wear is read at the chest). */
+const ROD_HOME_USES = 64;
 
 export interface MendControl {
   hand: MendHand;
@@ -271,48 +281,149 @@ export function registerMendCommands(d: CommandDeps, extra: MendExtra = {}): Men
     ledger.tick({ now: Date.now(), xp: self.level === undefined ? undefined : xpTotal(self.level, self.xpProgress ?? 0), pieces: pieces().filter((p) => p.mending), orbs, me: mobility.loop.state.pos, state: ledgerState });
   });
 
-  // fishing for the experience of the catches (features/fish)
-  const fisher = service(task, FISHING);
+  // ---- Track XP1: fishing for experience (skills/fish/fisher.ts) ----------------------------------------------------------
+  const cells: FishCells = (() => {
+    const src = worldSource(world);
+    return (x, y, z) => classAt(src, x, y, z);
+  })();
+  const fisher = new Fisher({ loop: mobility.loop, source: d.conn, inventory: inv, select: (slot) => void pve.hotbar.select(slot), entities: () => world.entities, cells, log });
+  /** The places found (or none) by where they were looked for and how far, kept FISH_SPOT_MS. */
+  const spotMemo = new Map<string, { at: number; spot: FishSpot | undefined }>();
+  /** A place to fish within `r` of `around` (kept FISH_SPOT_MS; a place that did not work is not offered again for an hour). */
+  const fishSpot = (around: Vec3, r: number): FishSpot | undefined => {
+    const key = `${Math.floor(around.x)},${Math.floor(around.y)},${Math.floor(around.z)},${r}`;
+    const now = Date.now();
+    const kept = spotMemo.get(key);
+    if (kept && now - kept.at < FISH_SPOT_MS) return kept.spot;
+    // (Track RF27: a stand whose casts did not reach the water, and the cells beside it, left for the hour: the next stand
+    // of the same water is offered)
+    const spot = findFishSpot(cells, around, r, 8, (p) => {
+      for (const [k, b] of badSpots) {
+        if (b.until <= now) badSpots.delete(k);
+        else if (Math.abs(b.at.x - p.x) <= 1 && Math.abs(b.at.z - p.z) <= 1 && Math.abs(b.at.y - p.y) <= 1) return true;
+      }
+      return false;
+    });
+    spotMemo.set(key, { at: now, spot });
+    return spot;
+  };
+  /** Stands whose casts did not reach the water, until when (ms). */
+  const badSpots = new Map<string, { at: Vec3; until: number }>();
+  const rodOk = (s: ItemStack): boolean => survivalKitOf(task)?.toolOk(s) ?? true;
   const fishing = (): MendSourceState['fish'] => {
-    const rod = fisher?.rod();
-    if (!fisher || !rod) return undefined;
     const home = task.home?.get();
     const me = mobility.loop.state.pos;
-    const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
-    const centre = home && { x: home.x + 0.5, y: home.y, z: home.z + 0.5 };
-    // water by home; far from home (a trip that mends before it flies) the water near the bot
-    const around = centre && flat(me, centre) <= MEND_FISH_FAR ? centre : me;
-    let spot = fisher.spot(around, MEND_FISH_NEAR);
-    if (typeof spot === 'string' && d.settings.get('mendTrips')) spot = fisher.spot(around, MEND_FISH_FAR);
-    if (typeof spot === 'string') return undefined;
+    // (Track XP2: farther than MEND_FISH_FAR from home, the water near the bot: a trip mends first only near its start;
+    // a place out of the home's reach is `far`, a mendTrips source)
+    const awayFromHome = home !== undefined && Math.hypot(me.x - (home.x + 0.5), me.z - (home.z + 0.5)) > MEND_FISH_FAR;
+    const around = home && !awayFromHome ? { x: home.x + 0.5, y: home.y, z: home.z + 0.5 } : me;
+    const trips = d.settings.get('mendTrips');
+    const spot = fishSpot(around, MEND_FISH_NEAR) ?? (trips ? fishSpot(around, MEND_FISH_FAR) : undefined);
+    if (!spot) return undefined;
+    const slot = rodSlot(inv.slots, rodOk);
+    const rod = slot === undefined ? undefined : inv.slots[slot];
+    const s = supplyOf(task);
+    const homeRod = !rod && s && (homeControlOf(task)?.logistics.inReach().inReach ?? false) && s.available(FISH_ROD).home > 0;
+    if (!rod && !homeRod) return undefined;
+    const uses = rod ? Math.max(0, (maxDurability(FISH_ROD) ?? 384) - (rod.damage ?? 0) - d.settings.get('toolWearLimit')) : ROD_HOME_USES;
     const stand = { x: spot.stand.x + 0.5, z: spot.stand.z + 0.5 };
-    const far = centre !== undefined && flat(stand, centre) > MEND_FISH_NEAR;
-    return { spot, walk: flat(stand, me), rod: rod.at, uses: rod.uses, lure: rod.lure, ...(far ? { far } : {}) };
+    const far = home ? Math.hypot(stand.x - (home.x + 0.5), stand.z - (home.z + 0.5)) > MEND_FISH_NEAR : false;
+    // Track RF12 (W4): a rod at home is priced by its Lure as the chest memory read it (a Lure III rod was priced plain)
+    return { stand: spot.stand, water: spot.water, ...(spot.aim ? { aim: spot.aim } : {}), walk: Math.hypot(stand.x - me.x, stand.z - me.z), rod: rod ? 'carried' : 'home', uses, lure: rod ? enchantLevel(rod, LURE) : homeRodLure(), ...(far ? { far } : {}) };
   };
+  /** Track RF12 (W4): the best Lure of the rods in the chests at home (ChestRecord.lure, the chest memory's last read). */
+  const homeRodLure = (): number => Math.max(0, ...(homeControlOf(task)?.logistics.records() ?? []).filter((r) => (r.contents[FISH_ROD] ?? 0) > 0).map((r) => r.lure ?? 0));
+  /** The rod into a hotbar slot that is not the job's piece's (a move into an empty one, else a swap). */
+  const rodInHand = async (): Promise<number | undefined> => {
+    const slot = rodSlot(inv.slots, rodOk);
+    if (slot === undefined || slot < 9) return slot;
+    const kit = survivalKitOf(task);
+    if (!kit) return undefined;
+    for (let i = 0; i < 9; i++) if (!inv.slots[i]) return (await kit.moveSlot(slot, i)).ok ? i : undefined;
+    for (let i = 0; i < 9; i++) {
+      const it = inv.slots[i];
+      if (i !== inv.selected && it && maxDurability(it.name) === undefined && it.name !== 'firework_rocket') return (await kit.swapSlots(i, slot)).ok ? i : undefined;
+    }
+    return undefined;
+  };
+  /** Fish a step's catches: the rod (carried, or out of the chests at home), the walk to the bank, the casts. */
   const fish = async (step: Extract<MendStep, { kind: 'fish' }>, stop: () => boolean): Promise<{ n: number; why: string }> => {
-    if (!fisher) return { n: 0, why: 'no fishing here' };
     const cancelled = (): boolean => stop() || (job ?? tripJob ?? chore.current)?.aborted !== undefined;
-    const fishJob = new FishJob({
-      around: step.spot.stand,
-      within: MEND_FISH_NEAR,
-      first: step.spot,
-      n: step.n,
-      of: 'bites',
-      until: () => {
-        const t = reaches();
-        return t && `a hostile (${t})`;
-      },
-      beforeCast: async () => {
-        while (hand.busy && !cancelled()) await mobility.loop.waitTicks(5);
-      },
-      // the piece into the hand the tick after the reel, held while the catch's orbs come
-      afterReel: async () => {
-        hand.preselect();
-        await hand.catchOrbs('fish', true);
-      },
-    });
-    const over = await fisher.run(fishJob, cancelled);
-    return { n: fishJob.stats.bites, why: over ? fishJob.why : 'mended or stopped' };
+    if (rodSlot(inv.slots, rodOk) === undefined && step.rodHome) {
+      const s = supplyOf(task);
+      // (Track RF12, W4: the rod with the most Lure first, then the least worn)
+      if (s) await s.ensure(FISH_ROD, s.loose(FISH_ROD) + 1, { home: true, boxes: false, cancelled, pick: { accept: (st) => rodOk(st), rank: (st) => 1000 * enchantLevel(st, LURE) - (st.damage ?? 0) } });
+      if (cancelled()) return { n: 0, why: 'stopped' };
+    }
+    if (rodSlot(inv.slots, rodOk) === undefined) return { n: 0, why: 'no fishing rod (carried or in the chests at home)' };
+    const at = `${step.stand.x} ${step.stand.y} ${step.stand.z}`;
+    /** The body on the bank cell (a hold's walk or a push can move it off): walked back to when off it. */
+    const onStand = (): boolean => {
+      const me = mobility.loop.state.pos;
+      return Math.hypot(me.x - (step.stand.x + 0.5), me.z - (step.stand.z + 0.5)) <= FISH_STAND_OFF && Math.abs(me.y - step.stand.y) < 1;
+    };
+    const toStand = async (): Promise<string | undefined> => {
+      const walk = await mobility.skills.goto({ type: 'block', p: step.stand }, { allowBreak: false, timeoutTicks: 1200 });
+      return walk.ok ? undefined : `could not walk to the water at ${at} (${walk.reason ?? 'no way'})`;
+    };
+    const first = await toStand();
+    if (cancelled()) return { n: 0, why: 'stopped' };
+    if (first) return { n: 0, why: first };
+    let hot = await rodInHand();
+    if (hot === undefined) return { n: 0, why: 'no hotbar slot for the fishing rod' };
+    let n = 0;
+    let misses = 0;
+    let rodMiss = 0;
+    while (n < step.n && !cancelled()) {
+      if (inv.slots[hot]?.name !== FISH_ROD) {
+        // (a hold or a fight moved it, or it broke)
+        if (rodSlot(inv.slots, rodOk) === undefined) return { n, why: 'the fishing rod is worn out or gone' };
+        hot = await rodInHand();
+        if (hot === undefined) return { n, why: 'no hotbar slot for the fishing rod' };
+      }
+      const t = reaches();
+      if (t) return { n, why: `a hostile (${t})` };
+      if (hand.busy) {
+        await mobility.loop.waitTicks(5);
+        continue;
+      }
+      if (!onStand()) {
+        const back = await toStand();
+        if (cancelled()) break;
+        if (back) return { n, why: back };
+      }
+      const c = await fisher.cast(hot, step.aim ?? step.water, {
+        cancelled: () => cancelled() || reaches() !== undefined,
+        // the piece into the hand the tick after the reel, held while the catch's orbs come
+        afterReel: async () => {
+          hand.preselect();
+          await hand.catchOrbs('fish', true);
+        },
+      });
+      if (c.bite) {
+        n++;
+        misses = 0;
+        log.debug(`fish: a bite after ${(c.ms / 1000).toFixed(1)} s (catch ${n} of ${step.n})`);
+        continue;
+      }
+      if (c.why === 'cancelled') break;
+      const hook = c.hook ? ` (the hook at ${c.hook.x.toFixed(1)} ${c.hook.y.toFixed(1)} ${c.hook.z.toFixed(1)})` : '';
+      log.info(`fish: ${c.why === 'no bite' ? `no bite in ${Math.round(c.ms / 1000)} s` : c.why} from ${at}${hook}`);
+      // (a hook a hold took in, the hand leaving the rod, says nothing of the place: no miss)
+      if (c.why === 'no hook' || c.why === 'the hook is gone' || c.why === 'not in the water' || c.why === 'no bite') {
+        misses++;
+        if (misses >= FISH_MISSES) {
+          badSpots.set(`${step.stand.x},${step.stand.y},${step.stand.z}`, { at: { ...step.stand }, until: Date.now() + 3_600_000 });
+          spotMemo.clear();
+          return { n, why: `the casts do not reach the water from ${step.stand.x} ${step.stand.y} ${step.stand.z}` };
+        }
+      } else if (c.why === 'the rod is gone') {
+        rodMiss++;
+        if (rodMiss >= FISH_MISSES) return { n, why: 'the fishing rod could not be used' };
+        await mobility.loop.waitTicks(10);
+      }
+    }
+    return { n, why: n >= step.n ? plural(n, 'catch', 'catches') : cancelled() ? 'mended or stopped' : 'stopped' };
   };
   /** Track RF23: the home area (HomeLogistics.area: the home point's reach and its containers' and anvil's), every chore's rule. */
   const area = homeAreaOf(task);

@@ -64,7 +64,7 @@ then the defaults (`DEFAULT_SURVIVAL_SETTINGS` in skills/survival/index.ts):
 | `bot/src/tasks/mend-threat.ts` | `holdThreat`, `walkThreat`, `choreThreat`, `nearHostile`: the hold rule, the walk rule and the mend chore's rule (every home chore's: Track RP1, Track CT1); `fightThreatDeps`, `choreThreatOf`, `cutsPass`, `choreStart`: the one wiring and handling of the chores' rule |
 | `bot/src/tasks/process/mend.ts` | `chooseMendSource`, `MendJob` (`!mend`), `postCheck` (the post), `MendChore` (`autoMend`), `parseMendArgs`, `SMELT_XP`, `ORE_XP`; `mendOffers`, `planMendSource`, `planState` (the chore's and the trip's choice by time) |
 | `bot/src/tasks/xp-plan.ts` | `XP_RATE`, `XP_FISH`, `upkeepNeed`, `tripNeed`, `priceOffer`, `chooseOffer`, `tripPlan`: which source of experience, by time |
-| `bot/src/features/fish/cast.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
+| `bot/src/skills/fish/fisher.ts` | `findFishSpot`, `rodSlot`, `Fisher` (one cast to the reel on the wire) |
 | `bot/src/chat/commands-mend.ts` | `registerMendCommands`, `mendControlOf(task)`; `!mend`; `MEND_ORE_NEAR` 24, `WALK_TICKS` 100; the fishing step, the chore's inline ore step, the trip's mend before its flight (`tripMend`, `mendFor`) |
 | `packs/truth/src/surv.ts` | truth commands `food`, `setfood`, `givedamaged`, `setslot`, `durability`, `unequip`, `items`, `uselog` |
 | `packs/truth/src/gaunt.ts` | truth `bed x y z direction` (both halves), `sleeping player` (`Player.isSleeping`, time of day) |
@@ -1060,10 +1060,79 @@ fishing at the water 6 blocks off: about 4 min) and flying
 
 ### Fishing for experience
 
-The stand, the cast and what a catch pays: [fishing.md](fishing.md). Here: water within 24 blocks of home (64 with
-`mendTrips`), or round the body when it is farther than 64 from home. A rod in the chests at home counts by the Lure the
-chest memory read (`ChestRecord.lure`), and the unload keeps the best rod carried (the most Lure, then Mending, then the
-most uses left).
+skills/fish/fisher.ts. The place (`findFishSpot`): a standing cell on solid ground near home (24 blocks, 64 with
+`mendTrips`) from which a cast's hook, flown as the server flies it (`castFlight`, below), comes down in the water
+clear of every block and floats where the water is 2 deep and goes on `FLOAT_MARGIN` (0.7) round it, also when it is
+thrown `FLIGHT_SPREAD` (8 %) slower or faster; the water's top at most `FISH_DROP_MAX` (4) under the feet; nearest
+home first. The stands tried are the cells within 9 of deep water, nearest first, at most 48 of them and 12 000
+flights a search (a dry shore costs no more). Track RF64 (`STAND_FAIL_NEAR` 2, `FishSearchInfo`; Realm check 60: `!fish`
+from home said `no open water within 32` with a pond 30 off, its tries spent on the lawn cells by a narrow arm of it):
+only a stand with water in reach counts as one of the 48, a stand none of whose casts works passes over the stands
+within 2 of it (1 up or down) for the rest of the search, and a search that found water but no stand names the water
+(`no stand within 32 blocks casts into the water (12 stands tried); the nearest open water is at x y z, 9 blocks
+off`). Of a stand's casts (the yaws toward the water in reach, 5 degrees apart;
+pitches -10 to 60 by 5) the one with the most water round where it floats (to 1.45) wins, then the one that floats
+nearest 7 blocks out. The spot carries the aim (`FishSpot.aim`: yaw, pitch, where it floats and the eye it was
+planned from); a body more than 0.25 off that eye has its pitch found again from where it stands (`aimFrom`).
+A stand whose casts threw no hook, lost it, landed it on dry ground or had no bite in 60 s 3 times running is left,
+with the cells beside it, for an hour (Track RF27: the whole place was; the next stand of the same water is offered).
+The rod (`rodSlot`): the carried rod with the most Lure, then the most uses over the worn-tool limit, else
+one out of the chests at home (the home withdrawal, the most Lure first). Since Track RF12 a rod at home is priced by its
+Lure as the chest memory read it (`ChestRecord.lure`, the best Lure of the loose rods in a chest; a Lure III rod taken
+out of a chest was priced at the plain rate, 6.1 points a minute against about 18 measured), and the unload keeps the
+best rod carried (the most Lure, then Mending, then the most uses left; a Mending rod stays as any Mending piece): the
+Realm's unload stored the Lure III rod and kept a fished plain one with Mending.
+
+The cast on the wire (measured on BDS 1.26.60.6, test/e2e/xp-sources.test.ts `XP_PROBE=fish`): the rod held, an
+`inventory_transaction` `item_use` `click_air` (as a bite of food starts) throws a `minecraft:fishing_hook` entity
+along the look; the server sends `fish_hook_tease` events as the fish swims up, then `fish_hook_hook` on the hook at
+the bite; the same click reels in: the catch flies to the body and its orbs spawn at the body (0.8 to 1.2 blocks from
+the feet), picked up 0.03 to 2 s later; one use of the rod a catch. The piece is put into the hand the tick after the
+reel (`MendHand.preselect`) and held while the orbs come (`catchOrbs('fish')`); the next cast selects the rod again.
+
+What the cast keeps right:
+
+- The rod's slot is announced (`mob_equipment`) before every cast, even when the model has it selected. After a reel
+  the server sends an equipment packet for the rod's wear that crosses the hold's own select and moves the model's
+  selection back to the rod while the server holds the piece. The hold (tasks/mend-hand.ts) tells this from a skill
+  taking the hand by the inventory's count of the client's own selections (world/inventory.ts `selects`): a selection
+  that moved with no select of the client's is the server's, and the piece is selected again (3 times at most,
+  `HOLD_RESELECT`); a skill's select still ends the hold.
+- 3 s after the cast (`FISH_WATER_MS`) the hook must float on water (its cell or the one under it is water,
+  `hookInWater`); one on dry ground is reeled in and counts as a miss.
+- A hold that has the hand while the hook is out (the watcher's, for orbs of the last catch that came late): BDS takes
+  the hook in as the hand leaves the rod (3 times in a 4-minute run of about 25 casts); the cast ends `the hand left the rod`,
+  which is no miss of the place, and the next cast throws again. A hook still out when the hand comes back is reeled
+  in on a bite within 1.5 s, or by the next cast before it throws.
+- The body off its bank cell by more than 1.2 blocks is walked back before the next cast; the holds at a bank never
+  walk to orbs (the catch's orbs come to the body, a step there can be into the water).
+
+| Case (bds-farm, Lure III unless said) | Bite after the cast | Points a catch | Where they went |
+| --- | --- | --- | --- |
+| a plain rod, nothing with Mending (n3) | 17 to 32 s, 24 on average | 0 to 3 (6 in 3) | the bar |
+| Lure III, nothing with Mending (n5) | 2.4 to 14 s, 7.6 | 1 to 5 (17 in 5) | the bar |
+| Lure III, a Mending elytra worn (n5) | 2.9 to 17 s, 8.0 | 2 to 5 (18 in 5) | the elytra 36 uses, the bar 0 |
+| Lure III, the elytra into the hand the tick after the reel (n5) | 8.1 to 14 s, 11.2 | 2 to 5 (18 in 5) | the elytra 30 uses, the bar 3 |
+| the chore by itself (`XP_PROBE=chore`, Lure III, the hold after each reel, n48) | a catch every 10 s with the reel and the hold | 3.0 (146 in 48) | the elytra 260 uses (130 points), the bar 16 |
+
+The hook's flight (Track RF27, measured on BDS 1.26.65 from its own `add_entity` and `move_entity_delta` packets,
+test/e2e/rf27-fish-cocoa.test.ts `RF27_CASE=probe`, pitches -20 to 75 from a bank 0 to 3 blocks over a wide pool;
+`HOOK_FLIGHT`): it appears 1.24 over the feet and 0.15 ahead whatever the pitch, moves 2.63 x 0.91 along the look in
+its first tick with 0.074 off its rise, and each tick after keeps 0.91 of its speed with 0.166 more fall; the tick after
+it enters the water it moves 0.82 of that tick's way across, then half the last each tick, below the surface, and
+floats up where it stops. Every position of the probe is within 0.01 of that; where it settled within 0.1 (0.4 for one
+steep cast from 2 over the water). From a bank 1 over the surface it settles 12.8 blocks out with the look level, 7.8 at
+20 degrees down, 5.0 at 40, 3.3 at 60; at 75 it lands on the bank. `castFlight` flies it over the cells in steps of 0.2,
+its middle and 0.15 to each side and under it (`HOOK_HALF`) stopped by any box; the glide stops at a bank or a rise of
+the bottom. The old place (a cell 2 to 5 off, the eye's straight line clear) put the hook 3 or more blocks past the look
+and under the eye's line: on Realm check 27, 9 of 9 casts from 3 stands came down on land (a pond 3.5 blocks behind its
+bank: the hook met the bank 1.4 before the water; a lake stand with a block 1 high beside it: the hook's path ran 0.01
+under the block's top). On BDS the old look came down on a pond's bank (the water a block under the bank) and on a
+ridge 1 high between the stand and a lake, 3 of 3 and 3 of 3; the planned casts landed in the water. BDS let one cast
+through whose middle passed 0.01 under a block's top; the Realm did not: the flight keeps 0.15 clear.
+The log says where each cast that missed came down and where it was at the look (`fish: not in the water from x y z
+(aimed yaw Y pitch P to float at x y z; it came down at ..., was at ... (grass_block) at the look)`). A catch is a fish (cod, salmon, pufferfish) or now and then
+junk or a treasure (a bowl, leather, a nautilus shell): the bot keeps or throws it as any other pickup.
 
 ## Tests
 
@@ -1084,7 +1153,7 @@ BDS_E2E=1 PVE_BDS_PORT=19182 PVE_BDS_CONTAINER=bds-surv pnpm --filter bot exec v
 | `bot/test/unit/rf22.test.ts` | the way out of a block (the rules, the process on a fake loop), with Track RF22's other cases |
 | `bot/test/e2e/survival-inwall.test.ts` | the way out of a block on bds-pve (`INWALL_MAT`, `INWALL_KIT`, `INWALL_SCENE`, `INWALL_ARM=before` removes the process) |
 | `bot/test/unit/skills/mend.test.ts`, `bot/test/unit/tasks/mend-post-chore.test.ts` | Mending rules, the post, the chore |
-| `bot/test/unit/xp1.test.ts` | the choice by time, the trip's plan, the hold after a reel |
+| `bot/test/unit/xp1.test.ts` | the choice by time, the trip's plan, the place to fish, one cast on fakes, the hold after a reel |
 | `bot/test/e2e/xp-sources.test.ts` | what fishing and breeding pay on bds-farm (`XP_PROBE=fish,breed`; `trade` is written, its villager's trades did not list the crops), the chore fishing by itself (`XP_PROBE=chore`, `XP_CHORE_MIN`; every log line of the run to `<XP_OUT>-chore-log.txt`) |
 | `bot/test/e2e/surv-{eat,keep,avoid}.test.ts`, `surv-truth.ts` | the kit on bds-surv |
 | `bot/test/e2e/gaunt-sleep.test.ts`, `gaunt-food.test.ts`, `gaunt-mobs.test.ts` | sleeping, food through a night, the post's nights (`MOBS_NIGHT=1 MOBS_NIGHT_MEND=post\|watch`) on bds-gaunt; where each kill's points go (`MOBS_NIGHT_KIT=elytra,mending` a kit a night, `MOBS_ACCOUNT=<file>`: test/e2e/mend-night.ts, "Where a night's kill points go") |

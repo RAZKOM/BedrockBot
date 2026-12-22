@@ -4,18 +4,20 @@
 //     stored unless the inventory is full, and the food and seeds the unload keeps are never stored
 //   - 1: `!farm` harvests and keeps up melons, pumpkins, sugar cane, sweet berries, cocoa and nether wart near its field
 //     (skills/farm/extra.ts), counts them by crop, and `!get` knows them
-//   - 2: `!fish` (features/fish/job.ts): the catch counted by kind, the rod's wear and Mending, the place given up; the food
+//   - 2: `!fish` (skills/fish/job.ts): the catch counted by kind, the rod's wear and Mending, the place given up; the food
 //     chore fishes with nothing to hunt near (tasks/process/food.ts FoodJob's fish phase, stock.ts fishWindow)
 import { describe, expect, it } from 'vitest';
 import { farmOptions } from '../../src/chat/commands-farm.ts';
 import { cropForSeed } from '../../src/skills/farm/crops.ts';
 import { cocoaLog, ExtraCrops, extraKindOf, extraLine, extraWorkAt, fruitOnStem, scanExtra, EXTRA_ITEMS } from '../../src/skills/farm/extra.ts';
 import { depositPlan, FarmTask, type FarmDeps, type FarmKeepRules } from '../../src/skills/farm/farmer.ts';
+import { bestRod, catchKind, FishJob, parseFishArgs, type FishJobDeps } from '../../src/skills/fish/job.ts';
 import { fishWindow } from '../../src/skills/food/stock.ts';
 import { heldBack, type UnloadSlot } from '../../src/skills/home/unloader.ts';
 import { lookup } from '../../src/skills/items/catalog.ts';
 import { blockInfoOf } from '../../src/skills/terrain/shapes.ts';
 import { FoodJob, type FoodDeps, type FoodFisher } from '../../src/tasks/process/food.ts';
+import { fishResult } from '../../src/tasks/process/fish.ts';
 import type { BlockInfo, ItemStack, Vec3 } from '../../src/world/types.ts';
 
 const key = (p: Vec3) => `${p.x},${p.y},${p.z}`;
@@ -470,7 +472,100 @@ describe('FD1 1: the other crops (skills/farm/extra.ts)', () => {
   });
 });
 
-describe('FD1 2: the food chore fishes', () => {
+// ---- fishing ------------------------------------------------------------------------------------------------------
+
+describe('FD1 2: !fish', () => {
+  it('the arguments, the catch kinds, the rod', () => {
+    expect(parseFishArgs([])).toEqual({ n: 10 });
+    expect(parseFishArgs(['16'])).toEqual({ n: 16 });
+    expect(parseFishArgs(['5m'])).toEqual({ minutes: 5 });
+    expect(parseFishArgs(['5', 'min'])).toEqual({ minutes: 5 });
+    expect(parseFishArgs(['0'])).toEqual({ error: 'catches 1..256' });
+    expect(parseFishArgs(['salmon'])).toEqual({ error: '"salmon" is no count or minutes' });
+    expect(catchKind({ name: 'cod' })).toBe('fish');
+    expect(catchKind({ name: 'saddle' })).toBe('treasure');
+    expect(catchKind({ name: 'bow', enchants: [{ id: 19, lvl: 2 }] })).toBe('treasure');
+    expect(catchKind({ name: 'fishing_rod' })).toBe('junk'); // a worn plain rod
+    expect(catchKind({ name: 'bowl' })).toBe('junk');
+    const slots: (ItemStack | null)[] = new Array<ItemStack | null>(36).fill(null);
+    slots[3] = st('fishing_rod', 1, { damage: 10 });
+    slots[4] = st('fishing_rod', 1, { damage: 200, enchants: [{ id: 26, lvl: 1 }] }); // Mending
+    slots[5] = st('fishing_rod', 1, { damage: 379, enchants: [{ id: 24, lvl: 3 }] }); // Lure III but at the wear limit
+    expect(bestRod(slots, 5)).toBe(4); // Mending first, the worn-out Lure rod never
+    expect(bestRod(slots, 2)).toBe(5); // with 2 kept the Lure rod has 3 uses: it bites sooner
+  });
+
+  /** A fake cast: every `every`-th cast bites after `ms`, its catch (the next of `loot`) arrives two ticks after the reel. */
+  const fishRig = (o: { loot: string[]; every?: number; mendBack?: number; spot?: string; clockStep?: number }) => {
+    const inv = new FakeInv();
+    inv.slots[0] = st('fishing_rod', 1, { damage: 50, enchants: [{ id: 26, lvl: 1 }] });
+    let now = 0;
+    let casts = 0;
+    let pendingCatch: string | undefined;
+    let wait = 0;
+    const deps: FishJobDeps = {
+      cast: async (slot, _water, c) => {
+        casts++;
+        now += o.clockStep ?? 20_000;
+        if (casts % (o.every ?? 1) !== 0) return { bite: false, why: 'no bite', ms: 60_000 };
+        const rod = inv.slots[slot]!;
+        inv.slots[slot] = { ...rod, damage: Math.max(0, (rod.damage ?? 0) + 1 - (o.mendBack ?? 0)) };
+        pendingCatch = o.loot.shift();
+        wait = 2;
+        await c.afterReel?.();
+        return { bite: true, ms: 15_000 };
+      },
+      inventory: inv,
+      spot: () => o.spot ?? { stand: { x: 0, y: FEET, z: 0 }, water: { x: 3, y: FEET - 1, z: 0 } },
+      walkTo: () => Promise.resolve(undefined),
+      rodInHand: () => Promise.resolve(0),
+      wearLimit: () => 5,
+      position: () => ({ x: 0.5, y: FEET, z: 0.5 }),
+      waitTicks: () => {
+        if (pendingCatch && --wait <= 0) {
+          inv.add(pendingCatch, 1);
+          pendingCatch = undefined;
+        }
+        return Promise.resolve();
+      },
+      cook: () => Promise.resolve('cooked 2 cooked_cod'),
+      now: () => now,
+    };
+    return { inv, deps, casts: () => casts };
+  };
+
+  it('n catches: counted by kind as they come, the Mending rod\'s uses back, the raw fish cooked after', async () => {
+    const r = fishRig({ loot: ['cod', 'cod', 'bowl', 'enchanted_book', 'salmon'], mendBack: 4 });
+    const job = new FishJob({ n: 5 });
+    expect(await job.run(r.deps, () => false)).toBe(true);
+    expect(job.stats.caught).toEqual({ cod: 2, bowl: 1, enchanted_book: 1, salmon: 1 });
+    expect(job.stats.kinds).toEqual({ fish: 3, treasure: 1, junk: 1 });
+    expect(job.stats.mended).toBe(20); // 4 back a catch (the reel's own use spent and 3 more), 5 catches
+    expect(job.fish).toBe(3);
+    // (Track RF28: at most about 180 characters: the catch rate left out of this one's 187)
+    expect(job.endLine()).toBe('fish: done: 5 catches in 1.7 min (2 cod, 1 salmon, 1 enchanted_book, 1 bowl); of them 1 treasure, 1 junk; the rod got 20 uses back by Mending; cooked 2 cooked_cod');
+    expect(fishResult(job)).toMatchObject({ state: 'done', got: 5 });
+  });
+
+  it('minutes: the casts go on until the time fished is up; three casts in a row with no bite give the place up', async () => {
+    const r = fishRig({ loot: ['cod', 'cod', 'cod', 'cod'], clockStep: 60_000 });
+    const job = new FishJob({ ms: 3 * 60_000, cook: false });
+    await job.run(r.deps, () => false);
+    expect(job.why).toBe('3 min up');
+    expect(job.catches).toBe(3);
+    const bad = fishRig({ loot: [], every: 100 });
+    const j2 = new FishJob({ n: 4 });
+    await j2.run(bad.deps, () => false);
+    expect(j2.why).toBe(`the casts from 0 ${FEET} 0 do not reach the water`);
+    expect(j2.stats.badSpots).toBe(1);
+    expect(fishResult(j2)).toMatchObject({ state: 'failed', got: 0 });
+    const none = fishRig({ loot: [], spot: 'no open water within 32 blocks' });
+    const j3 = new FishJob({ n: 4 });
+    await j3.run(none.deps, () => false);
+    expect(j3.why).toBe('no open water within 32 blocks');
+    expect(none.casts()).toBe(0);
+  });
+
   it('the food chore: a fish phase (no hunt) gains the fish the fisher brings, goes on after a pause, then cooks; the window', async () => {
     const calls: { want: number; ms: number }[] = [];
     let paused = true;

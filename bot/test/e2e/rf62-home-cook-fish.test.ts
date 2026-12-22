@@ -19,17 +19,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { service } from '../../src/core/services.ts';
-import { FISHING } from '../../src/features/fish/fishing.ts';
-import type { FishJob } from '../../src/features/fish/job.ts';
+import { fishControlOf } from '../../src/chat/commands-fish.ts';
 import type { Vec3 } from '../../src/connection/types.ts';
 import { clearArea, E2E, FEET_Y, prepareServer, privateArea, sleep, startBuildBot, teleport, truthLoaded, until, type BuildBot } from './build-truth.ts';
-
-/** The fishing that ended last. */
-const fished = (task: object): FishJob | undefined => {
-  const f = service(task, FISHING);
-  return f?.busy ? undefined : f?.job;
-};
 
 const F = FEET_Y;
 const want = (k: string): boolean => process.env.RF62_ONLY === undefined || process.env.RF62_ONLY.split(',').includes(k);
@@ -180,20 +172,20 @@ describe.skipIf(!E2E)('@bds Track RF62: no far walk home, the cook by its own co
     await sleep(1500);
     const from = b.said.length;
     const logFrom = b.logs.length;
-    const lastBefore = fished(b.task);
+    const lastBefore = fishControlOf(b.task)?.lastJob();
     const t0 = Date.now();
     await b.command('!fish 1');
     const start = await b.reply((x) => /^(fishing|fish:)/.test(plain(x)), from, 60_000);
     say(`fish: start: ${plain(start)}`);
     let end = plain(start);
     if (end.startsWith('fishing')) {
-      await until(() => (fished(b.task) !== lastBefore && fished(b.task) ? true : undefined), 300_000, 'the fishing to end').catch(async (err: unknown) => {
+      await until(() => (fishControlOf(b.task)?.lastJob() !== lastBefore ? true : undefined), 300_000, 'the fishing to end').catch(async (err: unknown) => {
         await b.command('!fish stop').catch(() => undefined);
         throw err;
       });
-      end = fished(b.task)!.endLine();
+      end = fishControlOf(b.task)!.last()!;
     }
-    const job = fished(b.task);
+    const job = fishControlOf(b.task)?.lastJob();
     const fishLog = b.logs.slice(logFrom).filter((l) => l.includes('fish')).map((l) => l.replace(/^\S+ \w+ /, ''));
     say(`fish: ${((Date.now() - t0) / 1000).toFixed(1)} s: ${end}; stand ${JSON.stringify(job?.spot?.stand)}`);
     say(`fish: log ${fishLog.slice(0, 16).join(' || ')}`);

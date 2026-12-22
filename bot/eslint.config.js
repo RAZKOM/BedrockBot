@@ -22,11 +22,6 @@ export default defineConfig(
     },
   },
   {
-    // a fake keeps the shape of what it stands for, waiting or not
-    files: ['test/**/*.ts'],
-    rules: { '@typescript-eslint/require-await': 'off' },
-  },
-  {
     files: ['**/*.js', '**/*.mjs'],
     languageOptions: { globals: globals.node },
   },

@@ -1,4 +1,4 @@
- 
+/* eslint-disable @typescript-eslint/require-await -- the fakes answer like the async skills they stand for */
 // Track RF63 (Realm check 59), the leftovers:
 //   1 a pen chicken died at night by a pen job and no line said how: an animal's death near the bot is logged with what the
 //     bot knows of it; an archer shooting at the bot during a pen job is fought as with no walk (its misses fly into the
@@ -21,6 +21,7 @@ import { aimAt, ARROW_MODEL, arrowPath, bystander, MISS_DROP, OVERSHOOT } from '
 import { MobTracker } from '../../src/skills/combat/hostiles.ts';
 import { PEN_JOBS, penArcher, pickThreat, type TargetingHost } from '../../src/skills/combat/targeting.ts';
 import { Explorer } from '../../src/skills/explore/explorer.ts';
+import { FishJob, type FishJobDeps } from '../../src/skills/fish/job.ts';
 import { stepLitter, stepOver, stepSpots } from '../../src/skills/food/cross.ts';
 import type { Pen } from '../../src/skills/food/pen.ts';
 import { Smelter, withFuel } from '../../src/skills/food/smelter.ts';
@@ -309,6 +310,36 @@ describe('Track RF63 (3): the cook\'s plan and its cookers', () => {
 });
 
 describe('Track RF63 (3): shorter or truer lines', () => {
+  it('Realm 2026-12-20: `!fish`\'s time has the cook after the casts (before: 1.1 min said, 1 min 55 s taken)', async () => {
+    const inv = { slots: new Array<ItemStack | null>(36).fill(null), selected: 0 };
+    inv.slots[0] = { ...stack('fishing_rod', 1), damage: 10 };
+    let now = 0;
+    const deps: FishJobDeps = {
+      cast: async () => {
+        now += 16_000;
+        inv.slots[5] = stack('cod', (inv.slots[5]?.count ?? 0) + 1);
+        return { bite: true, ms: 15_000 };
+      },
+      inventory: inv,
+      spot: () => ({ stand: { x: 0, y: 64, z: 0 }, water: { x: 0, y: 63, z: 4 } }),
+      walkTo: async () => undefined,
+      rodInHand: async () => 0,
+      wearLimit: () => 5,
+      position: () => ({ x: 0.5, y: 64, z: 0.5 }),
+      waitTicks: async () => undefined,
+      cook: async () => {
+        now += 51_000;
+        return 'cooked 4 cod';
+      },
+      now: () => now,
+    };
+    const job = new FishJob({ n: 4, cook: true });
+    expect(await job.run(deps, never)).toBe(true);
+    expect(job.cookMs).toBe(51_000);
+    // 4 casts of 16 s and the cook's 51 s: 115 s
+    expect(job.endLine()).toMatch(/^fish: done: 4 catches in 1\.9 min .*cooked 4 cod \(51 s of it\)$/);
+  });
+
   const shutScan: ScanReport = { ok: false, found: 19, read: [], fresh: 0, forgotten: 0, failed: [], requests: 0, ms: 1200, radius: 24, pending: new Array(19).fill(null) as never[], shutIn: { at: { x: 20214.5, y: 95, z: -489.5 }, places: 12, door: 'the iron door at 20216 95 -489 opens only from the other side' } };
 
   it('Realm 2026-12-20: the scan shut in says its why first in the game chat (before: `chests: read 0 of 19 within 24 blocks, I am shut in at x y z: the...`)', () => {

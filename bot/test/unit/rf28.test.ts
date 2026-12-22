@@ -13,6 +13,7 @@ import * as lightCmd from '../../src/chat/commands-light.ts';
 import * as collectMod from '../../src/skills/collect/collect.ts';
 import { extraDone } from '../../src/skills/farm/extra.ts';
 import { FarmTask } from '../../src/skills/farm/farmer.ts';
+import { FishJob } from '../../src/skills/fish/job.ts';
 import { probePath, type ProbeNav } from '../../src/skills/home/reach.ts';
 import * as lightJob from '../../src/skills/light/job.ts';
 import type { LightJobDeps, ProbeVerdict } from '../../src/skills/light/job.ts';
@@ -23,6 +24,7 @@ import { goalTest, type NavGoal } from '../../src/skills/nav/goals.ts';
 import { NavGrid } from '../../src/skills/nav/grid.ts';
 import type { GotoReport, NavGotoOptions } from '../../src/skills/nav/navigator.ts';
 import * as operator from '../../src/skills/operator/operator.ts';
+import * as food from '../../src/tasks/process/food.ts';
 import type { GotoOptions } from '../../src/skills/types.ts';
 import type { BlockInfo, EntityInfo, ItemStack, Vec3 } from '../../src/world/types.ts';
 import { fakeWorld, harness } from './skills/fakes.ts';
@@ -35,6 +37,7 @@ const jx = lightJob as unknown as typeof lightJob & { spotBound?: (from: Vec3 | 
 const lx = lightCmd as unknown as typeof lightCmd & { lightProbe?: (nav: ProbeNav) => NonNullable<LightJobDeps['probe']> };
 const tx = torchMod as unknown as typeof torchMod & { craftableTorches?: (p: torchMod.TorchPorts, n: number) => number; craftCarried?: (p: torchMod.TorchPorts, n: number, c: () => boolean) => Promise<string | undefined> };
 const ox = operator as unknown as { lightDoneLine?: (area: string, placed: number, secs: string, skipped: number, lost?: string) => string };
+const fx = food as unknown as { fishStatusLast?: (line: string, rawNow: number) => string };
 const cx = collectMod as unknown as { pickupAbove?: (itemY: number, cellY: number) => number };
 
 // ---- 1: out of reach, found at once -------------------------------------------------------------------------------
@@ -235,6 +238,35 @@ describe('RF28 3: an instant `!light` names its area at the end', () => {
 });
 
 // ---- 4: fish status and the end line's length -------------------------------------------------------------------
+
+describe('RF28 4: !fish words', () => {
+  const lake = 'fish: done: 3 catches in 35 s (2 cod, 1 tripwire_hook); of them 1 junk; a catch every 12 s; the rod got 3 uses back by Mending; 2 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home';
+
+  it('idle status: `last: done: ...` (RC28: `last: fish: done:`); the cook promise gone once no raw fish is carried', () => {
+    expect(fx.fishStatusLast).toBeTypeOf('function');
+    expect(fx.fishStatusLast!(lake, 2)).toBe(lake.slice('fish: '.length));
+    const after = fx.fishStatusLast!(lake, 0);
+    expect(after).toMatch(/^done: 3 catches/);
+    expect(after).not.toContain('I cook them at home');
+    expect(after).toMatch(/; none left raw$/);
+  });
+
+  it('the end line stays under about 180 characters: the rate, then the Mending part, then the kinds go; the catches and the raw fish stay (RC28: 204)', () => {
+    const job = new FishJob({ n: 3 });
+    Object.assign(job, { fishedMs: 35_000, why: 'done', cooked: '2 raw fish kept (no furnace or smoker within 32 blocks); I cook them at home' });
+    Object.assign(job.stats, { caught: { cod: 2, tripwire_hook: 1 }, kinds: { fish: 2, treasure: 0, junk: 1 }, catchMs: [12_000, 12_000, 12_000], mended: 3 });
+    const line = job.endLine();
+    expect(line.length).toBeLessThanOrEqual(180);
+    expect(line).toMatch(/^fish: done: 3 catches in 35 s \(2 cod, 1 tripwire_hook\); /);
+    expect(line).toMatch(/2 raw fish kept \(no furnace or smoker within 32 blocks\); I cook them at home$/);
+    expect(line).not.toContain('a catch every');
+    // a short line keeps every part
+    const short = new FishJob({ n: 3 });
+    Object.assign(short, { fishedMs: 90_000, why: 'done', cooked: 'cooked 3 cooked_cod' });
+    Object.assign(short.stats, { caught: { cod: 3 }, kinds: { fish: 3, treasure: 0, junk: 0 }, catchMs: [29_000, 29_000, 29_000], mended: 3 });
+    expect(short.endLine()).toBe('fish: done: 3 catches in 1.5 min (3 cod); a catch every 29 s; the rod got 3 uses back by Mending; cooked 3 cooked_cod');
+  });
+});
 
 // ---- 5: the farm's end line; the drop in a hole ------------------------------------------------------------------
 
