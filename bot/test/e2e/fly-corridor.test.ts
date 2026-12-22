@@ -14,6 +14,7 @@
 //   shaft    sky -> down the roof hole -> the bore -> walk
 //   blocked  the mouth filled with stone, the stub offers the mouth first and the shaft second: the mouth fails
 //            (no floor inside it), is marked failed, the re-plan goes in through the shaft
+//   stop     stopped in the air inside the bore, by `!fly stop` and by `!stop`: it comes down unhurt where it is
 // and with the layer's own corridors (no stub: `!fly` asks `skills.nav.coarseLayer`, modes walk + fly):
 //   layer        the roof hole closed: the plan must find the mouth partway along by itself, then the trip
 //   layershaft   the roof hole open again: the plan (it takes the hole), then the trip
@@ -30,7 +31,7 @@ import { attachCoarseLayer, type CoarseLayerImpl } from '../../src/skills/coarse
 import type { Corridor } from '../../src/skills/fly/corridor/coarse-port.ts';
 import { FlightCost } from '../../src/skills/fly/corridor/cost.ts';
 import { CORRIDOR_PLAN_MS } from '../../src/skills/fly/corridor/executor.ts';
-import { setCorridorProvider } from '../../src/skills/fly/corridor/registry.ts';
+import { setCorridorProvider, setCorridorUnderFly } from '../../src/skills/fly/corridor/registry.ts';
 import { WorldCache } from '../../src/world/cache/cache.ts';
 import { corridorLines, corridorWorld, SHAFT_AT, type CorridorWorld } from '../unit/skills/fly-corridor-world.ts';
 import { E2E, FEET_Y, giveFlightKit, prepareServer, privateArea, sleep, startFlyBot, teleport, truthLoaded, type FlyBot } from './fly-truth.ts';
@@ -176,6 +177,43 @@ describe.skipIf(!E2E)('@bds fly: corridor flight to a goal only reachable throug
   it.skipIf(!want('mouth'))('flies to the mouth, through the bore underground and walks the rest to the chamber', async () => {
     for (let i = 0; i < RUNS; i++) check(await trip(`mouth #${i + 1}`, [w.corridor]));
   }, 1_200_000);
+
+  it.skipIf(!want('stop'))('stopped in the air inside the bore, it brakes, sinks to the floor and stands there unhurt', async () => {
+    const b = bot!;
+    const loop = b.built.mobility!.loop;
+    const inside: Vec3 = { x: w.mouthX + 2.5, y: F, z: w.start.z + 0.5 };
+    setCorridorUnderFly(b.task, true);
+    try {
+      for (const stop of ['!fly stop', '!stop']) {
+        await b.command('!stop');
+        await sleep(800);
+        setCorridorProvider(b.task, w.stub([w.corridor]));
+        await teleport(b, inside, -90);
+        await giveFlightKit(b, { rockets: 64 });
+        const since = await b.truth.now();
+        await b.command(`!fly ${w.goal.x} ${w.goal.y} ${w.goal.z}`);
+        for (let i = 0; i < 1200 && !(loop.state.gliding && loop.state.pos.x > inside.x + 20); i++) await loop.waitTicks(1);
+        expect(loop.state.gliding, `${stop}: in the air in the bore`).toBe(true);
+        const at = loop.state.pos.x;
+        const speed = Math.hypot(loop.state.vel.x, loop.state.vel.z);
+        await b.command(stop);
+        let ticks = 0;
+        while (ticks < 400 && (loop.state.gliding || !loop.state.onGround)) {
+          await loop.waitTicks(1);
+          ticks++;
+        }
+        await sleep(1000);
+        const g = await b.truth.glide(b.name);
+        const dmg = await b.truth.damageSince(since, b.name);
+        notes.push(`${stop}: at ${(at - w.mouthX).toFixed(1)} in the bore, ${speed.toFixed(2)} a tick; down after ${ticks} ticks and ${(g.location.x - at).toFixed(1)} blocks | damage ${dmg.total} ${dmg.causes.join(',')}`);
+        expect(dmg.total, stop).toBe(0);
+        expect(Math.abs(g.location.y - F), stop).toBeLessThan(0.1);
+        expect(g.location.x, stop).toBeLessThan(w.bendX - 3); // (short of the wall at the bend)
+      }
+    } finally {
+      setCorridorUnderFly(b.task, undefined);
+    }
+  }, 300_000);
 
   it.skipIf(!want('shaft'))('drops down the roof hole into the bore and goes on to the chamber', async () => {
     check(await trip('shaft', [w.viaShaft!]));
