@@ -74,7 +74,7 @@ export class UnderFlyProcess extends BaseProcess {
     return this.phase === 'flying' && this.d.airborne() ? FLIGHT_PRIORITY : PRIORITY.user;
   }
 
-  /** In the air: the flight holds on (the window lands by itself); a stop then ends it at the touchdown. */
+  /** In the air the window brakes and sinks to the floor, and ends at the touchdown. */
   stopNow(): void {
     this.flight?.stop();
   }
@@ -156,7 +156,7 @@ export class UnderFlyProcess extends BaseProcess {
       this.log.info(
         `corridor: window ${this.label}: ${r.end}, ${r.reached}/${r.goals} goals, ${r.ticks} ticks, ${plural(r.rockets, 'rocket')}, ${r.hits} local hits, ${plural(r.corrections, 'correction')} (max ${r.maxCorrection.toFixed(2)}), ${r.held} held, ${r.windows} trackers, ${r.stats.plans} plans (${r.stats.replans} re, ${r.stats.partial} partial, ${Math.round(r.stats.planMs)} ms), landed at ${r.landedAt.x.toFixed(1)} ${r.landedAt.y.toFixed(1)} ${r.landedAt.z.toFixed(1)}`,
       );
-      // the body may still glide (a failed window): wait for the ground before handing back
+      // (a drop off a ledge after the touchdown: wait for the ground before handing back)
       for (let i = 0; i < 200 && this.d.airborne(); i++) await this.d.waitTicks(1);
       this.end({ ok: r.end === 'done', ...(r.end === 'done' ? {} : { reason: r.end }), at: r.landedAt, rockets: r.rockets, corrections: r.corrections, replans: r.stats.replans, held: r.held, ticks: r.ticks, ...(r.bailed ? { bailed: true } : {}) });
     } catch (e) {

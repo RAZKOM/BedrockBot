@@ -406,6 +406,13 @@ export class RouteTracker {
     return this.bail !== undefined;
   }
 
+  /** Bail out now: the flight is not wanted any more, the body is in the air. */
+  bailOut(why: string): void {
+    if (this.bail) return;
+    this.bail = 'brake';
+    this.o.note?.(`route: ${why}: bailing out (the brake, then the sink to the floor)`);
+  }
+
   /**
    * the bail-out's control. The 180 brake while the body still has speed, at the pitch of BAIL_PITCHES that
    * sweeps clear (no margin) the longest over the horizon, then the hover flip (the elevator descent, 0.149 a tick)

@@ -1005,6 +1005,7 @@ export function registerFlyCommands(d: CommandDeps, extra: FlyExtra = {}): FlyCo
       health: () => (world.self.healthKnown === false ? undefined : world.self.health), // decision 0168: the takeoff's floor
       eating: () => kit?.eater.busy === true, // Track FR4 (F5): a bite under way finishes before the takeoff
       hungry: () => kit?.urgentBite() === true, // Track FR6 (F5): an urgent bite is taken before the takeoff
+      landingStill: () => corridorAirborne(task),
       kitBusy: (): boolean => current !== undefined && current !== p && !current.done, // Track FR6 (F2): a newer flight wears the elytra
       restock: (item, n) => restockFromBoxes(d.task, item, n),
       elytra: (distance, hold, climb, over, arrive) => spareFor(distance, false, hold, climb, over, arrive), // the climb, the cruise's height and the arrival of the second check

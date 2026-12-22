@@ -36,6 +36,8 @@ export const STRETCH_PLAN_MS = 600;
 export const STRETCH_WEIGHT = 2;
 /** A stretch's flight ends after this many ticks (a bore of 160 blocks takes about 170). */
 export const STRETCH_MAX_TICKS = 900;
+/** A flight that ends in the air is steered down for at most this long (the sink is 0.149 a tick: about 170 blocks). */
+export const STRETCH_DOWN_TICKS = 1200;
 /** A correction this far behind the local body along the heading while gliding is the server holding the body. */
 export const HELD_ERROR = 2;
 /** One held note per this many ticks. */
@@ -142,6 +144,10 @@ export class TrackerChain {
   /** the window flying has bailed out (the brake, the sink): no hand-over to the next window. */
   get bailing(): boolean {
     return this.active.bailing;
+  }
+
+  bailOut(why: string): void {
+    this.active.bailOut(why);
   }
 
   /** Goals of the stretch passed by the body. */
@@ -336,7 +342,10 @@ export interface StretchReport {
   landedAt: Vec3;
 }
 
-/** Fly one underground stretch from standing; resolves when its landing is done, the glide ends, or the tick cap is hit. */
+/**
+ * Fly one underground stretch from standing; resolves when its landing is done or the glide ends. Stopped, failed or out of
+ * time in the air it brakes and sinks to the floor first: a glider nobody steers flies on into the next wall.
+ */
 export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<StretchReport>; stop(): void } {
   const log = d.log ?? silentLogger;
   const { loop, grid } = d;
@@ -381,6 +390,16 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
   let lastPos: Vec3 | undefined;
   let finish: ((end: StretchEnd) => void) | undefined;
   const max = o.maxTicks ?? STRETCH_MAX_TICKS;
+  /** How the flight ends once the body is down, and the tick it is let go at the latest. */
+  let ending: { as: StretchEnd; by: number } | undefined;
+  const down = (): boolean => loop.state.onGround || loop.state.inWater;
+  const endWhenDown = (as: StretchEnd): void => {
+    if (down()) finish?.(as);
+    else if (!ending) {
+      ending = { as, by: tick + STRETCH_DOWN_TICKS };
+      chain.bailOut(as);
+    }
+  };
 
   const offStep = loop.onBeforeStep((_t, state) => {
     tick++;
@@ -389,6 +408,10 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       if (sw.clearance < minClearance) minClearance = sw.clearance;
     }
     lastPos = { ...state.pos };
+    if (ending && (down() || tick >= ending.by)) {
+      finish?.(ending.as);
+      return;
+    }
     const body = { pos: state.pos, vel: state.vel, gliding: state.gliding, onGround: state.onGround, rockets: hand.rocketsInHotbar().count, boostTicks: state.boostTicks };
     if (wasGliding && !state.gliding && state.onGround && chain.reached < chain.goals) {
       const out = chain.tick({ ...body, gliding: false, onGround: true }, tick);
@@ -411,8 +434,8 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       return;
     }
     if (out.status === 'failed') {
-      finish?.('failed');
-      return;
+      endWhenDown('failed');
+      if (!ending) return;
     }
     const c = out.control;
     hand.tick(tick);
@@ -427,7 +450,7 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       if (r.slot >= 0 && hand.canFire(tick) && serverGliding) hand.fire(r.slot, state.pos, tick);
       else chain.fireHeld(); // the belief must not burn a rocket the body never had
     }
-    if (tick >= max) finish?.('timeout');
+    if (tick >= max) endWhenDown('timeout');
   });
   const offEvent = loop.onEvent((e) => {
     if (e.kind === 'correction') {
@@ -464,7 +487,7 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       offEvent();
       offRockets();
       offChunks();
-      // on the ground the glide request goes (the walk after it must not glide off a step); in the air it stays (the caller lands)
+      // on the ground the glide request goes: the walk after it must not glide off a step
       loop.setCommand({ jump: false, pitch: 0, forward: 0, strafe: 0, ...(loop.state.onGround ? { glide: false } : {}) });
       resolve({
         end,
@@ -484,5 +507,5 @@ export function flyStretch(d: StretchDeps, o: StretchOptions): { done: Promise<S
       });
     };
   });
-  return { done, stop: () => finish?.('stopped') };
+  return { done, stop: () => endWhenDown('stopped') };
 }

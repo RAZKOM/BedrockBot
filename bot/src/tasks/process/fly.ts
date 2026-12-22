@@ -175,6 +175,8 @@ export interface FlyDeps {
   memory(): FlightKitMemory;
   settings: Pick<RuntimeSettings, 'get'>;
   position(): Vec3 | undefined;
+  /** A cave window that was stopped is still being steered down: this flight begins once it is down. */
+  landingStill?: () => boolean;
   /** The highest solid block of a column (the world model, then the cache), undefined = unknown. */
   skyTop(x: number, z: number): number | undefined;
   /** a cell of the world model (true = solid, false = air, undefined = not loaded) for the sky check over the takeoff. */
@@ -479,6 +481,10 @@ export class FlyProcess extends BaseProcess {
   }
 
   private async prepare(t: number): Promise<void> {
+    while (this.d.landingStill?.()) {
+      await this.d.waitTicks(1);
+      if (t !== this.token) return;
+    }
     const s = this.d.settings;
     // decision 0168: no takeoff a knock kills, before anything is moved (the elytra flee keeps its own rule)
     const hurt = this.flee ? undefined : takeoffHealthWhy(this.d.health?.(), s.get('fleeHealth'));

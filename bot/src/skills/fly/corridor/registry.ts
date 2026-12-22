@@ -54,9 +54,15 @@ export function corridorUnderFly(task: object): boolean | undefined {
   return underFly.get(task);
 }
 
-/** The corridor trip's "a window is in the air" (the falls clutch stays off while it flies, as for the controller). */
-export function setCorridorAirborne(task: object, fn: () => boolean): void {
+/**
+ * The corridor trip's "a window is in the air" (the falls clutch stays off while it flies, as for the controller; a new flight
+ * waits for it). Returns what takes it back, unless a later trip has set its own.
+ */
+export function setCorridorAirborne(task: object, fn: () => boolean): () => void {
   airborne.set(task, fn);
+  return () => {
+    if (airborne.get(task) === fn) airborne.delete(task);
+  };
 }
 
 export function corridorAirborne(task: object): boolean {

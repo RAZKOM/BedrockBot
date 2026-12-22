@@ -24,7 +24,7 @@ import type { CorridorProvider } from '../skills/fly/corridor/coarse-port.ts';
 import { flyStretch, proofOf, windowRequest, type StretchOptions } from '../skills/fly/corridor/drive.ts';
 import { CorridorExecutor, type CorridorReport, type ExecutorOptions, type SkyHint, type StepOutcome, type WindowProof } from '../skills/fly/corridor/executor.ts';
 import type { RoutePlan } from '../skills/fly/route/types.ts';
-import { corridorUnderFly, setCorridorAirborne } from '../skills/fly/corridor/registry.ts';
+import { corridorAirborne, corridorUnderFly, setCorridorAirborne } from '../skills/fly/corridor/registry.ts';
 import type { Window } from '../skills/fly/corridor/stretches.ts';
 import { UnderFlyProcess } from '../tasks/process/corridor.ts';
 import type { ProcessManager } from '../tasks/process/manager.ts';
@@ -137,7 +137,9 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
       await w.loop.waitTicks(1);
     }
   };
-  setCorridorAirborne(w.task, () => under?.phase === 'flying' && (w.loop.state.gliding || !w.loop.state.onGround));
+  // the window of a trip before this one is steered down first
+  while (corridorAirborne(w.task)) await w.loop.waitTicks(1);
+  const landed = setCorridorAirborne(w.task, () => under?.phase === 'flying' && (w.loop.state.gliding || !w.loop.state.onGround));
   // the refill a window's proof decided on (the next flyUnder takes it), the lines said, a box left behind
   let refillNext: boolean | undefined;
   let boxLine: string | undefined;
@@ -242,7 +244,7 @@ export async function runCorridorTrip(w: CorridorWiring, provider: CorridorProvi
   } finally {
     done = true;
     mine.delete(entry);
-    setCorridorAirborne(w.task, () => false);
+    landed();
     // the windows keep the elytra on between them; the walk at the end and whatever follows want the chestplate
     if (readKit(w.inventory, w.memory()).elytraWorn) await w.kitOps.wearChestplate().catch(() => undefined);
   }
@@ -275,7 +277,7 @@ export async function flyWayWindow(w: CorridorWiring, win: Window, label: string
     waitTicks: (n) => w.loop.waitTicks(n),
     log: w.log,
   });
-  setCorridorAirborne(w.task, () => p.phase === 'flying' && (w.loop.state.gliding || !w.loop.state.onGround));
+  const landed = setCorridorAirborne(w.task, () => p.phase === 'flying' && (w.loop.state.gliding || !w.loop.state.onGround));
   const watch = async (): Promise<void> => {
     while (!done) {
       const h = w.health?.();
@@ -294,7 +296,7 @@ export async function flyWayWindow(w: CorridorWiring, win: Window, label: string
     return { ...r, at: r.at ?? { ...w.loop.state.pos } };
   } finally {
     done = true;
-    setCorridorAirborne(w.task, () => false);
+    landed();
     if (readKit(w.inventory, w.memory()).elytraWorn) await w.kitOps.wearChestplate().catch(() => undefined);
   }
 }
