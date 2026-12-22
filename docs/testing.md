@@ -84,7 +84,7 @@ measure the machine. It is not part of `pnpm test` and not part of CI.
 
 `.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest`: Node from `.nvmrc`, pnpm at the
 `packageManager` pin through corepack, the pnpm store cached on the lockfile's hash, then `pnpm install
---frozen-lockfile`, `pnpm lint`, `pnpm test`, `node scripts/docs-index.mjs --check` and `pnpm bot:check --
+--frozen-lockfile`, `pnpm lint`, `pnpm test` (three runners, a third of the files each), `node scripts/docs-index.mjs --check` and `pnpm bot:check --
 --no-config` (Node, pnpm, the dependencies and the patches; no config, no server, nothing contacted). No e2e (they
 need game servers) and no perf project (a shared runner is not an idle machine). The workflow's shape is held by a
 unit test (test/unit/ci-workflow.test.ts) that reads the file and checks those steps, their order and that every

@@ -18,6 +18,14 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # the unit tests take over 20 minutes on one shared runner, so each of three runs a third of them
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - 1
+          - 2
+          - 3
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +58,7 @@ jobs:
         run: pnpm lint
 
       - name: Unit tests (no e2e)
-        run: pnpm test
+        run: pnpm test --shard=${{ matrix.part }}/3
 
       - name: Docs index is current
         run: node scripts/docs-index.mjs --check

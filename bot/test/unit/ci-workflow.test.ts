@@ -119,6 +119,9 @@ interface Step {
   with?: Record<string, string>;
 }
 
+/** The unit tests, one part of them on each runner. */
+const TESTS = 'pnpm test --shard=${{ matrix.part }}/3';
+
 describe('the CI workflow (.github/workflows/ci.yml)', () => {
   const text = readFileSync(WORKFLOW, 'utf8');
   const wf = asMap(parseYaml(text), 'workflow');
@@ -161,10 +164,12 @@ describe('the CI workflow (.github/workflows/ci.yml)', () => {
   });
 
   it('runs install, lint, the unit tests, the docs index check and the no-config doctor, in that order', () => {
-    const want = ['pnpm install --frozen-lockfile', 'pnpm lint', 'pnpm test', 'node scripts/docs-index.mjs --check', 'pnpm bot:check -- --no-config'];
+    const want = ['pnpm install --frozen-lockfile', 'pnpm lint', TESTS, 'node scripts/docs-index.mjs --check', 'pnpm bot:check -- --no-config'];
     expect(runs.filter((r) => want.includes(r))).toEqual(want);
     for (const s of ['lint', 'test', 'bot:check']) expect(rootPkg.scripts[s], s).toBeDefined();
     expect(existsSync(join(ROOT, 'scripts', 'docs-index.mjs'))).toBe(true);
+    // every part has its runner, and one that fails does not stop the others
+    expect(asMap(job.strategy, 'strategy')).toEqual({ 'fail-fast': 'false', matrix: { part: ['1', '2', '3'] } });
     // `pnpm test` is the unit project only: the bot's test script names it, no e2e and no perf
     expect(botPkg.scripts.test).toBe('vitest run --project unit');
     expect(text).not.toMatch(/BDS_E2E|test:e2e|--project e2e|test:perf|--project perf/);
