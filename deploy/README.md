@@ -14,6 +14,8 @@ Layout in this folder:
 |---|---|
 | `update.sh` | on the server: pull, install, lint, unit tests, restart the service (launchd on macOS, systemd on Linux) |
 | `launchd/com.bedrockbot.realm.plist` | the macOS launch agent |
+| `launchd/restart.sh` | macOS: restarts the machine every two weeks, at night, while the bot has nothing to do |
+| `launchd/logs.sh` | macOS: packs the log once it is over 50 MB |
 | `systemd/bedrockbot.service` | the Linux systemd user unit (written from the unit semantics, not yet run on a Linux box: tell us what needs fixing) |
 | `../scripts/deploy-server.mjs` | on the dev machine: `pnpm deploy:server` pushes main and runs `update.sh` over ssh |
 
@@ -142,9 +144,16 @@ worktree habit applies here too: push only what is green.
 
 - The server must not sleep. macOS: `pmset -g` should show `sleep 0`; prevent it in System Settings (or
   `sudo pmset -a sleep 0`). Linux servers normally do not sleep; check the power settings of a desktop install.
-- Logs: `realm-console.log` grows slowly (one line per nudge, about 400 B/min); rotate it with
-  `newsyslog` (macOS) or `logrotate` (Linux), or truncate when it bothers you. `--no-record` keeps the
-  1 GB/day packet capture off (the shipped units pass it).
+- A Mac must be restarted now and then: after about 49.7 days macOS stops freeing network ports, and the bot can
+  no longer reconnect. `sudo sh deploy/launchd/restart.sh install` (as the bot's user, on the Mac) checks every
+  night at 5:00 and restarts a Mac that has been up for 14 days, once the bot is idle, no tests run and nobody is at the
+  keyboard; it gives up after three hours and tries again the next night. The bot starts when its user is signed in, so
+  turn on automatic login first (System Settings, Users & Groups; not possible with FileVault on). Without it the script
+  leaves the Mac alone. `sh deploy/launchd/restart.sh check` says what it would do; `/var/log/bedrockbot-restart.log`
+  says what it did.
+- Logs: `realm-console.log` grows by 1 to 10 MB a day, more on a busy one. macOS: `sh deploy/launchd/logs.sh install`
+  packs it at night once it is over 50 MB and keeps four packed ones (`realm-console.log.1.gz` is the newest). Linux:
+  `logrotate` with `copytruncate`. `--no-record` keeps the 1 GB/day packet capture off (the shipped units pass it).
 - `--health-port` binds 127.0.0.1 only; use `ssh -L 9465:127.0.0.1:9465 <host>` to read it remotely.
 - Control panel on the LAN (docs/panel.md): with no change the panel is at `http://127.0.0.1:9465/` on
   the server itself (same port, nothing else changes). To use it from a phone or another machine on the
